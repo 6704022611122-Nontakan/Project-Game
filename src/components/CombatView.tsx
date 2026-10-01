@@ -1,0 +1,711 @@
+import React, { useState } from 'react';
+import { 
+  Enemy, 
+  PlayerStats, 
+  Companion, 
+  Language, 
+  CombatLogEntry, 
+  Item,
+  SynergySkill,
+  ExpandedClassId,
+  Skill
+} from '../types/game';
+import { translations } from '../localization/translations';
+import { getAvailableSynergies } from '../data/synergies';
+import { CLASSES } from '../data/classes';
+import { soundManager } from '../audio/audioManager';
+import { PixelCharacterRenderer } from './PixelCharacterRenderer';
+import { PixelMonsterRenderer } from './PixelMonsterRenderer';
+import { PixelItemRenderer } from './PixelItemRenderer';
+import { PixelIcon } from './PixelIcon';
+import { Heart, Sparkles, X, Target } from 'lucide-react';
+
+interface CombatViewProps {
+  player: PlayerStats;
+  party: Companion[];
+  enemy?: Enemy;
+  enemies?: Enemy[];
+  selectedEnemyId?: string;
+  onSelectTarget?: (enemyId: string) => void;
+  language: Language;
+  combatLog: CombatLogEntry[];
+  isPlayerTurn: boolean;
+  inventory: Item[];
+  onPlayerAttack: () => void;
+  onPlayerFireBurst: () => void;
+  onPlayerSkill?: (skill: Skill) => void;
+  onPlayerDefend: () => void;
+  onPlayerSynergy: (synergy: SynergySkill) => void;
+  onPlayerHelpAlly: (ally: Companion) => void;
+  onPlayerUseItem: (itemId: string, targetMember?: PlayerStats | Companion) => void;
+  onPlayerRun: () => void;
+  isProcessing: boolean;
+}
+
+export const CombatView: React.FC<CombatViewProps> = ({
+  player,
+  party,
+  enemy,
+  enemies,
+  selectedEnemyId,
+  onSelectTarget,
+  language,
+  combatLog,
+  isPlayerTurn,
+  inventory,
+  onPlayerAttack,
+  onPlayerFireBurst,
+  onPlayerSkill,
+  onPlayerDefend,
+  onPlayerSynergy,
+  onPlayerHelpAlly,
+  onPlayerUseItem,
+  onPlayerRun,
+  isProcessing
+}) => {
+  const t = translations[language];
+  const [showItemPicker, setShowItemPicker] = useState(false);
+  const [showSynergyPicker, setShowSynergyPicker] = useState(false);
+  const [showSkillPicker, setShowSkillPicker] = useState(false);
+
+  // Normalize multi-enemy list
+  const enemyList: Enemy[] = enemies && enemies.length > 0 ? enemies : (enemy ? [enemy] : []);
+  const aliveEnemies = enemyList.filter(e => e.hp > 0);
+  const currentTarget = aliveEnemies.find(e => e.id === selectedEnemyId) || aliveEnemies[0] || enemyList[0];
+
+  const combatItems = inventory.filter(i => i.type === 'consumable' && (i.quantity || 1) > 0);
+
+  // Available class skills for current player class
+  const classDef = CLASSES[player.classId];
+  const playerSkills = classDef?.classSkills || [];
+
+  // Calculate available synergies from current party classes
+  const activeClasses: ExpandedClassId[] = [
+    player.classId as ExpandedClassId,
+    ...party.filter(c => !c.isDowned).map(c => c.classId as ExpandedClassId)
+  ];
+  const availableSynergies = getAvailableSynergies(activeClasses);
+  const downedAlly = party.find(c => c.isDowned);
+
+  // Status effect helper
+  const renderStatusBadge = (st: { type: string; duration: number }) => {
+    switch (st.type) {
+      case 'frozen':
+        return (
+          <span key={st.type} className="text-[9px] px-1.5 py-0.2 rounded bg-cyan-950 text-cyan-200 border border-cyan-400 font-bold flex items-center gap-0.5 animate-pulse">
+            ❄️ {language === 'th' ? 'แช่แข็ง (เสียเทิร์น)' : 'Frozen'} ({st.duration}t)
+          </span>
+        );
+      case 'slowed':
+        return (
+          <span key={st.type} className="text-[9px] px-1.5 py-0.2 rounded bg-amber-950 text-amber-200 border border-amber-500 font-bold flex items-center gap-0.5">
+            🐌 {language === 'th' ? 'หนืด (-2 AC)' : 'Slowed'} ({st.duration}t)
+          </span>
+        );
+      case 'stunned':
+        return (
+          <span key={st.type} className="text-[9px] px-1.5 py-0.2 rounded bg-yellow-950 text-yellow-200 border border-yellow-400 font-bold flex items-center gap-0.5">
+            💫 {language === 'th' ? 'มึนงง' : 'Stunned'} ({st.duration}t)
+          </span>
+        );
+      case 'burning':
+        return (
+          <span key={st.type} className="text-[9px] px-1.5 py-0.2 rounded bg-red-950 text-orange-200 border border-orange-500 flex items-center gap-0.5">
+            🔥 {language === 'th' ? 'เผาไหม้' : 'Burning'} ({st.duration}t)
+          </span>
+        );
+      case 'poison':
+        return (
+          <span key={st.type} className="text-[9px] px-1.5 py-0.2 rounded bg-emerald-950 text-emerald-200 border border-emerald-500 flex items-center gap-0.5">
+            🧪 {language === 'th' ? 'ติดพิษ' : 'Poisoned'} ({st.duration}t)
+          </span>
+        );
+      case 'bleeding':
+        return (
+          <span key={st.type} className="text-[9px] px-1.5 py-0.2 rounded bg-rose-950 text-rose-200 border border-rose-500 flex items-center gap-0.5">
+            🩸 {language === 'th' ? 'เลือดไหล' : 'Bleed'} ({st.duration}t)
+          </span>
+        );
+      case 'cursed':
+        return (
+          <span key={st.type} className="text-[9px] px-1.5 py-0.2 rounded bg-purple-950 text-purple-200 border border-purple-500 flex items-center gap-0.5">
+            🔮 {language === 'th' ? 'คำสาป' : 'Cursed'} ({st.duration}t)
+          </span>
+        );
+      case 'well_fed':
+        return (
+          <span key={st.type} className="text-[9px] px-1.5 py-0.2 rounded bg-amber-900 text-amber-100 border border-amber-400 font-bold">
+            🍖 {language === 'th' ? 'สุขภาพแกร่ง' : 'Well Fed'}
+          </span>
+        );
+      case 'inspired':
+        return (
+          <span key={st.type} className="text-[9px] px-1.5 py-0.2 rounded bg-blue-900 text-cyan-100 border border-cyan-400 font-bold">
+            🍺 {language === 'th' ? 'ฮึกเหิม (+2 ATK)' : 'Inspired'}
+          </span>
+        );
+      case 'dragon_fury':
+        return (
+          <span key={st.type} className="text-[9px] px-1.5 py-0.2 rounded bg-red-900 text-yellow-100 border border-yellow-400 font-bold">
+            🍾 {language === 'th' ? 'เพลิงมังกร (+3 ATK)' : 'Dragon Fury'}
+          </span>
+        );
+      default:
+        return (
+          <span key={st.type} className="text-[9px] px-1.5 py-0.2 rounded bg-slate-800 text-slate-200 border border-slate-700">
+            {st.type} ({st.duration}t)
+          </span>
+        );
+    }
+  };
+
+  return (
+    <div className="relative z-10 w-full max-w-5xl mx-auto flex flex-col gap-2.5 py-2 px-3 sm:px-6 min-h-[85vh] justify-between select-none">
+      {/* Top Banner: Multi-Monster Mob Encounter Arena */}
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center justify-between px-1 text-xs font-pixel text-amber-400/90">
+          <div className="flex items-center gap-1.5">
+            <span className="text-red-400">⚔️</span>
+            <span>
+              {language === 'th' 
+                ? `สมรภูมิเผชิญหน้าศัตรู (${enemyList.length} ตัว) • กำลังรบปรับตามขนาดปาร์ตี้`
+                : `MOB ENCOUNTER (${enemyList.length} Foes) • Scaled to Party Strength`}
+            </span>
+          </div>
+          {enemyList.length > 1 && (
+            <span className="text-[11px] text-amber-300 font-mono">
+              {language === 'th' ? 'คลิกเลือกเป้าหมายที่จะโจมตี' : 'Click enemy to target'}
+            </span>
+          )}
+        </div>
+
+        {/* Dynamic Enemy Mob Grid */}
+        <div className={`grid gap-3 ${
+          enemyList.length === 1 ? 'grid-cols-1' :
+          enemyList.length === 2 ? 'grid-cols-1 sm:grid-cols-2' :
+          'grid-cols-1 sm:grid-cols-3'
+        }`}>
+          {enemyList.map((curEnemy) => {
+            const isTarget = currentTarget?.id === curEnemy.id;
+            const isDead = curEnemy.hp <= 0;
+            const hpPercent = Math.max(0, Math.min(100, Math.round((curEnemy.hp / curEnemy.maxHp) * 100)));
+            const eName = language === 'th' ? curEnemy.nameTh : curEnemy.nameEn;
+
+            return (
+              <div
+                key={curEnemy.id}
+                onClick={() => {
+                  if (!isDead && onSelectTarget) {
+                    soundManager.playClick();
+                    onSelectTarget(curEnemy.id);
+                  }
+                }}
+                className={`relative p-3.5 pixel-panel border-2 transition flex flex-col gap-2 cursor-pointer ${
+                  isDead 
+                    ? 'bg-stone-950/70 border-stone-800 opacity-40 cursor-not-allowed'
+                    : isTarget
+                    ? 'bg-red-950/90 border-amber-400 shadow-[0_0_20px_rgba(245,158,11,0.4)] ring-2 ring-amber-400/60'
+                    : 'bg-stone-950/80 border-red-950/80 hover:border-red-600/80'
+                }`}
+              >
+                {/* Boss Badge */}
+                {curEnemy.isBoss && (
+                  <div className="absolute top-1.5 right-2 px-2 py-0.2 rounded-full bg-red-950 border border-red-500 text-[9px] font-bold text-red-200 tracking-wider uppercase font-pixel animate-pulse">
+                    👑 BOSS
+                  </div>
+                )}
+
+                {/* Target Reticle Indicator */}
+                {isTarget && !isDead && (
+                  <div className="absolute top-1.5 left-2 px-1.5 py-0.2 bg-amber-500 text-stone-950 text-[9px] font-bold font-pixel flex items-center gap-1 shadow">
+                    <Target className="w-3 h-3" />
+                    <span>{language === 'th' ? 'เป้าหมายหลัก' : 'TARGET'}</span>
+                  </div>
+                )}
+
+                <div className="flex items-center gap-3 mt-3">
+                  {/* Pixel Monster Renderer */}
+                  <div className="w-18 h-18 sm:w-20 sm:h-20 rounded bg-stone-900 border-2 border-stone-800 flex items-center justify-center p-1 shrink-0 overflow-hidden relative">
+                    <PixelMonsterRenderer enemy={curEnemy} size={70} animate={!isDead} isHit={false} />
+                  </div>
+
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between">
+                      <h4 className="font-pixel text-xs sm:text-sm text-red-100 font-bold truncate">
+                        {eName}
+                      </h4>
+                    </div>
+
+                    <div className="text-[10px] text-stone-400 font-mono mt-0.5">
+                      AC: <span className="text-amber-300">{curEnemy.ac}</span> | DEF: {curEnemy.def} | ATK: {curEnemy.atk}
+                    </div>
+
+                    {/* HP Bar */}
+                    <div className="mt-1.5 flex items-center gap-1.5">
+                      <div className="flex-1 bg-stone-900 h-2.5 rounded-none border border-red-950 p-0.2">
+                        <div 
+                          className="h-full transition-all duration-300 bg-gradient-to-r from-red-700 to-amber-500"
+                          style={{ width: `${hpPercent}%` }}
+                        />
+                      </div>
+                      <span className="font-mono text-[10px] font-bold text-red-200 shrink-0">
+                        {curEnemy.hp}/{curEnemy.maxHp}
+                      </span>
+                    </div>
+
+                    {/* Status Badges */}
+                    {curEnemy.statusEffects.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1 mt-1.5">
+                        {curEnemy.statusEffects.map((st) => renderStatusBadge(st))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Middle: Party Formation Cards Row with Pixel Avatars */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
+        {/* Player Card */}
+        <div className={`p-2 rounded-none pixel-panel border-2 flex flex-col gap-1.5 transition ${
+          player.isDowned 
+            ? 'bg-red-950/40 border-red-700 text-red-300' 
+            : 'bg-stone-900 border-amber-600/70 shadow'
+        }`}>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-1.5">
+              <div className="w-8 h-8 bg-stone-950 border border-amber-600/60 flex items-center justify-center shrink-0 overflow-hidden">
+                <PixelCharacterRenderer config={player.pixelConfig} size={30} animate={false} />
+              </div>
+              <div className="flex flex-col overflow-hidden">
+                <span className="font-bold text-xs truncate max-w-[80px] font-pixel">{player.name}</span>
+                <span className="text-[9px] text-amber-300 truncate">{classDef?.nameTh || player.classId}</span>
+              </div>
+            </div>
+            <span className="text-[9px] px-1 py-0.2 bg-stone-800 border border-stone-700 uppercase font-mono text-cyan-300">
+              {player.formation}
+            </span>
+          </div>
+
+          <div className="flex flex-col gap-1 text-[11px]">
+            <div className="flex items-center justify-between font-mono text-red-300 text-[10px]">
+              <span className="flex items-center gap-0.5"><Heart className="w-3 h-3" /> HP</span>
+              <span>{player.hp} / {player.maxHp}</span>
+            </div>
+            <div className="w-full bg-stone-950 h-1.5 border border-red-950">
+              <div 
+                className="bg-red-500 h-full transition-all"
+                style={{ width: `${Math.max(0, Math.min(100, (player.hp / player.maxHp) * 100))}%` }}
+              />
+            </div>
+
+            <div className="flex items-center justify-between font-mono text-cyan-300 text-[10px] mt-0.5">
+              <span className="flex items-center gap-0.5"><Sparkles className="w-3 h-3" /> MP</span>
+              <span>{player.mp} / {player.maxMp}</span>
+            </div>
+            <div className="w-full bg-stone-950 h-1.5 border border-cyan-950">
+              <div 
+                className="bg-cyan-500 h-full transition-all"
+                style={{ width: `${Math.max(0, Math.min(100, (player.mp / player.maxMp) * 100))}%` }}
+              />
+            </div>
+          </div>
+
+          {player.statusEffects.length > 0 && (
+            <div className="flex flex-wrap gap-1 mt-0.5">
+              {player.statusEffects.map((st) => renderStatusBadge(st))}
+            </div>
+          )}
+        </div>
+
+        {/* Companion Cards */}
+        {party.map((comp) => {
+          const hpPct = Math.max(0, Math.min(100, (comp.hp / comp.maxHp) * 100));
+          const mpPct = Math.max(0, Math.min(100, (comp.mp / comp.maxMp) * 100));
+
+          return (
+            <div
+              key={comp.id}
+              className={`p-2 rounded-none pixel-panel border-2 flex flex-col gap-1.5 transition ${
+                comp.isDowned 
+                  ? 'bg-red-950/40 border-red-700 opacity-60 text-red-300' 
+                  : 'bg-stone-900 border-stone-800'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5">
+                  <div className="w-8 h-8 bg-stone-950 border border-stone-700 flex items-center justify-center shrink-0 overflow-hidden">
+                    {comp.pixelConfig ? (
+                      <PixelCharacterRenderer config={comp.pixelConfig} size={30} animate={false} />
+                    ) : (
+                      <span className="text-sm">{comp.portrait}</span>
+                    )}
+                  </div>
+                  <div className="flex flex-col overflow-hidden">
+                    <span className="font-bold text-xs truncate max-w-[75px] font-pixel">{comp.name}</span>
+                    <span className="text-[9px] text-stone-400 capitalize truncate">{comp.classId}</span>
+                  </div>
+                </div>
+                <span className="text-[9px] px-1 py-0.2 bg-stone-800 border border-stone-700 uppercase font-mono text-stone-400">
+                  {comp.formation}
+                </span>
+              </div>
+
+              <div className="flex flex-col gap-1 text-[11px]">
+                <div className="flex items-center justify-between font-mono text-red-300 text-[10px]">
+                  <span>HP</span>
+                  <span>{comp.hp} / {comp.maxHp}</span>
+                </div>
+                <div className="w-full bg-stone-950 h-1.5 border border-red-950">
+                  <div 
+                    className="bg-red-500 h-full transition-all"
+                    style={{ width: `${hpPct}%` }}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between font-mono text-cyan-300 text-[10px] mt-0.5">
+                  <span>MP</span>
+                  <span>{comp.mp} / {comp.maxMp}</span>
+                </div>
+                <div className="w-full bg-stone-950 h-1.5 border border-cyan-950">
+                  <div 
+                    className="bg-cyan-500 h-full transition-all"
+                    style={{ width: `${mpPct}%` }}
+                  />
+                </div>
+              </div>
+
+              {comp.statusEffects.length > 0 && (
+                <div className="flex flex-wrap gap-1 mt-0.5">
+                  {comp.statusEffects.map((st) => renderStatusBadge(st))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Combat Log - Dark Stone Panel with Iron Trim */}
+      <div className="pixel-panel-stone bg-[#0d1117] p-3 h-28 overflow-y-auto font-mono text-xs flex flex-col gap-1.5 shadow-inner relative border-2 border-[#1e293b]">
+        <div className="pixel-rivet absolute top-1.5 left-1.5" />
+        <div className="pixel-rivet absolute top-1.5 right-1.5" />
+        <div className="pixel-rivet absolute bottom-1.5 left-1.5" />
+        <div className="pixel-rivet absolute bottom-1.5 right-1.5" />
+
+        {combatLog.slice(0, 10).map((log) => (
+          <div key={log.id} className="flex items-start gap-2 text-stone-200 font-['Noto_Sans_Thai',sans-serif] px-2">
+            <span className="text-amber-400 font-pixel shrink-0">›</span>
+            <span className={log.type === 'crit' ? 'text-amber-300 font-bold' : log.type === 'damage' || log.type === 'enemy' ? 'text-red-400' : log.type === 'heal' ? 'text-emerald-400' : 'text-stone-300'}>
+              {language === 'th' ? log.textTh : log.textEn}
+            </span>
+          </div>
+        ))}
+      </div>
+
+      {/* Bottom Tactical Action Command Deck - Heavy Carved Wood & Iron Rivets */}
+      <div className="pixel-box-wood p-3.5 flex flex-col gap-3 shadow-2xl relative border-4 border-[#120803]">
+        <div className="pixel-rivet absolute top-2 left-2" />
+        <div className="pixel-rivet absolute top-2 right-2" />
+        <div className="pixel-rivet absolute bottom-2 left-2" />
+        <div className="pixel-rivet absolute bottom-2 right-2" />
+
+        <div className="flex items-center justify-between text-xs px-2">
+          <div className="flex items-center gap-2.5">
+            <span className={`w-3 h-3 border border-black ${isPlayerTurn ? 'bg-emerald-400 animate-ping' : 'bg-red-500'}`} />
+            <span className="font-pixel text-xs text-amber-300 font-bold uppercase tracking-wider">
+              {isPlayerTurn ? t.playerTurn : t.enemyTurn}
+            </span>
+            {currentTarget && (
+              <span className="text-[11px] text-stone-300 font-pixel bg-[#160c06] px-2 py-0.5 border border-[#4a2b16]">
+                [เป้าหมาย: <strong className="text-amber-300">{language === 'th' ? currentTarget.nameTh : currentTarget.nameEn}</strong>]
+              </span>
+            )}
+          </div>
+          {isProcessing && (
+            <span className="text-amber-400 font-pixel text-[10px] animate-pulse">
+              ⚔️ {language === 'th' ? 'กำลังคำนวณการต่อสู้...' : 'Executing turn actions...'}
+            </span>
+          )}
+        </div>
+
+        {/* Primary Action Buttons (Grid of Pixel Buttons) */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2">
+          {/* 1. Basic Attack */}
+          <button
+            type="button"
+            disabled={!isPlayerTurn || isProcessing || player.isDowned}
+            onClick={() => { soundManager.playClick(); onPlayerAttack(); }}
+            className="pixel-btn-wood p-2.5 bg-gradient-to-b from-[#6b1616] to-[#3d0909] hover:from-[#851e1e] hover:to-[#4f0c0c] text-red-100 border-[#260505] flex flex-col items-center justify-center gap-1 transition"
+          >
+            <PixelIcon name="attack" size={20} />
+            <span className="font-pixel text-[10px] font-bold">
+              {language === 'th' ? 'โจมตี' : 'Attack'}
+            </span>
+          </button>
+
+          {/* 2. Class Skills Menu */}
+          <button
+            type="button"
+            disabled={!isPlayerTurn || isProcessing || player.isDowned}
+            onClick={() => {
+              soundManager.playClick();
+              setShowSkillPicker(!showSkillPicker);
+              setShowItemPicker(false);
+              setShowSynergyPicker(false);
+            }}
+            className={`pixel-btn-wood p-2.5 flex flex-col items-center justify-center gap-1 transition ${
+              showSkillPicker 
+                ? 'bg-amber-600 text-stone-950 font-bold border-amber-300' 
+                : 'bg-gradient-to-b from-[#491a6d] to-[#270b3d] text-purple-100 border-[#1a0629]'
+            }`}
+          >
+            <PixelIcon name="skill" size={20} />
+            <span className="font-pixel text-[10px] font-bold">
+              {language === 'th' ? 'สกิลอาชีพ' : 'Class Skills'}
+            </span>
+          </button>
+
+          {/* 3. Guard / Defend */}
+          <button
+            type="button"
+            disabled={!isPlayerTurn || isProcessing || player.isDowned}
+            onClick={() => { soundManager.playClick(); onPlayerDefend(); }}
+            className="pixel-btn-wood p-2.5 bg-gradient-to-b from-[#2d3748] to-[#1a202c] text-stone-200 border-[#0f131a] flex flex-col items-center justify-center gap-1 transition"
+          >
+            <PixelIcon name="guard" size={20} />
+            <span className="font-pixel text-[10px] font-bold">
+              {language === 'th' ? 'ตั้งการ์ด' : 'Defend'}
+            </span>
+          </button>
+
+          {/* 4. Fire Burst */}
+          <button
+            type="button"
+            disabled={!isPlayerTurn || isProcessing || player.isDowned || player.mp < 3}
+            onClick={() => { soundManager.playClick(); onPlayerFireBurst(); }}
+            className="pixel-btn-wood p-2.5 bg-gradient-to-b from-[#85320c] to-[#4d1a04] text-orange-100 border-[#2e0e01] flex flex-col items-center justify-center gap-1 transition disabled:opacity-50"
+          >
+            <PixelIcon name="spell" size={20} />
+            <span className="font-pixel text-[10px] font-bold">
+              {language === 'th' ? 'ระเบิดเพลิง' : 'Fire Burst'}
+            </span>
+          </button>
+
+          {/* 5. Inventory Items */}
+          <button
+            type="button"
+            disabled={!isPlayerTurn || isProcessing || combatItems.length === 0}
+            onClick={() => {
+              soundManager.playClick();
+              setShowItemPicker(!showItemPicker);
+              setShowSkillPicker(false);
+              setShowSynergyPicker(false);
+            }}
+            className={`pixel-btn-wood p-2.5 flex flex-col items-center justify-center gap-1 transition ${
+              showItemPicker 
+                ? 'bg-amber-600 text-stone-950 font-bold border-amber-300' 
+                : 'bg-gradient-to-b from-[#14532d] to-[#052e16] text-emerald-100 border-[#022c14]'
+            }`}
+          >
+            <PixelIcon name="item" size={20} />
+            <span className="font-pixel text-[10px] font-bold">
+              {language === 'th' ? 'ไอเทม' : 'Items'} ({combatItems.length})
+            </span>
+          </button>
+
+          {/* 6. Party Synergy Skill */}
+          <button
+            type="button"
+            disabled={!isPlayerTurn || isProcessing || availableSynergies.length === 0}
+            onClick={() => {
+              soundManager.playClick();
+              setShowSynergyPicker(!showSynergyPicker);
+              setShowItemPicker(false);
+              setShowSkillPicker(false);
+            }}
+            className={`pixel-btn-wood p-2.5 flex flex-col items-center justify-center gap-1 transition ${
+              showSynergyPicker 
+                ? 'bg-amber-600 text-stone-950 font-bold border-amber-300' 
+                : 'bg-gradient-to-b from-[#0e7490] to-[#155e75] text-cyan-100 border-[#083344]'
+            }`}
+          >
+            <PixelIcon name="synergy" size={20} />
+            <span className="font-pixel text-[10px] font-bold">
+              {language === 'th' ? 'สกิลผสาน' : 'Synergy'} ({availableSynergies.length})
+            </span>
+          </button>
+
+          {/* 7. Flee */}
+          <button
+            type="button"
+            disabled={!isPlayerTurn || isProcessing}
+            onClick={() => { soundManager.playClick(); onPlayerRun(); }}
+            className="pixel-btn-wood p-2.5 bg-gradient-to-b from-[#1c1917] to-[#0c0a09] text-stone-300 border-[#000000] flex flex-col items-center justify-center gap-1 transition"
+          >
+            <PixelIcon name="flee" size={20} />
+            <span className="font-pixel text-[10px] font-bold">
+              {language === 'th' ? 'หลบหนี' : 'Flee'}
+            </span>
+          </button>
+        </div>
+
+        {/* Sub-Panel: Class Skills Selection Menu */}
+        {showSkillPicker && (
+          <div className="p-3 bg-stone-900 border-2 border-purple-800 text-xs flex flex-col gap-2">
+            <div className="flex items-center justify-between text-purple-300 font-pixel">
+              <span>✦ {language === 'th' ? `สกิลของอาชีพ ${classDef?.nameTh || player.classId}:` : `Skills for ${classDef?.nameEn || player.classId}:`}</span>
+              <button onClick={() => setShowSkillPicker(false)} className="text-stone-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2">
+              {playerSkills.map((sk) => {
+                const canCast = player.mp >= sk.mpCost;
+                const isAoe = sk.targetType === 'all_enemies';
+                return (
+                  <button
+                    key={sk.id}
+                    disabled={!canCast || isProcessing}
+                    onClick={() => {
+                      if (!canCast) return;
+                      soundManager.playClick();
+                      if (onPlayerSkill) onPlayerSkill(sk);
+                      setShowSkillPicker(false);
+                    }}
+                    className={`pixel-btn p-2.5 text-left border border-black flex flex-col justify-between gap-1 transition ${
+                      canCast 
+                        ? 'bg-purple-950/80 hover:bg-purple-900 text-purple-100' 
+                        : 'bg-stone-950/60 text-stone-600 cursor-not-allowed'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-pixel text-xs font-bold">
+                        {language === 'th' ? sk.nameFallbackTh : sk.nameFallbackEn}
+                      </span>
+                      <span className="px-1 py-0.2 bg-purple-900 border border-purple-700 text-purple-200 text-[9px] font-mono">
+                        {sk.mpCost} MP
+                      </span>
+                    </div>
+
+                    <div className="text-[10px] text-stone-400 line-clamp-2 font-['Noto_Sans_Thai',sans-serif]">
+                      {language === 'th' ? sk.descFallbackTh : sk.descFallbackEn}
+                    </div>
+
+                    <div className="flex items-center gap-1 text-[9px] font-mono text-amber-400 mt-1">
+                      <span>{isAoe ? '💥 ALL ENEMIES (AOE)' : '🎯 Single Target'}</span>
+                      {sk.inflictsStatus && (
+                        <span className="text-cyan-300 ml-auto">[{sk.inflictsStatus}]</span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Sub-Panel: Item Picker with PixelItemRenderer */}
+        {showItemPicker && (
+          <div className="p-3 bg-stone-900 border-2 border-emerald-800 text-xs flex flex-col gap-2">
+            <div className="flex items-center justify-between text-emerald-300 font-pixel">
+              <span>✦ {language === 'th' ? 'เลือกไอเทมใช้งานในสนามรบ:' : 'Select Combat Consumable:'}</span>
+              <button onClick={() => setShowItemPicker(false)} className="text-stone-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+              {combatItems.map((item) => (
+                <div key={item.id} className="p-2 bg-stone-950 border border-stone-800 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-8 h-8 bg-black border border-stone-700 flex items-center justify-center shrink-0">
+                      <PixelItemRenderer itemId={item.id} size={24} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-pixel text-[11px] text-amber-200 truncate">
+                        {language === 'th' ? item.nameFallbackTh : item.nameFallbackEn} x{item.quantity || 1}
+                      </div>
+                      <div className="text-[9px] text-stone-400 truncate">
+                        {language === 'th' ? item.descFallbackTh : item.descFallbackEn}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      onClick={() => {
+                        soundManager.playClick();
+                        onPlayerUseItem(item.id);
+                        setShowItemPicker(false);
+                      }}
+                      className="pixel-btn py-1 px-2 bg-emerald-700 hover:bg-emerald-600 text-white text-[10px] font-pixel border border-black"
+                    >
+                      {language === 'th' ? 'ใช้กับตัวเอง' : 'Self'}
+                    </button>
+                    {downedAlly && (
+                      <button
+                        onClick={() => {
+                          soundManager.playClick();
+                          onPlayerUseItem(item.id, downedAlly);
+                          setShowItemPicker(false);
+                        }}
+                        className="pixel-btn py-1 px-2 bg-amber-600 hover:bg-amber-500 text-stone-950 text-[10px] font-pixel border border-black"
+                      >
+                        {language === 'th' ? 'ชุบสหาย' : 'Ally'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Sub-Panel: Synergy Skills Selection */}
+        {showSynergyPicker && (
+          <div className="p-3 bg-stone-900 border-2 border-cyan-800 text-xs flex flex-col gap-2">
+            <div className="flex items-center justify-between text-cyan-300 font-pixel">
+              <span>✦ {language === 'th' ? 'สกิลผสานพลังร่วมปาร์ตี้:' : 'Party Synergy Abilities:'}</span>
+              <button onClick={() => setShowSynergyPicker(false)} className="text-stone-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {availableSynergies.map((syn) => {
+                const canAfford = player.mp >= syn.costMp;
+                return (
+                  <button
+                    key={syn.id}
+                    disabled={!canAfford || isProcessing}
+                    onClick={() => {
+                      if (!canAfford) return;
+                      soundManager.playClick();
+                      onPlayerSynergy(syn);
+                      setShowSynergyPicker(false);
+                    }}
+                    className={`pixel-btn p-2 text-left border border-black flex flex-col justify-between gap-1 transition ${
+                      canAfford ? 'bg-cyan-950/80 hover:bg-cyan-900 text-cyan-100' : 'bg-stone-950/50 text-stone-600 cursor-not-allowed'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-pixel text-xs font-bold">{language === 'th' ? syn.nameTh : syn.nameEn}</span>
+                      <span className="px-1 py-0.2 bg-cyan-900 text-cyan-200 text-[9px] font-mono">{syn.costMp} MP</span>
+                    </div>
+                    <div className="text-[10px] text-stone-400 font-['Noto_Sans_Thai',sans-serif]">
+                      {language === 'th' ? syn.descTh : syn.descEn}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

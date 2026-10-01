@@ -1,0 +1,6 @@
+{
+  "name": "Chronicles of Aetheria",
+  "description": "Interactive Fantasy D20 RPG Story Engine - Explore Eldermoor, roll the D20 dice, make consequential narrative choices, battle corrupted creatures, and unravel the Aether Crystal mystery.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

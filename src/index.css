@@ -1,0 +1,339 @@
+@import "tailwindcss";
+
+@keyframes spinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes bounceSlow {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-spin-slow {
+  animation: spinSlow 12s linear infinite;
+}
+
+.animate-bounce-slow {
+  animation: bounceSlow 3s ease-in-out infinite;
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.25s ease-out forwards;
+}
+
+/* Custom Dark Fantasy Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #090e17;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2b3952;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #d97706;
+}
+
+/* Pixel Art & Medieval Retro Styling */
+.font-pixel {
+  font-family: 'Silkscreen', 'Press Start 2P', monospace;
+}
+
+.pixelated {
+  image-rendering: pixelated;
+  image-rendering: -moz-crisp-edges;
+  image-rendering: crisp-edges;
+}
+
+/* Medieval Chiseled Pixel Border Panels */
+.pixel-panel {
+  box-shadow: 
+    0 0 0 2px #0a0705,
+    0 0 0 4px #4a3b2c,
+    0 0 0 6px #1a120c,
+    0 8px 0 6px rgba(0, 0, 0, 0.7);
+  border-radius: 0px;
+}
+
+.pixel-panel-gold {
+  box-shadow: 
+    0 0 0 2px #1f1406,
+    0 0 0 4px #d97706,
+    0 0 0 6px #78350f,
+    0 0 0 8px #0f0904,
+    0 10px 0 8px rgba(0, 0, 0, 0.8);
+  border-radius: 0px;
+}
+
+.pixel-panel-stone {
+  box-shadow: 
+    0 0 0 2px #14161a,
+    0 0 0 4px #333a48,
+    0 0 0 6px #1a1e27,
+    0 8px 0 6px rgba(0, 0, 0, 0.75);
+  border-radius: 0px;
+}
+
+.pixel-panel-inset {
+  box-shadow: 
+    inset 0 0 0 2px #0a0705,
+    inset 0 0 0 4px #332214;
+}
+
+/* Medieval Physical Material Surfaces */
+.pixel-box-wood {
+  background-color: #26160c;
+  background-image: repeating-linear-gradient(
+    0deg,
+    #1d1008,
+    #1d1008 4px,
+    #29180d 4px,
+    #29180d 8px
+  );
+  box-shadow: 
+    0 0 0 2px #0f0804,
+    0 0 0 4px #5c3b1e,
+    0 0 0 6px #1b1007,
+    0 8px 0 6px rgba(0, 0, 0, 0.7);
+}
+
+.pixel-box-parchment {
+  background-color: #e8d8b5;
+  background-image: radial-gradient(#d6c49c 15%, transparent 16%), radial-gradient(#ded0aa 15%, transparent 16%);
+  background-size: 16px 16px;
+  background-position: 0 0, 8px 8px;
+  color: #2b180d;
+  box-shadow: 
+    0 0 0 2px #1c1108,
+    0 0 0 4px #78522c,
+    0 0 0 6px #1a0f07,
+    0 8px 0 6px rgba(0, 0, 0, 0.6);
+}
+
+/* Retro Raised Pixel Button */
+.pixel-btn {
+  position: relative;
+  box-shadow: 
+    0 4px 0 0 #000,
+    0 0 0 2px #000;
+  transition: all 0.06s ease-in-out;
+}
+
+.pixel-btn:hover {
+  filter: brightness(1.12);
+  transform: translateY(-1px);
+  box-shadow: 
+    0 5px 0 0 #000,
+    0 0 0 2px #000;
+}
+
+.pixel-btn:active {
+  transform: translateY(3px) !important;
+  box-shadow: 
+    0 1px 0 0 #000,
+    0 0 0 2px #000 !important;
+}
+
+/* Handcrafted Medieval Wood Plaque Button */
+.pixel-btn-wood {
+  position: relative;
+  background: linear-gradient(180deg, #4d2b15 0%, #361c0c 50%, #241207 100%);
+  border: 2px solid #140a04;
+  box-shadow: 
+    inset 0 2px 0 0 #734324,
+    inset 0 -2px 0 0 #180b04,
+    0 4px 0 0 #0f0703,
+    0 0 0 2px #000000;
+  color: #fef3c7;
+  font-family: 'Silkscreen', 'Press Start 2P', monospace;
+  text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000;
+  transition: all 0.08s ease-in-out;
+}
+
+.pixel-btn-wood:hover {
+  background: linear-gradient(180deg, #5e361b 0%, #442410 50%, #2f180a 100%);
+  box-shadow: 
+    inset 0 2px 0 0 #92562f,
+    inset 0 -2px 0 0 #180b04,
+    0 5px 0 0 #0f0703,
+    0 0 0 2px #d97706;
+  color: #fffbeb;
+  transform: translateY(-1px);
+}
+
+.pixel-btn-wood:active {
+  transform: translateY(3px);
+  box-shadow: 
+    inset 0 2px 0 0 #180b04,
+    0 1px 0 0 #0f0703,
+    0 0 0 2px #000000;
+}
+
+/* Handcrafted Medieval Gold Plaque Button */
+.pixel-btn-gold {
+  position: relative;
+  background: linear-gradient(180deg, #b45309 0%, #92400e 50%, #78350f 100%);
+  border: 2px solid #2e1203;
+  box-shadow: 
+    inset 0 2px 0 0 #f59e0b,
+    inset 0 -2px 0 0 #451a03,
+    0 4px 0 0 #1e0901,
+    0 0 0 2px #000000;
+  color: #fffbeb;
+  font-family: 'Silkscreen', 'Press Start 2P', monospace;
+  text-shadow: 1px 1px 0 #000, -1px -1px 0 #000;
+  transition: all 0.08s ease-in-out;
+}
+
+.pixel-btn-gold:hover {
+  background: linear-gradient(180deg, #d97706 0%, #b45309 50%, #92400e 100%);
+  box-shadow: 
+    inset 0 2px 0 0 #fde68a,
+    0 5px 0 0 #1e0901,
+    0 0 0 2px #fef08a;
+  transform: translateY(-1px);
+}
+
+.pixel-btn-gold:active {
+  transform: translateY(3px);
+  box-shadow: 
+    inset 0 2px 0 0 #451a03,
+    0 1px 0 0 #1e0901,
+    0 0 0 2px #000000;
+}
+
+/* Medieval Iron Corner Rivet */
+.pixel-rivet {
+  width: 6px;
+  height: 6px;
+  background-color: #64748b;
+  border: 1px solid #1e293b;
+  box-shadow: inset 1px 1px 0 #94a3b8, 1px 1px 0 #000;
+}
+
+/* Retro Pixel Torch Flame Flicker */
+@keyframes torchFlicker {
+  0%, 100% {
+    filter: drop-shadow(0 0 8px #f59e0b) brightness(1);
+    transform: scale(1) rotate(0deg);
+  }
+  25% {
+    filter: drop-shadow(0 0 16px #ef4444) brightness(1.2);
+    transform: scale(1.06) rotate(-1deg);
+  }
+  50% {
+    filter: drop-shadow(0 0 7px #f59e0b) brightness(0.88);
+    transform: scale(0.94) rotate(1deg);
+  }
+  75% {
+    filter: drop-shadow(0 0 14px #fbbf24) brightness(1.22);
+    transform: scale(1.03) rotate(-0.5deg);
+  }
+}
+
+.animate-torch {
+  animation: torchFlicker 1.2s infinite ease-in-out;
+}
+
+@keyframes cloudDrift {
+  0% {
+    transform: translateX(-10%);
+  }
+  100% {
+    transform: translateX(110%);
+  }
+}
+
+.animate-cloud-slow {
+  animation: cloudDrift 65s linear infinite;
+}
+
+.animate-cloud-fast {
+  animation: cloudDrift 35s linear infinite;
+}
+
+@keyframes batFly {
+  0% {
+    transform: translate(-10vw, 0px) scaleX(1);
+  }
+  48% {
+    transform: translate(50vw, -25px) scaleX(1);
+  }
+  50% {
+    transform: translate(52vw, -25px) scaleX(-1);
+  }
+  100% {
+    transform: translate(-10vw, 15px) scaleX(-1);
+  }
+}
+
+.animate-bat {
+  animation: batFly 18s ease-in-out infinite;
+}
+
+@keyframes slashSweep {
+  0% {
+    opacity: 1;
+    transform: scale(0.4) rotate(-30deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.2) rotate(15deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.4) rotate(35deg);
+  }
+}
+
+.animate-slash {
+  animation: slashSweep 0.25s steps(4) forwards;
+}
+
+@keyframes screenShake {
+  0%, 100% { transform: translate(0, 0); }
+  20% { transform: translate(-4px, 3px); }
+  40% { transform: translate(4px, -3px); }
+  60% { transform: translate(-3px, -2px); }
+  80% { transform: translate(3px, 2px); }
+}
+
+.animate-shake {
+  animation: screenShake 0.3s steps(3);
+}
+
+/* Subtle CRT Scanlines Overlay */
+.pixel-scanlines {
+  background: linear-gradient(
+    rgba(18, 16, 16, 0) 50%, 
+    rgba(0, 0, 0, 0.35) 50%
+  );
+  background-size: 100% 4px;
+  pointer-events: none;
+}

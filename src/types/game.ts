@@ -1,0 +1,425 @@
+/**
+ * Chronicles of Aetheria - Core Game Type Definitions
+ * Enhanced for Medieval Fantasy Party RPG, Codex, Elementals & Dynamic Storytelling
+ */
+
+export type Language = 'th' | 'en';
+
+export type GameMode = 
+  | 'title'
+  | 'story'
+  | 'village'
+  | 'combat'
+  | 'dice_roll'
+  | 'game_over'
+  | 'chapter_complete';
+
+export type RaceId = 
+  | 'human' 
+  | 'elf' 
+  | 'dwarf' 
+  | 'halfling' 
+  | 'orc' 
+  | 'tiefling' 
+  | 'dragonborn';
+
+export type ExpandedClassId = 
+  | 'fighter' 
+  | 'wizard' 
+  | 'rogue' 
+  | 'ranger' 
+  | 'cleric' 
+  | 'paladin' 
+  | 'barbarian' 
+  | 'warlock' 
+  | 'bard';
+
+export type CharacterClassId = ExpandedClassId | 'warrior' | 'mage';
+
+export type BackgroundId = 
+  | 'soldier' 
+  | 'scholar' 
+  | 'criminal' 
+  | 'noble' 
+  | 'outlander' 
+  | 'acolyte' 
+  | 'merchant' 
+  | 'hunter';
+
+export interface AbilityScores {
+  str: number; // Strength
+  dex: number; // Dexterity
+  con: number; // Constitution
+  int: number; // Intelligence
+  wis: number; // Wisdom
+  cha: number; // Charisma
+}
+
+export type FormationRow = 'front' | 'middle' | 'back';
+
+export type AIMode = 'balanced' | 'aggressive' | 'defensive' | 'support';
+
+export type ElementalType = 
+  | 'fire' 
+  | 'ice' 
+  | 'lightning' 
+  | 'holy' 
+  | 'dark' 
+  | 'poison' 
+  | 'physical';
+
+export type StatusEffectType = 
+  | 'burning' 
+  | 'poison' 
+  | 'frozen' 
+  | 'guard' 
+  | 'blessed' 
+  | 'cursed' 
+  | 'downed' 
+  | 'stunned'
+  | 'bleeding'
+  | 'slowed'
+  | 'feared'
+  | 'shocked'
+  | 'corrosion'
+  | 'well_fed'
+  | 'inspired'
+  | 'dragon_fury';
+
+export interface StatusEffect {
+  type: StatusEffectType;
+  duration: number; // turns remaining
+  power: number;
+}
+
+export interface EquipmentSlots {
+  mainHand?: Item;
+  offHand?: Item;
+  head?: Item;
+  chest?: Item;
+  hands?: Item;
+  legs?: Item;
+  feet?: Item;
+  accessory?: Item;
+  ring1?: Item;
+  ring2?: Item;
+}
+
+export interface PixelCharacterConfig {
+  presetId: 'knight' | 'torchbearer' | 'ranger' | 'rogue' | 'witch' | 'wizard' | 'dwarf' | 'sage' | 'goblin';
+  hairStyle: 'short' | 'ponytail' | 'wild' | 'beard_long' | 'beard_braided' | 'bald';
+  hairColor: string;
+  skinTone: string;
+  headwear: 'none' | 'knight_helm' | 'mage_hat' | 'witch_hat' | 'ranger_hood' | 'crown';
+  outfit: 'plate_armor' | 'tunic_green' | 'mage_robe' | 'leather_doublet' | 'barbarian_fur';
+  heldItem: 'sword_shield' | 'torch' | 'bow' | 'dagger' | 'staff_aether' | 'battleaxe';
+}
+
+export interface CharacterBase {
+  id: string;
+  name: string;
+  raceId: RaceId;
+  classId: ExpandedClassId;
+  backgroundId?: BackgroundId;
+  level: number;
+  hp: number;
+  maxHp: number;
+  mp: number;
+  maxMp: number;
+  atk: number;
+  def: number;
+  ac: number;
+  xp: number;
+  nextXp: number;
+  abilities: AbilityScores;
+  guarding: boolean;
+  isDowned: boolean;
+  statusEffects: StatusEffect[];
+  equipment: EquipmentSlots;
+  formation: FormationRow;
+  portrait: string;
+  pixelConfig?: PixelCharacterConfig;
+  equippedWeapon?: Item;
+  equippedArmor?: Item;
+  equippedAccessory?: Item;
+}
+
+export interface PlayerStats extends CharacterBase {
+  gold: number;
+}
+
+export type RelationshipStatus = 'hostile' | 'distrustful' | 'neutral' | 'friendly' | 'close' | 'loyal';
+
+export interface Companion extends CharacterBase {
+  age: number;
+  personalityEn: string;
+  personalityTh: string;
+  likesEn: string;
+  likesTh: string;
+  dislikesEn: string;
+  dislikesTh: string;
+  fearEn: string;
+  fearTh: string;
+  goalEn: string;
+  goalTh: string;
+  secretEn: string;
+  secretTh: string;
+  relationship: number; // -100 to +100
+  aiMode: AIMode;
+  personalQuestId: string;
+  isRecruited: boolean;
+  waitingLocation?: string;
+  dialogueHistory: string[];
+}
+
+export type ItemRarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic';
+
+export type ItemType = 
+  | 'weapon' 
+  | 'armor' 
+  | 'accessory' 
+  | 'consumable' 
+  | 'quest' 
+  | 'shield' 
+  | 'helmet' 
+  | 'boots' 
+  | 'ring';
+
+export interface Item {
+  id: string;
+  nameKey: string;
+  nameFallbackEn: string;
+  nameFallbackTh: string;
+  descriptionKey: string;
+  descFallbackEn: string;
+  descFallbackTh: string;
+  loreEn?: string;
+  loreTh?: string;
+  type: ItemType;
+  rarity: ItemRarity;
+  icon: string;
+  quantity?: number;
+  atkBonus?: number;
+  defBonus?: number;
+  acBonus?: number;
+  hpRestore?: number;
+  mpRestore?: number;
+  price: number;
+  element?: ElementalType;
+  curesStatus?: string;
+  revivesDowned?: boolean;
+  passiveDescEn?: string;
+  passiveDescTh?: string;
+}
+
+export interface Skill {
+  id: string;
+  nameKey: string;
+  nameFallbackEn: string;
+  nameFallbackTh: string;
+  descKey: string;
+  descFallbackEn: string;
+  descFallbackTh: string;
+  mpCost: number;
+  icon: string;
+  targetType: 'single_enemy' | 'all_enemies' | 'self' | 'single_ally' | 'all_allies';
+  baseDamageMultiplier?: number;
+  healAmount?: number;
+  element?: ElementalType;
+  inflictsStatus?: StatusEffectType;
+  statusDuration?: number;
+  statusChance?: number;
+  requiredLevel: number;
+  classRequirement?: ExpandedClassId;
+}
+
+export interface SynergySkill {
+  id: string;
+  nameEn: string;
+  nameTh: string;
+  descEn: string;
+  descTh: string;
+  classesRequired: ExpandedClassId[];
+  costMp: number;
+  icon: string;
+  power: number;
+  type: 'damage' | 'heal' | 'buff';
+}
+
+export interface Enemy {
+  id: string;
+  nameKey: string;
+  nameEn: string;
+  nameTh: string;
+  descEn: string;
+  descTh: string;
+  hp: number;
+  maxHp: number;
+  atk: number;
+  def: number;
+  ac: number;
+  xp: number;
+  gold: number;
+  lootTable: { itemId: string; chance: number }[];
+  icon: string;
+  themeColor: string;
+  behaviorType: 'wolf' | 'goblin' | 'knight' | 'boss' | 'cultist' | 'bandit' | 'slime' | 'archer' | 'troll' | 'harpy' | 'lich' | 'basilisk';
+  weaknesses?: ElementalType[];
+  resistances?: ElementalType[];
+  immunities?: ElementalType[];
+  isBoss?: boolean;
+  bossPhase?: number;
+  maxPhases?: number;
+  guarding?: boolean;
+  statusEffects: StatusEffect[];
+}
+
+export interface DiceRollRequest {
+  id: string;
+  reasonEn: string;
+  reasonTh: string;
+  abilityKey: keyof AbilityScores;
+  dc: number;
+  advantage?: boolean;
+  disadvantage?: boolean;
+  onSuccessNodeId: string;
+  onFailureNodeId: string;
+  onCritSuccessNodeId?: string;
+  onCritFailureNodeId?: string;
+  requiredSkill?: string;
+  companionBonusId?: string;
+  callbackData?: Record<string, any>;
+}
+
+export interface DiceRollResult {
+  d20Roll: number;
+  secondD20?: number;
+  chosenRoll: number;
+  abilityBonus: number;
+  total: number;
+  dc: number;
+  success: boolean;
+  isCritSuccess: boolean;
+  isCritFailure: boolean;
+  advantage: boolean;
+  disadvantage: boolean;
+}
+
+export interface StoryChoice {
+  id: string;
+  textEn: string;
+  textTh: string;
+  type: 'narrative' | 'roll' | 'combat' | 'shop' | 'quest' | 'companion_recruit' | 'camp' | 'companion_swap' | 'tavern_menu';
+  nextNodeId?: string;
+  rollRequest?: DiceRollRequest;
+  combatEnemyId?: string;
+  combatEnemyIds?: string[];
+  companionRecruitId?: string;
+  requiredCondition?: (state: GameSaveData) => boolean;
+  hideIfConsumed?: boolean;
+  tag?: string;
+  relationshipEffects?: { companionId: string; change: number; textEn?: string; textTh?: string }[];
+  reputationEffects?: { factionId: string; change: number }[];
+}
+
+export type SceneBackgroundType = 
+  | 'ruins_rain'
+  | 'eldermoor_village'
+  | 'tavern_warm'
+  | 'elder_hall'
+  | 'forest_mist'
+  | 'crystal_grove'
+  | 'ancient_altar'
+  | 'boss_arena'
+  | 'night_dungeon'
+  | 'camp_night';
+
+export interface StoryNode {
+  id: string;
+  act: number;
+  chapter: number;
+  sceneNameEn: string;
+  sceneNameTh: string;
+  speakerEn?: string;
+  speakerTh?: string;
+  speakerPortrait?: string;
+  narrationEn: string;
+  narrationTh: string;
+  background: SceneBackgroundType;
+  weather?: 'rain' | 'mist' | 'clear' | 'aether_sparks' | 'darkness';
+  bgmMood: 'peaceful' | 'mystery' | 'tension' | 'combat' | 'boss' | 'victory';
+  choices: StoryChoice[];
+  onEnter?: (state: GameSaveData) => Partial<GameSaveData>;
+  isChapterEnd?: boolean;
+}
+
+export type QuestStatus = 'not_started' | 'active' | 'completed' | 'failed';
+
+export interface Quest {
+  id: string;
+  titleEn: string;
+  titleTh: string;
+  descEn: string;
+  descTh: string;
+  status: QuestStatus;
+  objectivesEn: string[];
+  objectivesTh: string[];
+  completedObjectives: number[];
+  rewardXp: number;
+  rewardGold: number;
+  rewardItemId?: string;
+  isMainQuest: boolean;
+  isCompanionQuest?: boolean;
+  companionId?: string;
+}
+
+export interface CombatLogEntry {
+  id: string;
+  textEn: string;
+  textTh: string;
+  type: 'info' | 'player' | 'companion' | 'enemy' | 'crit' | 'damage' | 'heal' | 'status' | 'dice' | 'synergy';
+  timestamp: number;
+}
+
+export type GuildRank = 'novice' | 'bronze' | 'silver' | 'gold' | 'platinum' | 'mythic';
+
+export interface CodexEntry {
+  id: string;
+  category: 'characters' | 'enemies' | 'locations' | 'factions' | 'lore' | 'items';
+  titleEn: string;
+  titleTh: string;
+  subtitleEn?: string;
+  subtitleTh?: string;
+  descEn: string;
+  descTh: string;
+  icon: string;
+  unlocked: boolean;
+}
+
+export interface GameSaveData {
+  version: number;
+  timestamp: number;
+  language: Language;
+  player: PlayerStats;
+  party: Companion[]; // Active party (up to 4 companions + Player = 5 total)
+  waitingCompanions: Companion[]; // Companions waiting at the watchtower/inn
+  inventory: Item[];
+  quests: Record<string, Quest>;
+  currentNodeId: string;
+  visitedNodes: string[];
+  consumedChoiceIds: string[];
+  storyFlags: Record<string, boolean | number | string>;
+  reputation: Record<string, number>;
+  guildRank: GuildRank;
+  unlockedLocations: string[];
+  unlockedCodexIds: string[];
+  campConversationIndex: number;
+  worldTimeOfDay?: 'morning' | 'afternoon' | 'evening' | 'night';
+  combatState?: {
+    enemy: Enemy;
+    isPlayerTurn: boolean;
+    turnCount: number;
+    log: CombatLogEntry[];
+    returnNodeId: string;
+  };
+}
