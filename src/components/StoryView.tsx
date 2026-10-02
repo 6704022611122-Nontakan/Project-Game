@@ -10,6 +10,8 @@ interface StoryViewProps {
   language: Language;
   onSelectChoice: (choice: StoryChoice) => void;
   isProcessing: boolean;
+  onInitiatePartyVote?: () => void;
+  isOnlineParty?: boolean;
 }
 
 export const StoryView: React.FC<StoryViewProps> = ({
@@ -17,7 +19,9 @@ export const StoryView: React.FC<StoryViewProps> = ({
   gameState,
   language,
   onSelectChoice,
-  isProcessing
+  isProcessing,
+  onInitiatePartyVote,
+  isOnlineParty
 }) => {
   const t = translations[language];
 
@@ -109,9 +113,24 @@ export const StoryView: React.FC<StoryViewProps> = ({
 
       {/* Choice Selection Area */}
       <div className="flex flex-col gap-2.5">
-        <div className="text-xs font-bold text-amber-300 tracking-wide uppercase flex items-center gap-2 px-1 font-pixel">
-          <span>⚔️</span>
-          <span>{t.makeChoicePrompt}</span>
+        <div className="flex items-center justify-between text-xs font-bold text-amber-300 tracking-wide uppercase px-1 font-pixel">
+          <div className="flex items-center gap-2">
+            <span>⚔️</span>
+            <span>{t.makeChoicePrompt}</span>
+          </div>
+          {onInitiatePartyVote && validChoices.length > 1 && (
+            <button
+              type="button"
+              onClick={() => {
+                soundManager.playClick();
+                onInitiatePartyVote();
+              }}
+              className="pixel-btn px-2.5 py-1 bg-gradient-to-r from-blue-950 to-indigo-900 hover:from-blue-800 hover:to-indigo-800 border border-cyan-400 text-cyan-200 text-[10px] font-pixel flex items-center gap-1.5 shadow"
+            >
+              <span>🗳️</span>
+              <span>{language === 'th' ? 'เปิดการลงมติปาร์ตี้' : 'Call Party Vote'}</span>
+            </button>
+          )}
         </div>
 
         {/* Available Choice Buttons - Handcrafted Wooden Plaques with Iron Trim */}

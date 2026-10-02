@@ -142,28 +142,46 @@ export const DiceRollModal: React.FC<DiceRollModalProps> = ({
               <span className="text-amber-300 font-bold">= {result.total} vs DC {result.dc}</span>
             </div>
 
-            <div className="flex items-center justify-center gap-2 mt-1">
+            <div className="flex flex-col items-center justify-center gap-1.5 mt-1">
               {result.isCritSuccess ? (
-                <div className="text-amber-300 font-bold flex items-center gap-1.5 text-sm">
-                  <Sparkles className="w-4 h-4 text-amber-400 animate-spin-slow" />
-                  <span>{t.critHit}</span>
+                <div className="text-amber-300 font-bold flex items-center gap-1.5 text-sm font-pixel animate-pulse">
+                  <Sparkles className="w-4 h-4 text-amber-300 animate-spin-slow" />
+                  <span>{language === 'th' ? '✦ ความสำเร็จระดับวิกฤต (CRITICAL SUCCESS - NAT 20)! ✦' : '✦ CRITICAL SUCCESS (NATURAL 20)! ✦'}</span>
                 </div>
               ) : result.isCritFailure ? (
-                <div className="text-red-400 font-bold flex items-center gap-1.5 text-sm">
+                <div className="text-red-400 font-bold flex items-center gap-1.5 text-sm font-pixel animate-pulse">
                   <AlertTriangle className="w-4 h-4 text-red-500" />
-                  <span>{t.critFail}</span>
+                  <span>{language === 'th' ? '☠ ความล้มเหลวร้ายแรง (CRITICAL FAILURE - NAT 1)! ☠' : '☠ CRITICAL FAILURE (NATURAL 1)! ☠'}</span>
+                </div>
+              ) : result.degreeOfSuccess === 'exceptional_success' ? (
+                <div className="text-cyan-300 font-bold flex items-center gap-1.5 text-sm font-pixel">
+                  <Sparkles className="w-4 h-4 text-cyan-400" />
+                  <span>{language === 'th' ? '✦ ยอดเยี่ยมเหนือความคาดหมาย (EXCEPTIONAL SUCCESS +10)! ✦' : '✦ EXCEPTIONAL SUCCESS (DC +10)! ✦'}</span>
+                </div>
+              ) : result.degreeOfSuccess === 'strong_success' ? (
+                <div className="text-emerald-300 font-bold flex items-center gap-1.5 text-sm font-pixel">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                  <span>{language === 'th' ? '✦ ผ่านได้อย่างงดงาม (STRONG SUCCESS +5)! ✦' : '✦ STRONG SUCCESS (DC +5)! ✦'}</span>
                 </div>
               ) : result.success ? (
-                <div className="text-emerald-400 font-bold flex items-center gap-1.5 text-sm">
+                <div className="text-emerald-400 font-bold flex items-center gap-1.5 text-sm font-pixel">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                  <span>{t.rollSuccess}</span>
+                  <span>{language === 'th' ? 'ผ่านการทดสอบ (SUCCESS)' : 'SUCCESS'}</span>
                 </div>
               ) : (
-                <div className="text-slate-400 font-bold flex items-center gap-1.5 text-sm">
-                  <XCircle className="w-4 h-4 text-slate-500" />
-                  <span>{t.rollFailure}</span>
+                <div className="text-stone-400 font-bold flex items-center gap-1.5 text-sm font-pixel">
+                  <XCircle className="w-4 h-4 text-stone-500" />
+                  <span>{language === 'th' ? 'ไม่ผ่านเกณฑ์ (เกิดผลกระทบแทรกซ้อน)' : 'FAILURE (Complication Occurs)'}</span>
                 </div>
               )}
+              <span className="text-[10px] text-amber-200/80 font-mono">
+                {result.chosenRoll === 20 ? (language === 'th' ? 'โบนัสพิเศษปลดล็อคผลลัพธ์ระดับสูงสุด!' : 'Critical success unlocks the highest tier rewards!') :
+                 result.chosenRoll === 1 ? (language === 'th' ? 'ความล้มเหลวขับเคลื่อนเนื้อเรื่องไปสู่ทางเลือกใหม่' : 'Complications propel the narrative forward!') :
+                 result.total >= result.dc + 10 ? (language === 'th' ? 'แต้มสูงมาก ปลดล็อคข้อมูลลับและรางวัลเสริม!' : 'High roll unlocks secrets and bonus opportunities!') :
+                 result.total >= result.dc + 5 ? (language === 'th' ? 'แต้มสูงกว่าเกณฑ์ มอบผลลัพธ์ที่ดีขึ้น!' : 'Above DC provides favorable terms and insight!') :
+                 result.success ? (language === 'th' ? 'บรรลุเป้าหมายตามเกณฑ์' : 'Met the challenge threshold') :
+                 (language === 'th' ? 'ล้มเหลวแบบ Fail-Forward: เรื่องราวยังคงดำเนินต่อไป' : 'Fail-Forward: The journey continues with new complications')}
+              </span>
             </div>
           </div>
         )}

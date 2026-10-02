@@ -48,6 +48,22 @@ export class DiceEngine {
     // Natural 20 is always success; Natural 1 is always failure; otherwise total >= DC
     const success = isCritSuccess || (!isCritFailure && total >= dc);
 
+    // Degree of Success calculation (Fail, Success, Strong Success >= DC+5, Exceptional Success >= DC+10, Nat 20, Nat 1)
+    let degreeOfSuccess: import('../types/game').DegreeOfSuccess;
+    if (isCritSuccess) {
+      degreeOfSuccess = 'critical_success';
+    } else if (isCritFailure) {
+      degreeOfSuccess = 'critical_failure';
+    } else if (total >= dc + 10) {
+      degreeOfSuccess = 'exceptional_success';
+    } else if (total >= dc + 5) {
+      degreeOfSuccess = 'strong_success';
+    } else if (total >= dc) {
+      degreeOfSuccess = 'success';
+    } else {
+      degreeOfSuccess = 'failure';
+    }
+
     return {
       d20Roll: roll1,
       secondD20: secondRoll,
@@ -59,7 +75,8 @@ export class DiceEngine {
       isCritSuccess,
       isCritFailure,
       advantage,
-      disadvantage
+      disadvantage,
+      degreeOfSuccess
     };
   }
 

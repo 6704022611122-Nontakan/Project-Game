@@ -6,6 +6,7 @@ import { BACKGROUNDS } from '../data/backgrounds';
 import { GAME_ITEMS } from '../data/items';
 import { translations } from '../localization/translations';
 import { soundManager } from '../audio/audioManager';
+import { SaveSystem } from '../engine/saveSystem';
 import { PixelCharacterRenderer } from './PixelCharacterRenderer';
 import { PixelCharacterCustomizer, PRESET_OPTIONS } from './PixelCharacterCustomizer';
 import { 
@@ -16,6 +17,7 @@ import {
   ChevronRight, 
   ChevronLeft, 
   User, 
+  Users,
   Shield, 
   Swords, 
   Lock, 
@@ -34,6 +36,7 @@ interface TitleScreenProps {
   hasSaveGame: boolean;
   onOpenSettings: () => void;
   onOpenCodex: () => void;
+  onOpenOnlineParty?: () => void;
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
@@ -43,13 +46,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onLoadGame,
   hasSaveGame,
   onOpenSettings,
-  onOpenCodex
+  onOpenCodex,
+  onOpenOnlineParty
 }) => {
   const t = translations[language];
   const isTh = language === 'th';
 
   // Character Creation States
   const [isCreatingHero, setIsCreatingHero] = useState(false);
+  const [showNewGameModal, setShowNewGameModal] = useState(false);
   const [creationStep, setCreationStep] = useState<'race' | 'class' | 'background' | 'visuals' | 'summary'>('race');
   const [selectedRace, setSelectedRace] = useState<RaceId>('human');
   const [selectedClass, setSelectedClass] = useState<ExpandedClassId>('fighter');
@@ -384,7 +389,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
             {/* 2. [ NEW GAME ] */}
             <button
-              onClick={() => { soundManager.playClick(); setIsCreatingHero(true); }}
+              onClick={() => {
+                soundManager.playClick();
+                if (hasSaveGame) {
+                  setShowNewGameModal(true);
+                } else {
+                  setIsCreatingHero(true);
+                }
+              }}
               className="pixel-btn-wood py-4 px-6 tracking-widest flex items-center justify-center gap-3 text-sm uppercase relative overflow-hidden group shadow-2xl"
             >
               <div className="pixel-rivet absolute top-2 left-2" />
@@ -396,6 +408,78 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 ⚔️ {isTh ? 'เริ่มเกมใหม่ (NEW GAME)' : 'NEW GAME'}
               </span>
             </button>
+
+            {/* 3. [ ONLINE CO-OP / MULTIPLAYER ] */}
+            {onOpenOnlineParty && (
+              <button
+                onClick={() => {
+                  soundManager.playClick();
+                  onOpenOnlineParty();
+                }}
+                className="pixel-btn-wood py-3.5 px-6 tracking-widest flex items-center justify-center gap-3 text-sm uppercase relative overflow-hidden group shadow-2xl bg-gradient-to-r from-[#0f172a] via-[#1e3a8a] to-[#0f172a] border-[#38bdf8] text-blue-100 hover:from-[#1e293b] hover:to-[#2563eb] transition-all"
+              >
+                <div className="pixel-rivet absolute top-2 left-2" />
+                <div className="pixel-rivet absolute top-2 right-2" />
+                <div className="pixel-rivet absolute bottom-2 left-2" />
+                <div className="pixel-rivet absolute bottom-2 right-2" />
+                <Users className="w-5 h-5 text-cyan-300 group-hover:scale-110 transition animate-pulse" />
+                <span className="font-bold text-cyan-200">
+                  🌐 {isTh ? 'ปาร์ตี้ออนไลน์ (ONLINE CO-OP)' : 'ONLINE CO-OP PARTY'}
+                </span>
+                <span className="text-[10px] bg-blue-950/80 px-2 py-0.5 border border-cyan-400 font-mono text-cyan-300 ml-1">
+                  2-5 PLAYERS
+                </span>
+              </button>
+            )}
+
+            {/* Safe New Game Confirmation Dialog */}
+            {showNewGameModal && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-fade-in select-none">
+                <div className="w-full max-w-md pixel-box-wood p-6 relative flex flex-col items-center gap-4 text-center border-4 border-[#120803] shadow-2xl">
+                  <div className="pixel-rivet absolute top-2 left-2" />
+                  <div className="pixel-rivet absolute top-2 right-2" />
+                  <div className="pixel-rivet absolute bottom-2 left-2" />
+                  <div className="pixel-rivet absolute bottom-2 right-2" />
+
+                  <div className="w-14 h-14 bg-red-950/80 border-2 border-red-500 flex items-center justify-center text-3xl">
+                    ⚠️
+                  </div>
+
+                  <h3 className="font-pixel text-base font-bold text-amber-200 uppercase tracking-wider">
+                    {isTh ? 'มีข้อมูลการผจญภัยเดิมอยู่แล้ว' : 'AN ADVENTURE ALREADY EXISTS'}
+                  </h3>
+
+                  <p className="text-xs text-stone-300 font-['Noto_Sans_Thai',sans-serif] leading-relaxed">
+                    {isTh
+                      ? 'การเริ่มต้นการผจญภัยครั้งใหม่จะลบข้อมูลเซฟปัจจุบันของท่านอย่างถาวร (รวมถึงเลเวล, ไอเทม, ความสัมพันธ์เพื่อนร่วมทาง และความคืบหน้าของเรื่องราว)'
+                      : 'Starting a new adventure will permanently delete your current save progression, party relationships, and inventory.'}
+                  </p>
+
+                  <div className="flex flex-col sm:flex-row gap-3 w-full mt-2 font-pixel text-xs">
+                    <button
+                      onClick={() => {
+                        soundManager.playClick();
+                        setShowNewGameModal(false);
+                      }}
+                      className="flex-1 pixel-btn-wood py-3 text-stone-300 uppercase tracking-wider"
+                    >
+                      {isTh ? 'ยกเลิก' : 'CANCEL'}
+                    </button>
+                    <button
+                      onClick={() => {
+                        soundManager.playLevelUp();
+                        SaveSystem.deleteSave();
+                        setShowNewGameModal(false);
+                        setIsCreatingHero(true);
+                      }}
+                      className="flex-1 pixel-btn py-3 bg-red-700 hover:bg-red-600 border-2 border-red-400 text-white font-bold uppercase tracking-wider shadow-lg"
+                    >
+                      {isTh ? 'ลบเซฟ & เริ่มใหม่' : 'DELETE SAVE & START'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* 3. [ CODEX ] & [ SETTINGS ] */}
             <div className="grid grid-cols-2 gap-3.5">

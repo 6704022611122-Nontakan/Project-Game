@@ -36,6 +36,13 @@ interface HeaderHUDProps {
   onToggleLanguage: () => void;
   onOpenCodex?: () => void;
   onOpenTavern?: () => void;
+  onOpenSkillTree?: () => void;
+  onOpenPotionShop?: () => void;
+  onOpenTrainer?: () => void;
+  onOpenEquipmentShop?: () => void;
+  onOpenOnlineParty?: () => void;
+  isOnlineParty?: boolean;
+  onlinePlayerCount?: number;
   locationName: string;
 }
 
@@ -55,6 +62,13 @@ export const HeaderHUD: React.FC<HeaderHUDProps> = ({
   onToggleLanguage,
   onOpenCodex,
   onOpenTavern,
+  onOpenSkillTree,
+  onOpenPotionShop,
+  onOpenTrainer,
+  onOpenEquipmentShop,
+  onOpenOnlineParty,
+  isOnlineParty,
+  onlinePlayerCount,
   locationName
 }) => {
   const t = translations[language];
@@ -176,6 +190,61 @@ export const HeaderHUD: React.FC<HeaderHUDProps> = ({
             >
               <span className="text-sm">🍺</span>
               <span className="hidden sm:inline font-pixel text-[10px]">{language === 'th' ? 'โรงเตี๊ยม' : 'Tavern'}</span>
+            </button>
+          )}
+
+          {/* Skill Tree Button */}
+          {onOpenSkillTree && (
+            <button
+              onClick={() => { soundManager.playClick(); onOpenSkillTree(); }}
+              className="pixel-btn-wood flex items-center gap-1 px-2.5 py-1.5 text-xs text-yellow-300 shadow"
+              title={language === 'th' ? 'ผังทักษะอาชีพ (Skill Tree)' : 'Class Skill Tree'}
+            >
+              <span className="text-sm">⚡</span>
+              <span className="hidden md:inline font-pixel text-[10px]">{language === 'th' ? 'สกิล' : 'Skills'}</span>
+            </button>
+          )}
+
+          {/* Potion Shop Button */}
+          {onOpenPotionShop && (
+            <button
+              onClick={() => { soundManager.playClick(); onOpenPotionShop(); }}
+              className="pixel-btn-wood flex items-center gap-1 px-2.5 py-1.5 text-xs text-emerald-300 shadow"
+              title={language === 'th' ? 'ร้านยาปรุงสมุนไพร (Apothecary)' : 'Potion Shop'}
+            >
+              <span className="text-sm">⚗️</span>
+              <span className="hidden lg:inline font-pixel text-[10px]">{language === 'th' ? 'ร้านยา' : 'Potions'}</span>
+            </button>
+          )}
+
+          {/* Equipment Armory & Forge Button */}
+          {onOpenEquipmentShop && (
+            <button
+              onClick={() => { soundManager.playClick(); onOpenEquipmentShop(); }}
+              className="pixel-btn-wood flex items-center gap-1 px-2.5 py-1.5 text-xs text-amber-300 shadow"
+              title={language === 'th' ? 'โรงตีเหล็กและคลังแสง (Armory & Forge)' : 'Armory & Forge'}
+            >
+              <span className="text-sm">⚒️</span>
+              <span className="hidden lg:inline font-pixel text-[10px]">{language === 'th' ? 'คลังแสง' : 'Armory'}</span>
+            </button>
+          )}
+
+          {/* Online Co-op Party Button */}
+          {onOpenOnlineParty && (
+            <button
+              onClick={() => { soundManager.playClick(); onOpenOnlineParty(); }}
+              className={`pixel-btn-wood flex items-center gap-1 px-2.5 py-1.5 text-xs shadow ${isOnlineParty ? 'border-cyan-400 text-cyan-200 bg-blue-950/70' : 'text-stone-300'}`}
+              title={language === 'th' ? 'ปาร์ตี้ออนไลน์ (Online Co-op Party)' : 'Online Co-op Party'}
+            >
+              <Users className={`w-4 h-4 ${isOnlineParty ? 'text-cyan-300 animate-pulse' : 'text-stone-400'}`} />
+              <span className="hidden xl:inline font-pixel text-[10px]">
+                {language === 'th' ? 'ปาร์ตี้' : 'Party'}
+              </span>
+              {isOnlineParty && onlinePlayerCount && onlinePlayerCount > 1 && (
+                <span className="px-1 bg-cyan-900 border border-cyan-400 text-cyan-200 text-[9px] font-mono">
+                  {onlinePlayerCount}
+                </span>
+              )}
             </button>
           )}
 

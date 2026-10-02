@@ -49,6 +49,153 @@ export interface InitiativeEntry {
 
 export class CombatEngine {
   /**
+   * Evaluates player turn start: processes burning/poison DoT ticks,
+   * decrements status conditions, and checks whether player skips turn
+   * (downed, frozen, stunned) to prevent permanent combat stalling.
+   */
+  public static executePlayerTurnStart(
+    player: PlayerStats,
+    party: Companion[]
+  ): {
+    logEntries: CombatLogEntry[];
+    isTurnSkipped: boolean;
+    reason?: 'downed' | 'frozen' | 'stunned';
+  } {
+    const logs: CombatLogEntry[] = [];
+
+    // 1. Tick Player DoTs
+    if (player.statusEffects && player.statusEffects.length > 0) {
+      player.statusEffects.forEach(st => {
+        if (st.type === 'burning') {
+          const dmg = st.power || 3;
+          player.hp = Math.max(0, player.hp - dmg);
+          logs.push({
+            id: Math.random().toString(),
+            type: 'damage',
+            textEn: `🔥 You suffer ${dmg} aether burn damage! (${player.hp}/${player.maxHp} HP)`,
+            textTh: `🔥 คุณถูกไฟเผาไหม้ เสียหาย ${dmg} หน่วย! (เหลือ ${player.hp}/${player.maxHp} HP)`,
+            timestamp: Date.now()
+          });
+        }
+        if (st.type === 'poison') {
+          const dmg = st.power || 3;
+          player.hp = Math.max(0, player.hp - dmg);
+          logs.push({
+            id: Math.random().toString(),
+            type: 'damage',
+            textEn: `🧪 Toxic poison drains ${dmg} HP from you! (${player.hp}/${player.maxHp} HP)`,
+            textTh: `🧪 พิษร้ายกัดกร่อนพลังชีวิตของคุณ ${dmg} หน่วย! (เหลือ ${player.hp}/${player.maxHp} HP)`,
+            timestamp: Date.now()
+          });
+        }
+      });
+
+      // Decrement duration
+      player.statusEffects = player.statusEffects
+        .map(s => ({ ...s, duration: s.duration - 1 }))
+        .filter(s => s.duration > 0);
+    }
+
+    // 2. Tick party status effects
+    party.forEach(comp => {
+      if (comp.statusEffects && comp.statusEffects.length > 0) {
+        comp.statusEffects = comp.statusEffects
+          .map(s => ({ ...s, duration: s.duration - 1 }))
+          .filter(s => s.duration > 0);
+      }
+    });
+
+    if (player.hp <= 0) {
+      player.isDowned = true;
+    }
+
+    if (player.isDowned) {
+      logs.push({
+        id: Math.random().toString(),
+        type: 'damage',
+        textEn: `💀 You are unconscious and bleeding out! Roll Death Save or await an ally's aid!`,
+        textTh: `💀 คุณหมดสติและกำลังเลือดไหล! ต้องทอย Death Save หรือรอสหายมาช่วยชุบชีวิต!`,
+        timestamp: Date.now()
+      });
+      return { logEntries: logs, isTurnSkipped: true, reason: 'downed' };
+    }
+
+    // Check Frozen
+    const isFrozen = player.statusEffects.some(s => s.type === 'frozen');
+    if (isFrozen) {
+      logs.push({
+        id: Math.random().toString(),
+        type: 'status',
+        textEn: `❄️ [FROZEN] Glacial ice encases your limbs! You are unable to act this turn!`,
+        textTh: `❄️ [แช่แข็ง] น้ำแข็งเกาะกุมร่างจนขยับไม่ได้ คุณเสียเทิร์นนี้!`,
+        timestamp: Date.now()
+      });
+      return { logEntries: logs, isTurnSkipped: true, reason: 'frozen' };
+    }
+
+    // Check Stunned
+    const isStunned = player.statusEffects.some(s => s.type === 'stunned');
+    if (isStunned) {
+      logs.push({
+        id: Math.random().toString(),
+        type: 'status',
+        textEn: `💫 [STUNNED] Severe concussion leaves your vision swimming! Turn skipped!`,
+        textTh: `💫 [มึนงง] ศีรษะกระแทกอย่างแรงจนสายตาพร่ามัว ข้ามเทิร์นนี้!`,
+        timestamp: Date.now()
+      });
+      return { logEntries: logs, isTurnSkipped: true, reason: 'stunned' };
+    }
+
+    return { logEntries: logs, isTurnSkipped: false };
+  }
+
+  /**
+   * D&D 5e-inspired Death Saving Throw when the hero is at 0 HP.
+   * Rolling a 20 instantly revives the hero to 10% HP!
+   */
+  public static executeDeathSavingThrow(player: PlayerStats): {
+    logEntries: CombatLogEntry[];
+    revived: boolean;
+    stabilized: boolean;
+  } {
+    const logs: CombatLogEntry[] = [];
+    const roll = DiceEngine.rollDie(20);
+    soundManager.playDiceRoll();
+
+    if (roll === 20) {
+      player.isDowned = false;
+      player.hp = Math.max(2, Math.floor(player.maxHp * 0.1));
+      soundManager.playCriticalHit();
+      logs.push({
+        id: Math.random().toString(),
+        type: 'crit',
+        textEn: `🌟 NATURAL 20! A miracle surge of will revives you with ${player.hp} HP! You stand once more!`,
+        textTh: `🌟 ทอยได้ 20 ปาฏิหาริย์! พลังใจอันแรงกล้าปลุกคุณฟื้นคืนชีพด้วย ${player.hp} HP! คุณลุกขึ้นสู้ต่อ!`,
+        timestamp: Date.now()
+      });
+      return { logEntries: logs, revived: true, stabilized: true };
+    } else if (roll >= 10) {
+      logs.push({
+        id: Math.random().toString(),
+        type: 'dice',
+        textEn: `🛡️ Death Save Success! (Roll: ${roll} vs DC 10). Your vital pulse remains steady.`,
+        textTh: `🛡️ Death Save สำเร็จ! (ทอยได้ ${roll} เทียบ DC 10) ชีพจรของคุณยังคงเต้นมั่นคง`,
+        timestamp: Date.now()
+      });
+      return { logEntries: logs, revived: false, stabilized: true };
+    } else {
+      logs.push({
+        id: Math.random().toString(),
+        type: 'damage',
+        textEn: `💀 Death Save Failed! (Roll: ${roll} vs DC 10). Life slips closer to the abyss!`,
+        textTh: `💀 Death Save ล้มเหลว! (ทอยได้ ${roll} เทียบ DC 10) ลมหายใจรวยรินลงไปทุกที!`,
+        timestamp: Date.now()
+      });
+      return { logEntries: logs, revived: false, stabilized: false };
+    }
+  }
+
+  /**
    * Generates and Scales an Encounter Mob based on party size & total party strength
    */
   public static generateEncounterMob(
@@ -390,7 +537,48 @@ export class CombatEngine {
       ? DiceEngine.getAbilityModifier(player.abilities.int)
       : DiceEngine.getAbilityModifier(player.abilities.str);
 
-    const mult = skill.baseDamageMultiplier || 1.4;
+    let mult = skill.baseDamageMultiplier || 1.4;
+
+    // ================= ELEMENTAL / STATUS SYNERGY COMBOS =================
+    // 1. Fire on Poison -> VOLATILE DETONATION
+    const hasPoison = enemy.statusEffects.some(s => s.type === 'poison');
+    if (skill.element === 'fire' && hasPoison) {
+      mult += 0.8;
+      enemy.statusEffects = enemy.statusEffects.filter(s => s.type !== 'poison');
+      logs.push({
+        id: Math.random().toString(),
+        type: 'crit',
+        textEn: `💥 ELEMENTAL COMBO! Flame ignites the venomous toxins, triggering a VOLATILE CHEMICAL DETONATION! (+80% Bonus DMG!)`,
+        textTh: `💥 คอมโบธาตุระเบิด! เปลวเพลิงจุดชนวนพิษร้าย เกิดการระเบิดรุนแรง! (เพิ่มพลังโจมตี +80%!)`,
+        timestamp: Date.now()
+      });
+    }
+
+    // 2. Ice on Slowed / Bleeding -> CRYO-SHATTER
+    const hasSlowOrBleed = enemy.statusEffects.some(s => s.type === 'slowed' || s.type === 'bleeding');
+    if (skill.element === 'ice' && hasSlowOrBleed) {
+      mult += 0.6;
+      logs.push({
+        id: Math.random().toString(),
+        type: 'crit',
+        textEn: `❄️ CRYO-SHATTER COMBO! Glacial frost crystalizes exposed wounds, shattering brittle armor! (+60% Bonus DMG!)`,
+        textTh: `❄️ คอมโบน้ำแข็งแตกสลาย! ไอเย็นเยือกแข็งกระแทกใส่แผลเปิด บดขยี้เกราะศัตรูแหลกละเอียด! (+60% โบนัส!)`,
+        timestamp: Date.now()
+      });
+    }
+
+    // 3. Holy on Undead / Boss -> RADIANT RETRIBUTION
+    if (skill.element === 'holy' && (enemy.isBoss || enemy.behaviorType === 'knight')) {
+      mult += 0.75;
+      logs.push({
+        id: Math.random().toString(),
+        type: 'crit',
+        textEn: `✨ RADIANT RETRIBUTION! Holy celestial light sears through demonic corruption! (+75% Sacred DMG!)`,
+        textTh: `✨ ทัณฑ์เทวะศักดิ์สิทธิ์! แสงสวรรค์เผาผลาญความมืดมิดของศัตรูอย่างรุนแรง! (+75% โบนัสศักดิ์สิทธิ์!)`,
+        timestamp: Date.now()
+      });
+    }
+
     const baseDamage = Math.floor((player.atk + mod) * mult);
     const roll = DiceEngine.rollDie(6) + DiceEngine.rollDie(6);
     const rawDmg = baseDamage + roll;
@@ -1041,6 +1229,7 @@ export class CombatEngine {
     if (player.xp >= player.nextXp) {
       levelUp = true;
       player.level += 1;
+      player.skillPoints = (player.skillPoints || 0) + 1;
       player.xp -= player.nextXp;
       player.nextXp = Math.floor(player.nextXp * 1.5);
       player.maxHp += 8;

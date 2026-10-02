@@ -356,6 +356,30 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
         textTh: '⚔️ [เนื้อเรื่องใหม่] ภารกิจสำรวจ: ถ้ำสไลม์กรดและสุสานโบราณแห่งลิชคิง (มอนสเตอร์ฝูงใหญ่)',
         type: 'narrative',
         nextNodeId: 'toxic_cavern_entrance'
+      },
+      {
+        id: 'c_visit_equipment_shop',
+        textEn: '⚒️ Visit Master Aldric\'s Forge & Armory (Weapons, Armor & Upgrades)',
+        textTh: '⚒️ แวะโรงตีเหล็กและคลังแสงอัลดริก (ซื้อดาบ เกราะ โล่ และหลอมตีบวก)',
+        type: 'equipment_shop'
+      },
+      {
+        id: 'c_visit_potion_shop',
+        textEn: '⚗️ Enter The Old Cauldron Apothecary (Potion Shop)',
+        textTh: '⚗️ แวะร้านหม้อต้มยาเอลเดอร์มัวร์ (ซื้อยาฟื้นฟู/โอสถบัฟการต่อสู้)',
+        type: 'potion_shop'
+      },
+      {
+        id: 'c_visit_skill_trainer',
+        textEn: '🥋 Visit Master Aldric at the Village Smithy (NPC Skill Training)',
+        textTh: '🥋 ไปหาช่างตีเหล็กอัลดริกเพื่อฝึกวิชาและเพลงดาบ (NPC Skill Trainer)',
+        type: 'skill_trainer'
+      },
+      {
+        id: 'c_open_skill_tree',
+        textEn: '⚡ Meditate & Open Class Skill Tree',
+        textTh: '⚡ นั่งสมาธิและเปิดผังทักษะอาชีพ (Class Skill Tree)',
+        type: 'skill_tree'
       }
     ]
   },
@@ -1276,6 +1300,12 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
         type: 'combat',
         combatEnemyId: 'faceless_knight',
         nextNodeId: 'guild_outpost_arrival'
+      },
+      {
+        id: 'c_guild_armory',
+        textEn: '⚒️ Visit the Guild Armory & Master Aldric\'s Forge',
+        textTh: '⚒️ แวะคลังสรรพาวุธของกิลด์และโรงตีเหล็กอัลดริก',
+        type: 'equipment_shop'
       },
       {
         id: 'c_back_to_village_hub',

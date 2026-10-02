@@ -146,6 +146,10 @@ export interface CharacterBase {
 
 export interface PlayerStats extends CharacterBase {
   gold: number;
+  skillPoints?: number;
+  learnedSkillIds?: string[];
+  skillRanks?: Record<string, number>;
+  trainingCompleted?: string[];
 }
 
 export type RelationshipStatus = 'hostile' | 'distrustful' | 'neutral' | 'friendly' | 'close' | 'loyal';
@@ -284,12 +288,16 @@ export interface DiceRollRequest {
   disadvantage?: boolean;
   onSuccessNodeId: string;
   onFailureNodeId: string;
+  onStrongSuccessNodeId?: string;
+  onExceptionalSuccessNodeId?: string;
   onCritSuccessNodeId?: string;
   onCritFailureNodeId?: string;
   requiredSkill?: string;
   companionBonusId?: string;
   callbackData?: Record<string, any>;
 }
+
+export type DegreeOfSuccess = 'critical_failure' | 'failure' | 'success' | 'strong_success' | 'exceptional_success' | 'critical_success';
 
 export interface DiceRollResult {
   d20Roll: number;
@@ -303,13 +311,14 @@ export interface DiceRollResult {
   isCritFailure: boolean;
   advantage: boolean;
   disadvantage: boolean;
+  degreeOfSuccess?: DegreeOfSuccess;
 }
 
 export interface StoryChoice {
   id: string;
   textEn: string;
   textTh: string;
-  type: 'narrative' | 'roll' | 'combat' | 'shop' | 'quest' | 'companion_recruit' | 'camp' | 'companion_swap' | 'tavern_menu';
+  type: 'narrative' | 'roll' | 'combat' | 'shop' | 'quest' | 'companion_recruit' | 'camp' | 'companion_swap' | 'tavern_menu' | 'potion_shop' | 'skill_trainer' | 'skill_tree' | 'equipment_shop';
   nextNodeId?: string;
   rollRequest?: DiceRollRequest;
   combatEnemyId?: string;

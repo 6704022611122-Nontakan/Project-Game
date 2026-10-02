@@ -3,7 +3,7 @@
  * Full Party Mechanics, Companions, Races, Classes, Campfire, and Tabletop D20 Engine
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   GameMode,
   Language,
@@ -20,7 +20,8 @@ import {
   AIMode,
   SynergySkill,
   GuildRank,
-  Skill
+  Skill,
+  AbilityScores
 } from './types/game';
 import { STORY_GRAPH } from './data/storyGraph';
 import { ENEMY_TEMPLATES } from './data/enemies';
@@ -32,6 +33,8 @@ import { CombatEngine } from './engine/combatEngine';
 import { CompanionAIEngine } from './engine/companionAI';
 import { DiceEngine } from './engine/diceEngine';
 import { translations } from './localization/translations';
+import { SkillTreeNode } from './data/skillTrees';
+import { TrainingOption } from './data/trainers';
 
 // Components
 import { SceneBackground } from './components/SceneBackground';
@@ -52,6 +55,17 @@ import { CampModal } from './components/CampModal';
 import { WorldMapModal } from './components/WorldMapModal';
 import { CodexModal } from './components/CodexModal';
 import { TavernModal } from './components/TavernModal';
+import { SkillTreeModal } from './components/SkillTreeModal';
+import { PotionShopModal } from './components/PotionShopModal';
+import { SkillTrainerModal } from './components/SkillTrainerModal';
+import { EquipmentShopModal } from './components/EquipmentShopModal';
+import { LevelUpModal } from './components/LevelUpModal';
+import { OnlinePartyModal } from './components/OnlinePartyModal';
+import { StoryVoteModal } from './components/StoryVoteModal';
+import { PartySessionManager } from './engine/network/partySession';
+import { OnlinePartySession, StoryVoteSession, CoopSynergyCombo } from './types/multiplayer';
+import { findAvailableCoopCombos } from './data/coopSynergies';
+import { DYNAMIC_WORLD_EVENTS } from './data/dynamicEvents';
 
 const INITIAL_QUESTS = {
   main_missing_villagers: {
@@ -119,7 +133,23 @@ export default function App() {
   const [showDebug, setShowDebug] = useState(false);
   const [showCodex, setShowCodex] = useState(false);
   const [showTavern, setShowTavern] = useState(false);
+  const [showSkillTree, setShowSkillTree] = useState(false);
+  const [showPotionShop, setShowPotionShop] = useState(false);
+  const [showSkillTrainer, setShowSkillTrainer] = useState(false);
+  const [showEquipmentShop, setShowEquipmentShop] = useState(false);
+  const [activeTrainerId, setActiveTrainerId] = useState<string>('blacksmith_aldric');
+  const [pendingLevelUp, setPendingLevelUp] = useState<{ oldLevel: number; newLevel: number } | null>(null);
   const [activeRollRequest, setActiveRollRequest] = useState<DiceRollRequest | null>(null);
+
+  // Online Multiplayer Co-op State
+  const [sessionManager] = useState(() => PartySessionManager.getInstance());
+  const [onlineSession, setOnlineSession] = useState<OnlinePartySession>(sessionManager.currentSession);
+  const [showOnlineParty, setShowOnlineParty] = useState(false);
+  const [showStoryVote, setShowStoryVote] = useState(false);
+  const [currentVoteSession, setCurrentVoteSession] = useState<StoryVoteSession | null>(null);
+  const [activeActorName, setActiveActorName] = useState<string>('Valen');
+  const [isLocalPlayerTurn, setIsLocalPlayerTurn] = useState<boolean>(true);
+  const [turnCountdown, setTurnCountdown] = useState<number>(30);
 
   // Core Game State
   const [gameState, setGameState] = useState<GameSaveData>({
@@ -133,6 +163,10 @@ export default function App() {
       classId: 'fighter',
       backgroundId: 'soldier',
       level: 1,
+      skillPoints: 1,
+      learnedSkillIds: ['fighter_heavy_strike'],
+      skillRanks: { fighter_heavy_strike: 1 },
+      trainingCompleted: [],
       hp: 38,
       maxHp: 38,
       mp: 8,
@@ -196,6 +230,43 @@ export default function App() {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
   };
+
+  // Online Session Synchronization Subscription
+  useEffect(() => {
+    const unsub = sessionManager.subscribe((session) => {
+      setOnlineSession(session);
+      if (session.activeVote && session.phase === 'voting') {
+        setCurrentVoteSession(session.activeVote);
+        setShowStoryVote(true);
+      }
+      if (session.currentTurnPlayerId) {
+        setIsLocalPlayerTurn(session.currentTurnPlayerId === sessionManager.localPlayerId);
+        const currentActor = session.players.find(p => p.id === session.currentTurnPlayerId);
+        if (currentActor) {
+          setActiveActorName(currentActor.name);
+        }
+      }
+      if (session.turnCountdown !== undefined) {
+        setTurnCountdown(session.turnCountdown);
+      }
+    });
+    return unsub;
+  }, [sessionManager]);
+
+  // Available Co-op Combos based on Party Composition
+  const availableCoopCombos = React.useMemo(() => {
+    const partyClasses = [
+      gameState.player.classId,
+      ...gameState.party.map(c => c.classId),
+      ...onlineSession.players.filter(p => p.id !== sessionManager.localPlayerId).map(p => p.character.classId)
+    ];
+    const partyIds = [
+      gameState.player.id,
+      ...gameState.party.map(c => c.id),
+      ...onlineSession.players.filter(p => p.id !== sessionManager.localPlayerId).map(p => p.id)
+    ];
+    return findAvailableCoopCombos(partyClasses, partyIds);
+  }, [onlineSession, gameState.player.classId, gameState.player.id, gameState.party, sessionManager.localPlayerId]);
 
   // Play Background Music
   useEffect(() => {
@@ -320,6 +391,15 @@ export default function App() {
       }
     } else if (choice.type === 'tavern_menu') {
       setShowTavern(true);
+    } else if (choice.type === 'potion_shop') {
+      setShowPotionShop(true);
+    } else if (choice.type === 'skill_trainer') {
+      setActiveTrainerId('blacksmith_aldric');
+      setShowSkillTrainer(true);
+    } else if (choice.type === 'skill_tree') {
+      setShowSkillTree(true);
+    } else if (choice.type === 'equipment_shop') {
+      setShowEquipmentShop(true);
     } else if (choice.nextNodeId) {
       navigateToStoryNode(choice.nextNodeId);
     }
@@ -331,10 +411,159 @@ export default function App() {
     setActiveRollRequest(null);
 
     let nextNodeId = result.success ? req.onSuccessNodeId : req.onFailureNodeId;
+    if (result.degreeOfSuccess === 'strong_success' && req.onStrongSuccessNodeId) {
+      nextNodeId = req.onStrongSuccessNodeId;
+    }
+    if (result.degreeOfSuccess === 'exceptional_success' && (req.onExceptionalSuccessNodeId || req.onStrongSuccessNodeId)) {
+      nextNodeId = req.onExceptionalSuccessNodeId || req.onStrongSuccessNodeId || req.onSuccessNodeId;
+    }
     if (result.isCritSuccess && req.onCritSuccessNodeId) nextNodeId = req.onCritSuccessNodeId;
     if (result.isCritFailure && req.onCritFailureNodeId) nextNodeId = req.onCritFailureNodeId;
 
     navigateToStoryNode(nextNodeId);
+  };
+
+  // =================== SKILL TREE & PROGRESSION HANDLERS ===================
+
+  const handleUnlockSkill = (node: SkillTreeNode) => {
+    const sp = gameState.player.skillPoints ?? 1;
+    if (sp < node.skillPointCost) return;
+    const currentLearned = gameState.player.learnedSkillIds || [];
+    if (currentLearned.includes(node.id)) return;
+
+    setGameState(prev => ({
+      ...prev,
+      player: {
+        ...prev.player,
+        skillPoints: sp - node.skillPointCost,
+        learnedSkillIds: [...currentLearned, node.id]
+      }
+    }));
+    showToast(
+      language === 'th'
+        ? `⚡ ปลดล็อคทักษะ ${node.nameFallbackTh} แล้ว!`
+        : `⚡ Mastered ${node.nameFallbackEn}!`
+    );
+  };
+
+  const handleUpgradeSkill = (node: SkillTreeNode) => {
+    const sp = gameState.player.skillPoints ?? 1;
+    if (sp < 1) return;
+    const currentRanks = gameState.player.skillRanks || {};
+    const curRank = currentRanks[node.id] || 1;
+    if (curRank >= node.maxRank) return;
+
+    setGameState(prev => ({
+      ...prev,
+      player: {
+        ...prev.player,
+        skillPoints: sp - 1,
+        skillRanks: {
+          ...currentRanks,
+          [node.id]: curRank + 1
+        }
+      }
+    }));
+    showToast(
+      language === 'th'
+        ? `⚡ อัปเกรด ${node.nameFallbackTh} ขั้น ${curRank + 1}!`
+        : `⚡ Upgraded ${node.nameFallbackEn} to Rank ${curRank + 1}!`
+    );
+  };
+
+  const handleBuyPotion = (itemId: string, quantity: number, totalCost: number): boolean => {
+    if (gameState.player.gold < totalCost) return false;
+    const itemTemplate = GAME_ITEMS[itemId];
+    if (!itemTemplate) return false;
+
+    setGameState(prev => {
+      const newInventory = [...prev.inventory];
+      const existing = newInventory.find(i => i.id === itemId);
+      if (existing && itemTemplate.type === 'consumable') {
+        existing.quantity = (existing.quantity || 1) + quantity;
+      } else {
+        newInventory.push({ ...itemTemplate, quantity });
+      }
+
+      return {
+        ...prev,
+        player: {
+          ...prev.player,
+          gold: prev.player.gold - totalCost
+        },
+        inventory: newInventory
+      };
+    });
+    return true;
+  };
+
+  const handleLearnTrainerSkill = (training: TrainingOption): boolean => {
+    if (gameState.player.gold < training.costGold) return false;
+
+    setGameState(prev => {
+      const learned = prev.player.learnedSkillIds || [];
+      const trainingDone = prev.player.trainingCompleted || [];
+
+      return {
+        ...prev,
+        player: {
+          ...prev.player,
+          gold: prev.player.gold - training.costGold,
+          learnedSkillIds: learned.includes(training.skillId) ? learned : [...learned, training.skillId],
+          trainingCompleted: trainingDone.includes(training.id) ? trainingDone : [...trainingDone, training.id]
+        }
+      };
+    });
+    return true;
+  };
+
+  const handleGamblePayout = (amount: number) => {
+    setGameState(prev => ({
+      ...prev,
+      player: {
+        ...prev.player,
+        gold: Math.max(0, prev.player.gold + amount)
+      }
+    }));
+  };
+
+  const handleLevelUpReward = (choice: {
+    type: 'ability' | 'skill_point' | 'max_vitals';
+    abilityKey?: keyof AbilityScores;
+  }) => {
+    setPendingLevelUp(null);
+    setGameState(prev => {
+      const p = { ...prev.player };
+      if (choice.type === 'ability' && choice.abilityKey) {
+        p.abilities = {
+          ...p.abilities,
+          [choice.abilityKey]: p.abilities[choice.abilityKey] + 1
+        };
+        showToast(
+          language === 'th'
+            ? `📈 เพิ่มค่าสถานะ ${choice.abilityKey.toUpperCase()} +1 สำเร็จ!`
+            : `📈 Increased ${choice.abilityKey.toUpperCase()} by +1!`
+        );
+      } else if (choice.type === 'skill_point') {
+        p.skillPoints = (p.skillPoints || 0) + 1;
+        showToast(
+          language === 'th'
+            ? '⚡ ได้รับแต้มสกิล +1 แต้ม! เปิดผังทักษะเพื่ออัปเกรด'
+            : '⚡ Gained +1 Skill Point! Check Skill Tree'
+        );
+      } else if (choice.type === 'max_vitals') {
+        p.maxHp += 10;
+        p.hp = p.maxHp;
+        p.maxMp += 6;
+        p.mp = p.maxMp;
+        showToast(
+          language === 'th'
+            ? '💖 เสริมพลังกายใจ: HP สูงสุด +10, MP สูงสุด +6!'
+            : '💖 Fortified Vitals: Max HP +10, Max MP +6!'
+        );
+      }
+      return { ...prev, player: p };
+    });
   };
 
   // =================== TAVERN CONSUMPTION & SPENDING HANDLERS ===================
@@ -494,11 +723,40 @@ export default function App() {
     setGameMode('combat');
   };
 
+  // Combat Watchdog to prevent any stalling or infinite awaiting
+  const combatWatchdogRef = useRef<NodeJS.Timeout | null>(null);
+
+  const resetCombatWatchdog = () => {
+    if (combatWatchdogRef.current) {
+      clearTimeout(combatWatchdogRef.current);
+      combatWatchdogRef.current = null;
+    }
+  };
+
+  const armCombatWatchdog = () => {
+    resetCombatWatchdog();
+    combatWatchdogRef.current = setTimeout(() => {
+      console.warn('Combat watchdog tripped: safely resolving stalled combat state');
+      setIsProcessing(false);
+      setIsPlayerTurn(true);
+      setCurrentEnemies(prev => {
+        const alive = prev.filter(e => e.hp > 0);
+        if (alive.length === 0) {
+          handleCombatVictory(prev);
+        } else {
+          setSelectedEnemyId(alive[0].id);
+        }
+        return [...prev];
+      });
+    }, 4500);
+  };
+
   const handlePlayerAttack = () => {
     const aliveTargets = currentEnemies.filter(e => e.hp > 0);
     const target = aliveTargets.find(e => e.id === selectedEnemyId) || aliveTargets[0];
     if (!target || !isPlayerTurn || isProcessing) return;
     setIsProcessing(true);
+    armCombatWatchdog();
 
     const resolution = CombatEngine.executePlayerAttack(gameState.player, target);
     setCombatLog(prev => [...resolution.logEntries, ...prev]);
@@ -510,6 +768,7 @@ export default function App() {
     if (updated.every(e => e.hp <= 0)) {
       handleCombatVictory(updated);
       setIsProcessing(false);
+      resetCombatWatchdog();
       return;
     }
 
@@ -526,6 +785,7 @@ export default function App() {
     const target = aliveTargets.find(e => e.id === selectedEnemyId) || aliveTargets[0];
     if (!target || !isPlayerTurn || isProcessing || gameState.player.mp < 3) return;
     setIsProcessing(true);
+    armCombatWatchdog();
 
     const resolution = CombatEngine.executeFireBurst(gameState.player, target);
     setCombatLog(prev => [...resolution.logEntries, ...prev]);
@@ -536,6 +796,7 @@ export default function App() {
     if (updated.every(e => e.hp <= 0)) {
       handleCombatVictory(updated);
       setIsProcessing(false);
+      resetCombatWatchdog();
       return;
     }
 
@@ -552,6 +813,7 @@ export default function App() {
     const target = aliveTargets.find(e => e.id === selectedEnemyId) || aliveTargets[0];
     if (!target || !isPlayerTurn || isProcessing || gameState.player.mp < skill.mpCost) return;
     setIsProcessing(true);
+    armCombatWatchdog();
 
     let updated = [...currentEnemies];
 
@@ -595,6 +857,7 @@ export default function App() {
     if (updated.every(e => e.hp <= 0)) {
       handleCombatVictory(updated);
       setIsProcessing(false);
+      resetCombatWatchdog();
       return;
     }
 
@@ -607,6 +870,7 @@ export default function App() {
   const handlePlayerDefend = () => {
     if (!isPlayerTurn || isProcessing) return;
     setIsProcessing(true);
+    armCombatWatchdog();
 
     const resolution = CombatEngine.executeDefend(gameState.player);
     setCombatLog(prev => [...resolution.logEntries, ...prev]);
@@ -619,6 +883,7 @@ export default function App() {
     const target = aliveTargets.find(e => e.id === selectedEnemyId) || aliveTargets[0];
     if (!target || !isPlayerTurn || isProcessing) return;
     setIsProcessing(true);
+    armCombatWatchdog();
 
     const resolution = CombatEngine.executeSynergy(synergy, gameState.player, gameState.party, target);
     setCombatLog(prev => [...resolution.logEntries, ...prev]);
@@ -629,6 +894,7 @@ export default function App() {
     if (updated.every(e => e.hp <= 0)) {
       handleCombatVictory(updated);
       setIsProcessing(false);
+      resetCombatWatchdog();
       return;
     }
 
@@ -638,6 +904,7 @@ export default function App() {
   const handlePlayerHelpAlly = (ally: Companion) => {
     if (!isPlayerTurn || isProcessing) return;
     setIsProcessing(true);
+    armCombatWatchdog();
 
     const resolution = CombatEngine.executeHelpRevive(gameState.player, ally);
     setCombatLog(prev => [...resolution.logEntries, ...prev]);
@@ -652,6 +919,9 @@ export default function App() {
 
   const handlePlayerUseCombatItem = (itemId: string, targetMember?: PlayerStats | Companion) => {
     if (!isPlayerTurn || isProcessing) return;
+    setIsProcessing(true);
+    armCombatWatchdog();
+
     const resolution = CombatEngine.executeUseItem(gameState.player, itemId, gameState.inventory, targetMember);
     setCombatLog(prev => [...resolution.logEntries, ...prev]);
 
@@ -661,6 +931,60 @@ export default function App() {
       party: [...prev.party],
       inventory: [...prev.inventory]
     }));
+
+    runPartyAndEnemyTurnSequence(currentEnemies);
+  };
+
+  const handlePlayerDeathSave = () => {
+    if (!isPlayerTurn || isProcessing || !gameState.player.isDowned) return;
+    setIsProcessing(true);
+    armCombatWatchdog();
+
+    const saveRes = CombatEngine.executeDeathSavingThrow(gameState.player);
+    setCombatLog(prev => [...saveRes.logEntries, ...prev]);
+
+    setGameState(prev => ({
+      ...prev,
+      player: { ...prev.player }
+    }));
+
+    if (saveRes.revived) {
+      showToast(language === 'th' ? 'ฮีโร่ฟื้นคืนสติลุกขึ้นสู้!' : 'Hero caught second wind and stands!');
+      setIsProcessing(false);
+      resetCombatWatchdog();
+    } else {
+      runPartyAndEnemyTurnSequence(currentEnemies);
+    }
+  };
+
+  const handlePassTurn = () => {
+    if (!isPlayerTurn || isProcessing) return;
+    setIsProcessing(true);
+    armCombatWatchdog();
+    setCombatLog(prev => [
+      {
+        id: Math.random().toString(),
+        type: 'info',
+        textEn: `⏭️ ${gameState.player.name} passes turn to party companions...`,
+        textTh: `⏭️ ${gameState.player.name} ส่งเทิร์นให้สหายในปาร์ตี้...`,
+        timestamp: Date.now()
+      },
+      ...prev
+    ]);
+    runPartyAndEnemyTurnSequence(currentEnemies);
+  };
+
+  const handleForceUnstickCombat = () => {
+    resetCombatWatchdog();
+    setIsProcessing(false);
+    setIsPlayerTurn(true);
+    const alive = currentEnemies.filter(e => e.hp > 0);
+    if (alive.length === 0) {
+      handleCombatVictory(currentEnemies);
+    } else {
+      setSelectedEnemyId(alive[0].id);
+    }
+    showToast(language === 'th' ? 'กู้คืนสถานะการต่อสู้สำเร็จ' : 'Combat turn reset safely');
   };
 
   const handlePlayerRun = () => {
@@ -668,11 +992,14 @@ export default function App() {
     const isAnyBoss = aliveTargets.some(e => e.isBoss);
     if (!isPlayerTurn || isProcessing || isAnyBoss) return;
     setIsProcessing(true);
+    armCombatWatchdog();
 
     const roll = DiceEngine.rollDie(20) + DiceEngine.getAbilityModifier(gameState.player.abilities.dex);
     if (roll >= 11) {
       soundManager.playAttack();
       showToast(language === 'th' ? 'ปาร์ตี้ของคุณหลบหนีการต่อสู้สำเร็จ!' : 'Party escaped combat safely!');
+      setIsProcessing(false);
+      resetCombatWatchdog();
       setGameMode('story');
     } else {
       setCombatLog(prev => [
@@ -687,104 +1014,398 @@ export default function App() {
       ]);
       runPartyAndEnemyTurnSequence(currentEnemies);
     }
-    setIsProcessing(false);
   };
 
   // Run Autonomous Companion Turns followed by Enemy Mob Turns
   const runPartyAndEnemyTurnSequence = (updatedMob: Enemy[]) => {
     setIsPlayerTurn(false);
-    let delay = 600;
+    armCombatWatchdog();
+
+    const livingFoes = updatedMob.filter(e => e.hp > 0);
+    if (livingFoes.length === 0) {
+      handleCombatVictory(updatedMob);
+      setIsProcessing(false);
+      resetCombatWatchdog();
+      return;
+    }
+
+    let delay = 500;
     const allMembers = [gameState.player, ...gameState.party];
 
     gameState.party.forEach((companion) => {
       setTimeout(() => {
-        const aliveTargets = updatedMob.filter(e => e.hp > 0);
-        if (aliveTargets.length === 0) {
-          handleCombatVictory(updatedMob);
-          setIsProcessing(false);
-          return;
-        }
-
-        const target = aliveTargets.find(e => e.id === selectedEnemyId) || aliveTargets[0];
-
-        if (!companion.isDowned) {
-          const compResult = CompanionAIEngine.executeCompanionTurn(
-            companion,
-            target,
-            allMembers
-          );
-          setCombatLog(prev => [...compResult.logEntries, ...prev]);
-
-          const targetIndex = updatedMob.findIndex(e => e.id === target.id);
-          if (targetIndex !== -1) {
-            updatedMob[targetIndex] = { ...target };
-            setCurrentEnemies([...updatedMob]);
-          }
-
-          setGameState(prev => ({ ...prev, party: [...prev.party] }));
-
-          if (updatedMob.every(e => e.hp <= 0)) {
+        try {
+          const aliveTargets = updatedMob.filter(e => e.hp > 0);
+          if (aliveTargets.length === 0) {
             handleCombatVictory(updatedMob);
             setIsProcessing(false);
+            resetCombatWatchdog();
             return;
           }
+
+          const target = aliveTargets.find(e => e.id === selectedEnemyId) || aliveTargets[0];
+
+          if (!companion.isDowned) {
+            const compResult = CompanionAIEngine.executeCompanionTurn(
+              companion,
+              target,
+              allMembers
+            );
+            setCombatLog(prev => [...compResult.logEntries, ...prev]);
+
+            const targetIndex = updatedMob.findIndex(e => e.id === target.id);
+            if (targetIndex !== -1) {
+              updatedMob[targetIndex] = { ...target };
+              setCurrentEnemies([...updatedMob]);
+            }
+
+            setGameState(prev => ({ ...prev, party: [...prev.party] }));
+
+            if (updatedMob.every(e => e.hp <= 0)) {
+              handleCombatVictory(updatedMob);
+              setIsProcessing(false);
+              resetCombatWatchdog();
+              return;
+            }
+          }
+        } catch (err) {
+          console.error('Error during companion turn:', err);
         }
       }, delay);
-      delay += 750;
+      delay += 650;
     });
 
     setTimeout(() => {
-      const aliveRemaining = updatedMob.filter(e => e.hp > 0);
-      if (aliveRemaining.length > 0) {
-        executeEnemyMobTurn(updatedMob);
-      } else {
-        handleCombatVictory(updatedMob);
+      try {
+        const aliveRemaining = updatedMob.filter(e => e.hp > 0);
+        if (aliveRemaining.length > 0) {
+          executeEnemyMobTurn(updatedMob);
+        } else {
+          handleCombatVictory(updatedMob);
+          setIsProcessing(false);
+          resetCombatWatchdog();
+        }
+      } catch (err) {
+        console.error('Error transitioning to enemy mob turn:', err);
         setIsProcessing(false);
+        setIsPlayerTurn(true);
+        resetCombatWatchdog();
       }
     }, delay);
   };
 
   const executeEnemyMobTurn = (enemiesToAct: Enemy[]) => {
     setIsPlayerTurn(false);
+    armCombatWatchdog();
+
     const livingEnemies = enemiesToAct.filter(e => e.hp > 0);
     if (livingEnemies.length === 0) {
       handleCombatVictory(enemiesToAct);
+      setIsProcessing(false);
+      resetCombatWatchdog();
       return;
     }
 
-    let delay = 300;
+    let delay = 250;
     livingEnemies.forEach((actingEnemy) => {
       setTimeout(() => {
-        if (actingEnemy.hp > 0) {
-          const res = CombatEngine.executeEnemyTurn(actingEnemy, gameState.player, gameState.party);
-          setCombatLog(prev => [...res.logEntries, ...prev]);
+        try {
+          if (actingEnemy.hp > 0) {
+            const res = CombatEngine.executeEnemyTurn(actingEnemy, gameState.player, gameState.party);
+            setCombatLog(prev => [...res.logEntries, ...prev]);
 
-          setGameState(prev => ({
-            ...prev,
-            player: { ...prev.player },
-            party: [...prev.party]
-          }));
+            setGameState(prev => ({
+              ...prev,
+              player: { ...prev.player },
+              party: [...prev.party]
+            }));
 
-          const partyWiped = gameState.player.isDowned && gameState.party.every(c => c.isDowned);
-          if (partyWiped) {
-            soundManager.playCriticalFailure();
-            setGameMode('game_over');
+            const partyWiped = (gameState.player.isDowned || gameState.player.hp <= 0) && gameState.party.every(c => c.isDowned || c.hp <= 0);
+            if (partyWiped) {
+              soundManager.playCriticalFailure();
+              setGameMode('game_over');
+              setIsProcessing(false);
+              resetCombatWatchdog();
+            }
           }
+        } catch (err) {
+          console.error('Error executing enemy action:', err);
         }
       }, delay);
-      delay += 850;
+      delay += 750;
     });
 
     setTimeout(() => {
-      setIsPlayerTurn(true);
-      setIsProcessing(false);
-    }, delay + 200);
+      try {
+        // Player turn start hooks (tick DoTs, decrement status effects)
+        const turnStartRes = CombatEngine.executePlayerTurnStart(gameState.player, gameState.party);
+        if (turnStartRes.logEntries.length > 0) {
+          setCombatLog(prev => [...turnStartRes.logEntries, ...prev]);
+        }
+
+        // Auto re-acquire alive enemy target
+        const aliveEnemies = enemiesToAct.filter(e => e.hp > 0);
+        if (aliveEnemies.length > 0) {
+          const currentTargetAlive = aliveEnemies.some(e => e.id === selectedEnemyId);
+          if (!currentTargetAlive) {
+            setSelectedEnemyId(aliveEnemies[0].id);
+          }
+        } else {
+          handleCombatVictory(enemiesToAct);
+          setIsProcessing(false);
+          resetCombatWatchdog();
+          return;
+        }
+
+        setGameState(prev => ({
+          ...prev,
+          player: { ...prev.player },
+          party: [...prev.party]
+        }));
+
+        setIsPlayerTurn(true);
+        setIsProcessing(false);
+        resetCombatWatchdog();
+      } catch (err) {
+        console.error('Error resolving player turn start:', err);
+        setIsPlayerTurn(true);
+        setIsProcessing(false);
+        resetCombatWatchdog();
+      }
+    }, delay + 250);
+  };
+
+  // Blacksmith / Armory Handlers
+  const handlePurchaseEquipment = (item: Item, equipImmediately: boolean) => {
+    setGameState(prev => {
+      const updatedGold = prev.player.gold - item.price;
+      const updatedPlayer = { ...prev.player, gold: updatedGold };
+      const updatedInventory = [...prev.inventory];
+
+      if (equipImmediately) {
+        if (item.type === 'weapon') {
+          if (updatedPlayer.equippedWeapon) {
+            updatedInventory.push({ ...updatedPlayer.equippedWeapon });
+          }
+          updatedPlayer.equippedWeapon = item;
+          const dexMod = DiceEngine.getAbilityModifier(updatedPlayer.abilities.dex);
+          const strMod = DiceEngine.getAbilityModifier(updatedPlayer.abilities.str);
+          updatedPlayer.atk = 5 + Math.max(dexMod, strMod) + (item.atkBonus || 0);
+        } else if (item.type === 'armor') {
+          if (updatedPlayer.equippedArmor) {
+            updatedInventory.push({ ...updatedPlayer.equippedArmor });
+          }
+          updatedPlayer.equippedArmor = item;
+          updatedPlayer.def = 2 + (item.defBonus || 0);
+          updatedPlayer.ac = 10 + DiceEngine.getAbilityModifier(updatedPlayer.abilities.dex) + (item.defBonus || 0);
+        } else {
+          updatedInventory.push({ ...item, quantity: 1 });
+        }
+      } else {
+        const existIdx = updatedInventory.findIndex(i => i.id === item.id);
+        if (existIdx !== -1 && item.type === 'consumable') {
+          updatedInventory[existIdx].quantity = (updatedInventory[existIdx].quantity || 1) + 1;
+        } else {
+          updatedInventory.push({ ...item, quantity: 1 });
+        }
+      }
+
+      return {
+        ...prev,
+        player: updatedPlayer,
+        inventory: updatedInventory
+      };
+    });
+  };
+
+  const handleSellItem = (itemId: string, sellPrice: number) => {
+    setGameState(prev => {
+      const idx = prev.inventory.findIndex(i => i.id === itemId);
+      if (idx === -1) return prev;
+      const inv = [...prev.inventory];
+      if ((inv[idx].quantity || 1) > 1) {
+        inv[idx].quantity = (inv[idx].quantity || 1) - 1;
+      } else {
+        inv.splice(idx, 1);
+      }
+      return {
+        ...prev,
+        player: { ...prev.player, gold: prev.player.gold + sellPrice },
+        inventory: inv
+      };
+    });
+  };
+
+  const handleUpgradeEquipment = (type: 'weapon' | 'armor') => {
+    setGameState(prev => {
+      const cost = 75;
+      if (prev.player.gold < cost) return prev;
+      const updatedPlayer = { ...prev.player, gold: prev.player.gold - cost };
+      if (type === 'weapon' && updatedPlayer.equippedWeapon) {
+        updatedPlayer.equippedWeapon = {
+          ...updatedPlayer.equippedWeapon,
+          atkBonus: (updatedPlayer.equippedWeapon.atkBonus || 0) + 1,
+          nameFallbackEn: `${updatedPlayer.equippedWeapon.nameFallbackEn} +1`,
+          nameFallbackTh: `${updatedPlayer.equippedWeapon.nameFallbackTh} +1`
+        };
+        updatedPlayer.atk += 1;
+      } else if (type === 'armor' && updatedPlayer.equippedArmor) {
+        updatedPlayer.equippedArmor = {
+          ...updatedPlayer.equippedArmor,
+          defBonus: (updatedPlayer.equippedArmor.defBonus || 0) + 1,
+          nameFallbackEn: `${updatedPlayer.equippedArmor.nameFallbackEn} +1`,
+          nameFallbackTh: `${updatedPlayer.equippedArmor.nameFallbackTh} +1`
+        };
+        updatedPlayer.def += 1;
+        updatedPlayer.ac += 1;
+      }
+      return {
+        ...prev,
+        player: updatedPlayer
+      };
+    });
+  };
+
+  // =================== ONLINE MULTIPLAYER RPG HANDLERS ===================
+
+  const handleStartOnlineAdventure = (session: OnlinePartySession) => {
+    setShowOnlineParty(false);
+    if (gameMode === 'title') {
+      setGameMode('story');
+    }
+    showToast(
+      language === 'th'
+        ? `🌐 ปาร์ตี้ออนไลน์เชื่อมต่อสำเร็จ (รหัส: ${session.partyCode || 'AETH-ROOM'})!`
+        : `🌐 Connected to Online Co-op Party (${session.partyCode || 'AETH-ROOM'})!`
+    );
+  };
+
+  const handleInitiateStoryVote = () => {
+    const node = STORY_GRAPH[gameState.currentNodeId];
+    if (!node) return;
+    const validChoices = node.choices.filter(choice => {
+      if (choice.requiredCondition && !choice.requiredCondition(gameState)) return false;
+      if (gameState.consumedChoiceIds.includes(choice.id)) return false;
+      return true;
+    });
+    if (validChoices.length === 0) return;
+
+    const voteSession: StoryVoteSession = {
+      eventId: `vote_${node.id}`,
+      titleEn: `Party Decision: ${node.sceneNameEn}`,
+      titleTh: `การตัดสินใจร่วมของปาร์ตี้: ${node.sceneNameTh}`,
+      situationEn: (node.narrationEn || '').substring(0, 140) + '...',
+      situationTh: (node.narrationTh || '').substring(0, 140) + '...',
+      options: validChoices.map(c => ({
+        id: c.id,
+        textEn: c.textEn,
+        textTh: c.textTh,
+        perceivedBonusEn: c.tag ? `Tactical Tag: ${c.tag}` : undefined,
+        perceivedBonusTh: c.tag ? `แท็กยุทธวิธี: ${c.tag}` : undefined
+      })),
+      votes: {},
+      timeRemaining: 25,
+      maxTime: 25,
+      status: 'voting'
+    };
+
+    sessionManager.startStoryVote(voteSession);
+    setCurrentVoteSession(voteSession);
+    setShowStoryVote(true);
+  };
+
+  const handleVoteConcluded = (chosenOptionId: string, tieEvent?: any) => {
+    setShowStoryVote(false);
+    sessionManager.resolveVote(chosenOptionId, tieEvent);
+
+    const node = STORY_GRAPH[gameState.currentNodeId];
+    const choice = node?.choices.find(c => c.id === chosenOptionId);
+
+    sessionManager.updateWorldState(ws => ({
+      ...ws,
+      decisionsHistory: [
+        ...ws.decisionsHistory,
+        {
+          nodeId: gameState.currentNodeId,
+          choiceTextEn: currentVoteSession?.titleEn || 'Party Decision',
+          choiceTextTh: currentVoteSession?.titleTh || 'การตัดสินใจของปาร์ตี้',
+          chosenBy: 'vote' as const,
+          timestamp: Date.now()
+        }
+      ]
+    }));
+
+    if (choice) {
+      handleSelectChoice(choice);
+    }
+    showToast(
+      language === 'th'
+        ? `📜 มติปาร์ตี้ได้รับการตัดสินแล้ว!`
+        : `📜 Party Decision Concluded!`
+    );
+  };
+
+  const handleSendReactionPing = (emoji: string, textEn: string, textTh: string) => {
+    sessionManager.sendPartyPing(emoji, textEn, textTh);
+  };
+
+  const handleExecuteCoopCombo = (combo: CoopSynergyCombo) => {
+    const aliveTargets = currentEnemies.filter(e => e.hp > 0);
+    const target = aliveTargets.find(e => e.id === selectedEnemyId) || aliveTargets[0];
+    if (!target || !isPlayerTurn || isProcessing) return;
+
+    setIsProcessing(true);
+    armCombatWatchdog();
+    soundManager.playCriticalHit();
+
+    const baseDamage = Math.round((gameState.player.atk * 2.2) * combo.powerMultiplier);
+    target.hp = Math.max(0, target.hp - baseDamage);
+
+    const logEn = `⚡ CO-OP SYNERGY! ${combo.nameEn} deals ${baseDamage} synchronized damage to ${target.nameEn}! [${combo.comboEffect.toUpperCase()}]`;
+    const logTh = `⚡ คอมโบปาร์ตี้ผสานพลัง! ${combo.nameTh} สร้างความเสียหาย ${baseDamage} ใส่ ${target.nameTh}!`;
+
+    setCombatLog(prev => [{
+      id: Math.random().toString(),
+      type: 'crit',
+      textEn: logEn,
+      textTh: logTh,
+      timestamp: Date.now()
+    }, ...prev]);
+
+    setGameState(prev => ({
+      ...prev,
+      player: {
+        ...prev.player,
+        mp: Math.max(0, prev.player.mp - combo.apCost)
+      }
+    }));
+
+    sessionManager.sendPartyPing('⚡', `Executed ${combo.nameEn}!`, `ปลดปล่อยคอมโบ: ${combo.nameTh}!`);
+
+    if (target.hp <= 0) {
+      soundManager.playLevelUp();
+      const remainingAlive = currentEnemies.filter(e => e.id !== target.id && e.hp > 0);
+      if (remainingAlive.length === 0) {
+        setIsPlayerTurn(false);
+        setTimeout(() => {
+          handleCombatVictory(currentEnemies);
+        }, 800);
+        return;
+      }
+    }
+
+    setIsPlayerTurn(false);
+    setTimeout(() => {
+      runPartyAndEnemyTurnSequence(currentEnemies);
+    }, 600);
   };
 
   const handleCombatVictory = (mobsToReward?: Enemy[]) => {
     const finalMobs = mobsToReward || currentEnemies;
+    const oldLevel = gameState.player.level;
     let totalXp = 0;
     let totalGold = 0;
+    let hasLevelUp = false;
 
     finalMobs.forEach((e) => {
       const res = CombatEngine.handleCombatVictory(
@@ -795,7 +1416,12 @@ export default function App() {
       );
       totalXp += res.xpGained;
       totalGold += res.goldGained;
+      if (res.levelUp) hasLevelUp = true;
     });
+
+    if (hasLevelUp || gameState.player.level > oldLevel) {
+      setPendingLevelUp({ oldLevel, newLevel: gameState.player.level });
+    }
 
     showToast(
       language === 'th'
@@ -966,6 +1592,7 @@ export default function App() {
           hasSaveGame={SaveSystem.hasSaveGame()}
           onOpenSettings={() => setShowSettings(true)}
           onOpenCodex={() => setShowCodex(true)}
+          onOpenOnlineParty={() => setShowOnlineParty(true)}
         />
       )}
 
@@ -988,6 +1615,13 @@ export default function App() {
             onToggleLanguage={() => setLanguage(l => l === 'th' ? 'en' : 'th')}
             onOpenCodex={() => setShowCodex(true)}
             onOpenTavern={() => setShowTavern(true)}
+            onOpenSkillTree={() => setShowSkillTree(true)}
+            onOpenPotionShop={() => setShowPotionShop(true)}
+            onOpenTrainer={() => { setActiveTrainerId('blacksmith_aldric'); setShowSkillTrainer(true); }}
+            onOpenEquipmentShop={() => setShowEquipmentShop(true)}
+            onOpenOnlineParty={() => setShowOnlineParty(true)}
+            isOnlineParty={sessionManager.isOnline}
+            onlinePlayerCount={onlineSession?.players?.length || 1}
             locationName={currentLocationName}
           />
 
@@ -998,6 +1632,8 @@ export default function App() {
               language={language}
               onSelectChoice={handleSelectChoice}
               isProcessing={isProcessing}
+              onInitiatePartyVote={handleInitiateStoryVote}
+              isOnlineParty={sessionManager.isOnline}
             />
           </main>
         </>
@@ -1020,6 +1656,9 @@ export default function App() {
             onOpenDebug={() => setShowDebug(true)}
             onSaveGame={handleSaveGame}
             onToggleLanguage={() => setLanguage(l => l === 'th' ? 'en' : 'th')}
+            onOpenOnlineParty={() => setShowOnlineParty(true)}
+            isOnlineParty={sessionManager.isOnline}
+            onlinePlayerCount={onlineSession?.players?.length || 1}
             locationName={language === 'th' ? 'สมรภูมิการต่อสู้' : 'Battlefield'}
           />
 
@@ -1044,6 +1683,16 @@ export default function App() {
               onPlayerUseItem={handlePlayerUseCombatItem}
               onPlayerRun={handlePlayerRun}
               isProcessing={isProcessing}
+              onPlayerDeathSave={handlePlayerDeathSave}
+              onPassTurn={handlePassTurn}
+              onForceUnstickCombat={handleForceUnstickCombat}
+              activeActorName={activeActorName || gameState.player.name}
+              isLocalPlayerTurn={!sessionManager.isOnline || isLocalPlayerTurn}
+              turnTimeRemaining={turnCountdown}
+              availableCoopCombos={availableCoopCombos}
+              onExecuteCoopCombo={handleExecuteCoopCombo}
+              onSendReactionPing={handleSendReactionPing}
+              recentPings={onlineSession.recentPings}
             />
           </main>
         </>
@@ -1158,7 +1807,68 @@ export default function App() {
         <CharacterModal
           player={gameState.player}
           language={language}
+          onOpenSkillTree={() => {
+            setShowCharacter(false);
+            setShowSkillTree(true);
+          }}
           onClose={() => setShowCharacter(false)}
+        />
+      )}
+
+      {/* Skill Tree Modal */}
+      {showSkillTree && (
+        <SkillTreeModal
+          player={gameState.player}
+          language={language}
+          onUnlockSkill={handleUnlockSkill}
+          onUpgradeSkill={handleUpgradeSkill}
+          onClose={() => setShowSkillTree(false)}
+        />
+      )}
+
+      {/* Potion Shop Modal (The Old Cauldron) */}
+      {showPotionShop && (
+        <PotionShopModal
+          playerGold={gameState.player.gold}
+          language={language}
+          onBuyItem={handleBuyPotion}
+          onClose={() => setShowPotionShop(false)}
+        />
+      )}
+
+      {/* Skill Trainer Modal */}
+      {showSkillTrainer && (
+        <SkillTrainerModal
+          trainerId={activeTrainerId}
+          player={gameState.player}
+          language={language}
+          onLearnSkill={handleLearnTrainerSkill}
+          onClose={() => setShowSkillTrainer(false)}
+        />
+      )}
+
+      {/* Master Blacksmith Armory & Forge Modal */}
+      {showEquipmentShop && (
+        <EquipmentShopModal
+          isOpen={showEquipmentShop}
+          onClose={() => setShowEquipmentShop(false)}
+          player={gameState.player}
+          inventory={gameState.inventory}
+          language={language}
+          onPurchaseEquipment={handlePurchaseEquipment}
+          onSellItem={handleSellItem}
+          onUpgradeEquipment={handleUpgradeEquipment}
+        />
+      )}
+
+      {/* Level Up Milestone Modal */}
+      {pendingLevelUp && (
+        <LevelUpModal
+          player={gameState.player}
+          oldLevel={pendingLevelUp.oldLevel}
+          newLevel={pendingLevelUp.newLevel}
+          language={language}
+          onApplyReward={handleLevelUpReward}
         />
       )}
 
@@ -1211,6 +1921,29 @@ export default function App() {
           onPurchaseItem={handlePurchaseTavernItem}
           onRestParty={handleTavernRestParty}
           onBuyRound={handleTavernBuyRound}
+          onGamblePayout={handleGamblePayout}
+        />
+      )}
+
+      {/* Online Co-op Party Modal */}
+      <OnlinePartyModal
+        isOpen={showOnlineParty}
+        onClose={() => setShowOnlineParty(false)}
+        player={gameState.player}
+        language={language}
+        onStartOnlineAdventure={handleStartOnlineAdventure}
+      />
+
+      {/* Story Decision Party Voting Modal */}
+      {currentVoteSession && (
+        <StoryVoteModal
+          isOpen={showStoryVote}
+          voteSession={currentVoteSession}
+          playerClass={gameState.player.classId}
+          playerId={sessionManager.localPlayerId}
+          isHost={sessionManager.isHost || !sessionManager.isOnline}
+          language={language}
+          onVoteConcluded={handleVoteConcluded}
         />
       )}
     </div>
