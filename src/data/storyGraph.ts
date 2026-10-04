@@ -551,11 +551,27 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
       },
       {
         id: 'c_turn_in_cargo',
-        textEn: '[Turn In Quest] Hand over Barnaby\'s Lost Cargo Crate',
-        textTh: '[ส่งเควสต์] ส่งมอบหีบสินค้าที่เก็บกู้มาได้ให้บาร์นาบี',
+        textEn: '[Eldermoor Villagers] Return cargo safely to honest Barnaby (+25 Village, 50G, Potions)',
+        textTh: '[ชาวบ้านเอลเดอร์มัวร์] คืนสินค้าให้บาร์นาบีผู้ซื่อสัตย์ (+25 ชื่อเสียงหมู่บ้าน, 50G, น้ำยาฟื้นพลัง)',
         type: 'quest',
         requiredCondition: (state) => state.inventory.some(i => i.id === 'barnaby_cargo'),
         nextNodeId: 'merchant_cargo_turned_in'
+      },
+      {
+        id: 'c_turn_in_cargo_syndicate',
+        textEn: '[Black Hollow Syndicate] Sell smuggled contraband to shady smuggler (+30 Outlaws, 200G)',
+        textTh: '[สมาคมเงามืด] ลักลอบนำของเถื่อนในหีบไปขายให้สายสืบ (+30 ชื่อเสียงโจร, 200G)',
+        type: 'quest',
+        requiredCondition: (state) => state.inventory.some(i => i.id === 'barnaby_cargo'),
+        nextNodeId: 'cargo_syndicate_sold'
+      },
+      {
+        id: 'c_turn_in_cargo_guild',
+        textEn: '[Adventurers Guild] Confiscate illicit contraband and turn in to Valdis (+25 Guild, -20 Outlaws)',
+        textTh: '[กิลด์นักผจญภัย] ยึดของกลางผิดกฎหมายส่งมอบให้กิลด์มาสเตอร์วัลดิส (+25 กิลด์, -20 โจร)',
+        type: 'quest',
+        requiredCondition: (state) => state.inventory.some(i => i.id === 'barnaby_cargo'),
+        nextNodeId: 'cargo_guild_turned_in'
       },
       {
         id: 'c_merchant_leave',
@@ -659,11 +675,20 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
       const inv = state.inventory.filter(i => i.id !== 'barnaby_cargo');
       const updatedQuests = { ...state.quests };
       if (updatedQuests['side_lost_cargo']) {
-        updatedQuests['side_lost_cargo'].status = 'completed';
+        updatedQuests['side_lost_cargo'] = {
+          ...updatedQuests['side_lost_cargo'],
+          status: 'completed',
+          currentStage: 2,
+          chosenBranch: 'Return to Honest Barnaby',
+          outcome: 'triumph',
+          consequenceEn: 'Barnaby remains in business and grants generous village discounts.',
+          consequenceTh: 'บาร์นาบีสามารถเปิดร้านค้าต่อไปได้และมอบส่วนลดแก่คุณอย่างจริงใจ'
+        };
       }
       return {
         inventory: inv,
         quests: updatedQuests,
+        reputation: { ...state.reputation, village: (state.reputation.village || 0) + 25 },
         player: { ...state.player, gold: state.player.gold + 50, xp: state.player.xp + 60 }
       };
     },
@@ -672,6 +697,106 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
         id: 'c_cargo_done_hub',
         textEn: 'Return to village square',
         textTh: 'กลับสู่ลานกลางหมู่บ้าน',
+        type: 'narrative',
+        nextNodeId: 'village_hub'
+      }
+    ]
+  },
+
+  'cargo_syndicate_sold': {
+    id: 'cargo_syndicate_sold',
+    act: 1,
+    chapter: 1,
+    sceneNameEn: 'Shadow Syndicate Exchange',
+    sceneNameTh: 'การส่งมอบลับแก่สมาคมเงามืด',
+    speakerEn: 'Syndicate Smuggler',
+    speakerTh: 'สายสืบสมาคมเงามืด',
+    speakerPortrait: '🗡️',
+    narrationEn: 'In a dimly lit corner of the hearthfire alley, a hooded figure inspects the brass seal and slips you a heavy leather purse. "The Baron extends his appreciation. Contraband Aether glass is worth a fortune on the southern markets. Here is your cut—200 gold coins. Remember: the Syndicate always pays its debts."',
+    narrationTh: 'ในเงามืดหลังซอยโรงเตี๊ยม ร่างในชุดคลุมตรวจสอบตราผนึกทองเหลืองและยื่นถุงหนังหนักอึ้งให้คุณ "บารอนฝากขอบใจ แก้วผลึกเอเธอร์เถื่อนพวกนี้มีค่ามหาศาลในตลาดทิศใต้ นี่คือส่วนแบ่งของพวกเจ้า—200 เหรียญทอง จำไว้ให้ดี: สมาคมแบล็คฮอลโลว์ไม่เคยเบี้ยวหนี้"',
+    background: 'tavern_warm',
+    weather: 'clear',
+    bgmMood: 'mystery',
+    onEnter: (state) => {
+      const inv = state.inventory.filter(i => i.id !== 'barnaby_cargo');
+      const updatedQuests = { ...state.quests };
+      if (updatedQuests['side_lost_cargo']) {
+        updatedQuests['side_lost_cargo'] = {
+          ...updatedQuests['side_lost_cargo'],
+          status: 'completed',
+          currentStage: 2,
+          chosenBranch: 'Fenced to Black Hollow Syndicate',
+          outcome: 'compromised',
+          consequenceEn: 'Contraband sold on black market. Syndicate favor increased (+30 Rep), but Barnaby remains broke.',
+          consequenceTh: 'ลักลอบขายของเถื่อนในตลาดมืด ได้รับความไว้วางใจจากสมาคม (+30 Rep) แต่บาร์นาบีหมดตัว'
+        };
+      }
+      return {
+        inventory: inv,
+        quests: updatedQuests,
+        reputation: {
+          ...state.reputation,
+          outlaws: (state.reputation.outlaws || 0) + 30,
+          village: Math.max(-20, (state.reputation.village || 0) - 15)
+        },
+        player: { ...state.player, gold: state.player.gold + 200, xp: state.player.xp + 80 }
+      };
+    },
+    choices: [
+      {
+        id: 'c_syndicate_done_hub',
+        textEn: 'Slip back into the village crowd with your coins',
+        textTh: 'เก็บเหรียญทองเข้ากระเป๋าแล้วเดินกลับสู่ฝูงชนในหมู่บ้าน',
+        type: 'narrative',
+        nextNodeId: 'village_hub'
+      }
+    ]
+  },
+
+  'cargo_guild_turned_in': {
+    id: 'cargo_guild_turned_in',
+    act: 1,
+    chapter: 1,
+    sceneNameEn: 'Contraband Seized by Guild',
+    sceneNameTh: 'กิลด์นักผจญภัยยึดของกลาง',
+    speakerEn: 'Guildmaster Valdis',
+    speakerTh: 'กิลด์มาสเตอร์วัลดิส',
+    speakerPortrait: '🛡️',
+    narrationEn: '"By the Oath, these crates were laced with illegal void shards destined for bandit cells!" Valdis slams his fist on the oak desk. "You did the honorable thing turning this in instead of peddling it. The Guild officially awards you 80 gold, 120 XP, and a Guild Commendation Ribbon!"',
+    narrationTh: '"สาบานต่อคำปฏิญาณ! ในหีบพวกนี้ซุกซ่อนเศษผลึกแห่งความมืดผิดกฎหมายที่จะส่งให้กองโจร!" วัลดิสทุบโต๊ะไม้โอ๊ค "พวกเจ้าทำสิ่งที่น่ายกย่องมากที่นำมันมาส่งมอบแทนที่จะเอาไปขายในตลาดมืด กิลด์ขอมอบรางวัล 80 เหรียญทอง, 120 XP และริบบิ้นเชิดชูเกียรติแห่งกิลด์!"',
+    background: 'eldermoor_village',
+    weather: 'clear',
+    bgmMood: 'victory',
+    onEnter: (state) => {
+      const inv = state.inventory.filter(i => i.id !== 'barnaby_cargo');
+      const updatedQuests = { ...state.quests };
+      if (updatedQuests['side_lost_cargo']) {
+        updatedQuests['side_lost_cargo'] = {
+          ...updatedQuests['side_lost_cargo'],
+          status: 'completed',
+          currentStage: 2,
+          chosenBranch: 'Turned In to Adventurers Guild',
+          outcome: 'triumph',
+          consequenceEn: 'Contraband confiscated by Guild. Guild standing boosted (+25), but Syndicate harbors a grudge (-20).',
+          consequenceTh: 'ยึดของกลางผิดกฎหมายเข้ากิลด์ ชื่อเสียงกิลด์เพิ่มขึ้น (+25) แต่สมาคมเงามืดผูกใจเจ็บ (-20)'
+        };
+      }
+      return {
+        inventory: inv,
+        quests: updatedQuests,
+        reputation: {
+          ...state.reputation,
+          guild: (state.reputation.guild || 0) + 25,
+          outlaws: (state.reputation.outlaws || 0) - 20
+        },
+        player: { ...state.player, gold: state.player.gold + 80, xp: state.player.xp + 120 }
+      };
+    },
+    choices: [
+      {
+        id: 'c_guild_cargo_hub',
+        textEn: 'Return to village hub with guild honors',
+        textTh: 'กลับสู่ลานกลางหมู่บ้านพร้อมเกียรติยศแห่งกิลด์',
         type: 'narrative',
         nextNodeId: 'village_hub'
       }
@@ -1286,6 +1411,13 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
       storyFlags: { ...state.storyFlags, guildOutpostUnlocked: true }
     }),
     choices: [
+      {
+        id: 'c_bounty_broken_seal',
+        textEn: '⚡ [Major Quest] "The Broken Aether Seal" — Subterranean Vault Crisis',
+        textTh: '⚡ [เควสต์มหากาพย์] "ผนึกเอเธอร์ที่แตกสลาย" — วิกฤตการณ์ห้องนิรภัยใต้ดิน',
+        type: 'narrative',
+        nextNodeId: 'broken_seal_entrance'
+      },
       {
         id: 'c_bounty_crypt',
         textEn: '[Dungeon Bounty] Explore the Sunken Crypts of the Forgotten Knights',
@@ -2201,6 +2333,562 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
         id: 'c_lich_return_village_hub',
         textEn: 'Return to Eldermoor Village Square as renowned champions',
         textTh: 'กลับสู่ลานกลางหมู่บ้านเอลเดอร์มัวร์ในฐานะวีรบุรุษผู้พิชิต',
+        type: 'narrative',
+        nextNodeId: 'village_hub'
+      }
+    ]
+  },
+
+  // =================== MAJOR QUEST: THE BROKEN AETHER SEAL ===================
+  'broken_seal_entrance': {
+    id: 'broken_seal_entrance',
+    act: 2,
+    chapter: 1,
+    sceneNameEn: 'The Subterranean Vault Gates',
+    sceneNameTh: 'หน้าประตูห้องนิรภัยใต้พิภพ',
+    speakerEn: 'Dungeon Master',
+    speakerTh: 'ผู้ดำเนินเรื่องราว',
+    speakerPortrait: '🗝️',
+    narrationEn: 'Deep beneath the basalt foundation of the ancient observatory, you stand before a colossal adamantine portal. A crack running down the center leaks vibrant, unstable azure plasma that hums in dissonance. The doors are locked with three concentric dwarven tumblers, warded by archaic draconic glyphs, and encrusted with corrupted void slime.\n\nSeveral viable paths present themselves to your party:',
+    narrationTh: 'ลึกลงไปใต้ฐานรากหินบะซอลต์ของหอดูดาวโบราณ ปาร์ตี้ของคุณยืนอยู่หน้าประตูเหล็กกล้าอดามันไทน์ขนาดยักษ์ รอยแตกร้าวตรงกึ่งกลางบานประตูกำลังปล่อยพลาสมาเอเธอร์สีครามที่ไม่เสถียร ส่งเสียงครางหึ่งๆ ก้องกังวาน ประตูถูกผนึกด้วยกลไกคนแคระสามชั้น เสริมด้วยอักขระมังกรโบราณ และมีเมือกทมิฬเกาะกุม\n\nปาร์ตี้ของคุณมีทางเลือกในการแก้ปัญหาหลายรูปแบบตามความเชี่ยวชาญ:',
+    background: 'night_dungeon',
+    weather: 'aether_sparks',
+    bgmMood: 'tension',
+    choices: [
+      {
+        id: 'c_seal_wiz',
+        textEn: '[Wizard / Arcane] Align magical frequencies with the humming seal',
+        textTh: '[จอมเวท/เวทมนตร์] ปรับความถี่คลื่นมนตราให้สอดคล้องกับผนึก',
+        type: 'roll',
+        tag: '[INT DC 12]',
+        rollRequest: {
+          id: 'roll_seal_wizard',
+          reasonEn: 'Deciphering the arcane oscillation frequency to unlock the glyphs',
+          reasonTh: 'ถอดรหัสคลื่นความถี่สั่นพ้องเพื่อปลดผนึกอักขระเวท',
+          abilityKey: 'int',
+          dc: 12,
+          onSuccessNodeId: 'broken_seal_arcane_success',
+          onFailureNodeId: 'broken_seal_arcane_fail_forward'
+        }
+      },
+      {
+        id: 'c_seal_rog',
+        textEn: '[Rogue / Dexterity] Pick the intricate three-tumbler dwarven lock',
+        textTh: '[โร้ก/DEX] สะเดาะกลอนสามชั้นอันซับซ้อนของช่างคนแคระ',
+        type: 'roll',
+        tag: '[DEX DC 13]',
+        rollRequest: {
+          id: 'roll_seal_rogue',
+          reasonEn: 'Delicately manipulating the internal adamantine pins',
+          reasonTh: 'ใช้เหล็กสะเดาะเลื่อนสลักกลไกอดามันไทน์ภายใน',
+          abilityKey: 'dex',
+          dc: 13,
+          onSuccessNodeId: 'broken_seal_rogue_success',
+          onFailureNodeId: 'broken_seal_rogue_fail_forward'
+        }
+      },
+      {
+        id: 'c_seal_cle',
+        textEn: '[Cleric / Holy] Consecrate and dissolve the corrupted slime binding the hinges',
+        textTh: '[เคลริก/ศักดิ์สิทธิ์] สวดภาวนาชำระล้างเมือกทมิฬที่เกาะกุมบานพับ',
+        type: 'roll',
+        tag: '[WIS DC 11]',
+        rollRequest: {
+          id: 'roll_seal_cleric',
+          reasonEn: 'Channeling radiant light to burn away void corruption',
+          reasonTh: 'อัญเชิญแสงศักดิ์สิทธิ์เผาผลาญไอพิษแห่งความมืด',
+          abilityKey: 'wis',
+          dc: 11,
+          onSuccessNodeId: 'broken_seal_cleric_success',
+          onFailureNodeId: 'broken_seal_cleric_fail_forward'
+        }
+      },
+      {
+        id: 'c_seal_fig',
+        textEn: '[Fighter / Strength] Batter the rusted hinges with a shielded sledge breach',
+        textTh: '[ไฟเตอร์/STR] ใช้โล่หนาและค้อนกระแทกทำลายบานพับขึ้นสนิม',
+        type: 'roll',
+        tag: '[STR DC 13]',
+        rollRequest: {
+          id: 'roll_seal_fighter',
+          reasonEn: 'Forcing the massive vault door open through sheer athletic power',
+          reasonTh: 'ออกแรงมหาศาลกระแทกประตูนิรภัยให้เปิดออก',
+          abilityKey: 'str',
+          dc: 13,
+          onSuccessNodeId: 'broken_seal_fighter_success',
+          onFailureNodeId: 'broken_seal_fighter_fail_forward'
+        }
+      },
+      {
+        id: 'c_seal_syndicate',
+        textEn: '[Black Hollow Key] Unlock secret maintenance bypass (Requires Syndicate Rep >= 10)',
+        textTh: '[กุญแจสมาคมเงามืด] ใช้ดอกกุญแจลับเปิดช่องระบายน้ำฉุกเฉิน (ต้องการชื่อเสียงโจร >= 10)',
+        type: 'narrative',
+        requiredCondition: (state) => (state.reputation.outlaws || 0) >= 10,
+        nextNodeId: 'broken_seal_syndicate_success'
+      },
+      {
+        id: 'c_seal_scholar',
+        textEn: '[Scholar Lore] Recite the ancient draconic phonetic bypass phrases',
+        textTh: '[ภูมิหลังนักวิชาการ] เอ่ยรหัสผ่านภาษาโบราณตามที่สลักไว้บนศิลาเอก',
+        type: 'roll',
+        tag: '[INT DC 11]',
+        rollRequest: {
+          id: 'roll_seal_scholar',
+          reasonEn: 'Translating archaic celestial script accurately',
+          reasonTh: 'แปลและอ่านออกเสียงอักขระโบราณอย่างถูกต้อง',
+          abilityKey: 'int',
+          dc: 11,
+          onSuccessNodeId: 'broken_seal_scholar_success',
+          onFailureNodeId: 'broken_seal_arcane_fail_forward'
+        }
+      }
+    ]
+  },
+
+  'broken_seal_arcane_success': {
+    id: 'broken_seal_arcane_success',
+    act: 2,
+    chapter: 1,
+    sceneNameEn: 'Harmonic Attunement Triumph',
+    sceneNameTh: 'การปรับคลื่นเวทมนตร์สำเร็จอย่างหมดจด',
+    speakerEn: 'Dungeon Master',
+    speakerTh: 'ผู้ดำเนินเรื่องราว',
+    speakerPortrait: '✨',
+    narrationEn: 'You close your eyes and hum a gentle counter-frequency. The screaming aether plasma stabilizes into a serene blue glow. The glowing runes chime in perfect octaves, and the colossal adamantine doors slide open smoothly on oiled bearings!',
+    narrationTh: 'คุณหลับตาลงและถ่ายทอดคลื่นเวทหักล้างอย่างนุ่มนวล พลาสมาเอเธอร์ที่เคยสั่นไหวรุนแรงสงบลงเป็นแสงสีครามนิ่งสงบ อักขระเวทส่งเสียงกังวานไพเราะ และประตูเหล็กหนาเลื่อนเปิดออกอย่างไร้เสียง!',
+    background: 'night_dungeon',
+    weather: 'clear',
+    bgmMood: 'victory',
+    choices: [
+      {
+        id: 'c_enter_core_chamber_arcane',
+        textEn: 'Step inside the Aether Nexus Core Chamber',
+        textTh: 'ก้าวเข้าสู่ห้องแกนกลางเอเธอร์เน็กซัส',
+        type: 'narrative',
+        nextNodeId: 'broken_seal_chamber_core'
+      }
+    ]
+  },
+
+  'broken_seal_arcane_fail_forward': {
+    id: 'broken_seal_arcane_fail_forward',
+    act: 2,
+    chapter: 1,
+    sceneNameEn: 'Arcane Backlash (Fail-Forward)',
+    sceneNameTh: 'คลื่นสะท้อนกลับ (ผ่านโดยมีเงื่อนไข)',
+    speakerEn: 'Dungeon Master',
+    speakerTh: 'ผู้ดำเนินเรื่องราว',
+    speakerPortrait: '⚡',
+    narrationEn: 'Your attunement wobbles! A burst of ozone and blue lightning arcs across your chest. The surge drains 10 MP and shocks your party for 8 damage, but the chaotic overload shatters the central locking crystal, forcing the doors ajar!',
+    narrationTh: 'การควบคุมคลื่นเวทของคุณคลาดเคลื่อนเล็กน้อย! สายฟ้าเอเธอร์สีครามฟาดเปรี้ยงใส่แผงอก สูบมานาไป 10 MP และสร้างความเสียหาย 8 แต้ม ทว่าพลังระเบิดที่ล้นทะลักได้ทำให้ผลึกสลักแตกกระจาย และผลักประตูให้เปิดอ้าออก!',
+    background: 'night_dungeon',
+    weather: 'aether_sparks',
+    bgmMood: 'tension',
+    onEnter: (state) => ({
+      player: {
+        ...state.player,
+        hp: Math.max(1, state.player.hp - 8),
+        mp: Math.max(0, state.player.mp - 10)
+      }
+    }),
+    choices: [
+      {
+        id: 'c_enter_core_chamber_backlash',
+        textEn: 'Shake off the shock and slip through the cracked doors',
+        textTh: 'สะบัดความชาออกจากตัวแล้วแทรกตัวผ่านประตูเข้าไป',
+        type: 'narrative',
+        nextNodeId: 'broken_seal_chamber_core'
+      }
+    ]
+  },
+
+  'broken_seal_rogue_success': {
+    id: 'broken_seal_rogue_success',
+    act: 2,
+    chapter: 1,
+    sceneNameEn: 'Master Locksmith Bypass',
+    sceneNameTh: 'ฝีมือสะเดาะกลอนชั้นครู',
+    speakerEn: 'Dungeon Master',
+    speakerTh: 'ผู้ดำเนินเรื่องราว',
+    speakerPortrait: '🗝️',
+    narrationEn: 'Click... click... clack! With surgeon-like precision, your picks coax the three dwarven tumblers into alignment. Not a single ward triggers as the heavy counterweights swing the portal wide open.',
+    narrationTh: 'คลิก... คลิก... แก๊ก! ด้วยความประณีตระดับมืออาชีพ เหล็กสะเดาะของคุณเลื่อนสลักคนแคระทั้งสามชั้นลงล็อกโดยสมบูรณ์ ไม่มีกับดักหรือสัญญาณเตือนใดถูกกระตุ้น ประตูเปิดกว้างอย่างราบรื่น',
+    background: 'night_dungeon',
+    weather: 'clear',
+    bgmMood: 'victory',
+    choices: [
+      {
+        id: 'c_enter_core_chamber_rogue',
+        textEn: 'Slip into the Core Chamber unseen',
+        textTh: 'ลอบเร้นเข้าสู่ห้องแกนกลางอย่างเงียบกริบ',
+        type: 'narrative',
+        nextNodeId: 'broken_seal_chamber_core'
+      }
+    ]
+  },
+
+  'broken_seal_rogue_fail_forward': {
+    id: 'broken_seal_rogue_fail_forward',
+    act: 2,
+    chapter: 1,
+    sceneNameEn: 'Broken Pick & Alarm (Fail-Forward)',
+    sceneNameTh: 'เหล็กสะเดาะหักและสัญญาณเตือนภัย',
+    speakerEn: 'Dungeon Master',
+    speakerTh: 'ผู้ดำเนินเรื่องราว',
+    speakerPortrait: '🚨',
+    narrationEn: 'SNAP! The final tungsten pick snaps inside the lock housing. You frantically jam a crowbar into the seam, wrenching the bolt free (-15 Gold worth of ruined tools). An iron siren clangs through the corridors, but the entrance is breached!',
+    narrationTh: 'เป๊าะ! เหล็กสะเดาะหักคาอยู่ในรูกลอน คุณตัดสินใจใช้ชะแลงงัดกระแทกจนสลักหลุดออก (สูญเสียอุปกรณ์มูลค่า 15G) แม้เสียงไซเรนโลหะจะดังลั่นก้องทางเดิน แต่ประตูก็ถูกเปิดออกแล้ว!',
+    background: 'night_dungeon',
+    weather: 'darkness',
+    bgmMood: 'tension',
+    onEnter: (state) => ({
+      player: {
+        ...state.player,
+        gold: Math.max(0, state.player.gold - 15)
+      },
+      storyFlags: { ...state.storyFlags, vaultAlarmRaised: true }
+    }),
+    choices: [
+      {
+        id: 'c_enter_core_chamber_alarm',
+        textEn: 'Hurry through before automated sentries converge',
+        textTh: 'รีบเข้าไปข้างในก่อนที่องครักษ์กลไกจะมารวมตัว',
+        type: 'narrative',
+        nextNodeId: 'broken_seal_chamber_core'
+      }
+    ]
+  },
+
+  'broken_seal_cleric_success': {
+    id: 'broken_seal_cleric_success',
+    act: 2,
+    chapter: 1,
+    sceneNameEn: 'Sacred Purification',
+    sceneNameTh: 'การชำระล้างศักดิ์สิทธิ์',
+    speakerEn: 'Dungeon Master',
+    speakerTh: 'ผู้ดำเนินเรื่องราว',
+    speakerPortrait: '✨',
+    narrationEn: 'Radiant golden warmth pours from your holy symbol. The void corruption hisses, vaporizing into white steam. Blessed glyphs flare on the archway, welcoming your righteous party inside.',
+    narrationTh: 'ไออุ่นสีทองเปล่งประกายจากสัญลักษณ์ศักดิ์สิทธิ์ของคุณ เมือกทมิฬส่งเสียงฟู่และระเหยกลายเป็นไอขาว อักขระที่ได้รับการอวยพรสว่างวาบเชื้อเชิญปาร์ตี้ของคุณเข้าสู่ภายใน',
+    background: 'night_dungeon',
+    weather: 'clear',
+    bgmMood: 'peaceful',
+    choices: [
+      {
+        id: 'c_enter_core_chamber_cleric',
+        textEn: 'Enter the sanctified Core Chamber',
+        textTh: 'ก้าวเข้าสู่ห้องแกนกลางที่ได้รับการชำระล้าง',
+        type: 'narrative',
+        nextNodeId: 'broken_seal_chamber_core'
+      }
+    ]
+  },
+
+  'broken_seal_cleric_fail_forward': {
+    id: 'broken_seal_cleric_fail_forward',
+    act: 2,
+    chapter: 1,
+    sceneNameEn: 'Purifying Trial (Fail-Forward)',
+    sceneNameTh: 'บททดสอบแห่งการชำระล้าง',
+    speakerEn: 'Dungeon Master',
+    speakerTh: 'ผู้ดำเนินเรื่องราว',
+    speakerPortrait: '🕯️',
+    narrationEn: 'The corruption resists your prayers, unleashing a stinging miasma before disintegrating. You suffer 6 necrotic burn damage, but the hinges yield and the doors part.',
+    narrationTh: 'ความมืดพยายามขัดขืนบทสวด พ่นละอองพิษเฉียบพลันใส่คุณทำให้เสียเลือด 6 HP ก่อนจะสลายตัวไป ประตูหินคลายตัวและเปิดออกให้ผ่านไปได้',
+    background: 'night_dungeon',
+    weather: 'mist',
+    bgmMood: 'tension',
+    onEnter: (state) => ({
+      player: { ...state.player, hp: Math.max(1, state.player.hp - 6) }
+    }),
+    choices: [
+      {
+        id: 'c_enter_core_chamber_cleric_ff',
+        textEn: 'Press on into the chamber',
+        textTh: 'ก้าวเดินต่อเข้าสู่ห้องแกนกลาง',
+        type: 'narrative',
+        nextNodeId: 'broken_seal_chamber_core'
+      }
+    ]
+  },
+
+  'broken_seal_fighter_success': {
+    id: 'broken_seal_fighter_success',
+    act: 2,
+    chapter: 1,
+    sceneNameEn: 'Vanguard Breach',
+    sceneNameTh: 'การบุกทะลวงของแถวหน้า',
+    speakerEn: 'Dungeon Master',
+    speakerTh: 'ผู้ดำเนินเรื่องราว',
+    speakerPortrait: '🛡️',
+    narrationEn: 'With a roar of martial discipline, you smash your steel bulwark against the weakened hinge pins. Stone dust showers down as the heavy portal groans and falls back with a resounding crash!',
+    narrationTh: 'ด้วยเสียงคำรามแห่งระเบียบวินัยนักรบ คุณกระแทกโล่เหล็กกล้าเข้าใส่สลักบานพับที่ผุกร่อน เศษหินร่วงกราวขณะที่ประตูยักษ์เปิดอ้าออกด้วยเสียงดังกึกก้อง!',
+    background: 'night_dungeon',
+    weather: 'clear',
+    bgmMood: 'victory',
+    choices: [
+      {
+        id: 'c_enter_core_chamber_fighter',
+        textEn: 'March through the shattered portal',
+        textTh: 'เดินทัพผ่านซากประตูเข้าไป',
+        type: 'narrative',
+        nextNodeId: 'broken_seal_chamber_core'
+      }
+    ]
+  },
+
+  'broken_seal_fighter_fail_forward': {
+    id: 'broken_seal_fighter_fail_forward',
+    act: 2,
+    chapter: 1,
+    sceneNameEn: 'Dented Bulwark (Fail-Forward)',
+    sceneNameTh: 'โล่บุบจากการปะทะ (ผ่านโดยมีเงื่อนไข)',
+    speakerEn: 'Dungeon Master',
+    speakerTh: 'ผู้ดำเนินเรื่องราว',
+    speakerPortrait: '🔨',
+    narrationEn: 'The impact jars your shoulders and leaves a deep dent in your shield rim (-1 AC until your next camp rest). But your raw persistence pays off: the rusted bolts buckle and the gates break open.',
+    narrationTh: 'แรงปะทะสะเทือนไปถึงหัวไหล่และทำให้ขอบโล่ของคุณบุบลง (-1 AC จนกว่าจะได้พักแรม) แต่ความมุ่งมั่นของคุณสัมฤทธิ์ผล สลักขึ้นสนิมหักสะบั้นและประตูเปิดออก',
+    background: 'night_dungeon',
+    weather: 'clear',
+    bgmMood: 'tension',
+    choices: [
+      {
+        id: 'c_enter_core_chamber_fig_ff',
+        textEn: 'Catch your breath and advance into the core',
+        textTh: 'สูดหายใจลึกแล้วเดินหน้าเข้าสู่ห้องแกนกลาง',
+        type: 'narrative',
+        nextNodeId: 'broken_seal_chamber_core'
+      }
+    ]
+  },
+
+  'broken_seal_syndicate_success': {
+    id: 'broken_seal_syndicate_success',
+    act: 2,
+    chapter: 1,
+    sceneNameEn: 'Syndicate Contraband Bypass',
+    sceneNameTh: 'ช่องทางลับของสมาคมเงามืด',
+    speakerEn: 'Dungeon Master',
+    speakerTh: 'ผู้ดำเนินเรื่องราว',
+    speakerPortrait: '🗝️',
+    narrationEn: 'You produce the black iron key stamped with the Baron’s signet and insert it into a disguised drainage grate. A hidden stone counterweight shifts, revealing a dry maintenance tunnel that leads directly behind the reinforced vault doors!',
+    narrationTh: 'คุณหยิบกุญแจเหล็กดำประทับตราของบารอนเสียบเข้ากับช่องตะแกรงระบายน้ำที่พรางตัวไว้ กลไกถ่วงน้ำหนักทำงาน เผยอุโมงค์บำรุงรักษาแห้งที่พาปาร์ตี้อ้อมผ่านประตูนิมิตเข้าสู่ห้องแกนกลางโดยตรง!',
+    background: 'night_dungeon',
+    weather: 'clear',
+    bgmMood: 'mystery',
+    choices: [
+      {
+        id: 'c_enter_core_chamber_syn',
+        textEn: 'Emerge inside the Core Chamber via the secret sluice',
+        textTh: 'ก้าวออกจากอุโมงค์ลับเข้าสู่ห้องแกนกลาง',
+        type: 'narrative',
+        nextNodeId: 'broken_seal_chamber_core'
+      }
+    ]
+  },
+
+  'broken_seal_scholar_success': {
+    id: 'broken_seal_scholar_success',
+    act: 2,
+    chapter: 1,
+    sceneNameEn: 'Words of the First Archons',
+    sceneNameTh: 'วจนะแห่งปฐมอัครมหาจารย์',
+    speakerEn: 'Dungeon Master',
+    speakerTh: 'ผู้ดำเนินเรื่องราว',
+    speakerPortrait: '📜',
+    narrationEn: 'You trace the ancient draconic phonetic runes carved on the lintel: "Aeth-Vaelon Cor-Kalis". As you speak the phrase aloud, the crystalline network chimes in recognition, disarming every trap and sliding open the gates.',
+    narrationTh: 'คุณลูบไล้อักขระมังกรโบราณบนกรอบประตู: "เอธ-วาเอลอน คอร์-คาลิส" เมื่อคุณเปล่งเสียงวจนะนี้อย่างถูกต้อง โครงข่ายคริสตัลตอบรับทันที กับดักทั้งหมดถูกปลด และประตูเลื่อนเปิดอย่างสง่างาม',
+    background: 'night_dungeon',
+    weather: 'clear',
+    bgmMood: 'peaceful',
+    choices: [
+      {
+        id: 'c_enter_core_chamber_scholar',
+        textEn: 'Step gracefully into the Nexus Chamber',
+        textTh: 'ก้าวเข้าสู่ห้องเน็กซัสอย่างสง่างาม',
+        type: 'narrative',
+        nextNodeId: 'broken_seal_chamber_core'
+      }
+    ]
+  },
+
+  'broken_seal_chamber_core': {
+    id: 'broken_seal_chamber_core',
+    act: 2,
+    chapter: 1,
+    sceneNameEn: 'The Broken Nexus Core',
+    sceneNameTh: 'แกนกลางเน็กซัสที่แตกร้าว',
+    speakerEn: 'Dungeon Master',
+    speakerTh: 'ผู้ดำเนินเรื่องราว',
+    speakerPortrait: '🔮',
+    narrationEn: 'You stand in a vast domed chamber. At the center levitates the Great Aether Seal—a spinning gyro of sapphire crystal rings fractured by creeping fissures. Raw celestial magic floods the room, awaiting calibration.\n\nThree distinct fates lie in the party’s hands:',
+    narrationTh: 'คุณยืนอยู่ใจกลางห้องโถงทรงโดมอันโอ่อ่า ตรงกลางมีมหาผนึกเอเธอร์ลอยเคว้งอยู่—วงแหวนผลึกแซฟไฟร์สามชั้นที่กำลังหมุนวนแต่มีรอยแตกร้าวลึก พลังงานเวทมนตร์สวรรค์อันบริสุทธิ์ไหลทะลักออกมา รอคอยการปรับสมดุล\n\nการตัดสินใจขั้นสูงสุดตกอยู่ในมือปาร์ตี้ของคุณ:',
+    background: 'crystal_grove',
+    weather: 'aether_sparks',
+    bgmMood: 'tension',
+    choices: [
+      {
+        id: 'c_seal_decision_guild',
+        textEn: '[Adventurers Guild] Dedicate the repaired Seal to Guild Protection (+30 Guild, -15 Outlaws, Sunforged Weapon)',
+        textTh: '[กิลด์นักผจญภัย] มอบสิทธิ์การดูแลผนึกให้กิลด์นักผจญภัย (+30 กิลด์, -15 โจร, ปลดล็อกอาวุธสุริยัน)',
+        type: 'narrative',
+        nextNodeId: 'broken_seal_resolve_guild'
+      },
+      {
+        id: 'c_seal_decision_syndicate',
+        textEn: '[Black Hollow Syndicate] Sell a siphon conduit to the Syndicate (+35 Outlaws, -20 Guild, 250 Gold, Eclipse Dagger)',
+        textTh: '[สมาคมเงามืด] แอบต่อท่อถ่ายเทพลังงานขายให้สมาคมเงามืด (+35 โจร, -20 กิลด์, 250G, กริชคราส)',
+        type: 'narrative',
+        nextNodeId: 'broken_seal_resolve_syndicate'
+      },
+      {
+        id: 'c_seal_decision_village',
+        textEn: '[Eldermoor Villagers] Channel the purified font to warm Eldermoor forever (+35 Village, +25 Aether Resonance)',
+        textTh: '[ชาวบ้านเอลเดอร์มัวร์] น้อมนำพลังงานบริสุทธิ์ไปหล่อเลี้ยงและปกป้องหมู่บ้าน (+35 หมู่บ้าน, +25 พลังเอเธอร์)',
+        type: 'narrative',
+        nextNodeId: 'broken_seal_resolve_village'
+      }
+    ]
+  },
+
+  'broken_seal_resolve_guild': {
+    id: 'broken_seal_resolve_guild',
+    act: 2,
+    chapter: 1,
+    sceneNameEn: 'The Wardens of the Citadel',
+    sceneNameTh: 'ผู้พิทักษ์แห่งปราการ',
+    speakerEn: 'Guildmaster Valdis',
+    speakerTh: 'กิลด์มาสเตอร์วัลดิส',
+    speakerPortrait: '🛡️',
+    narrationEn: '"An exemplary victory for the realm!" Valdis proclaims as guild engineers anchor heavy brass stabilizers onto the seal. "The Adventurers Guild officially names your party Champions of the Seal. Elite gear is now unlocked in the Guild Armory!"',
+    narrationTh: '"ชัยชนะอันเป็นแบบอย่างแก่ปวงชน!" วัลดิสประกาศก้องขณะที่วิศวกรของกิลด์ติดตั้งเสาค้ำยันทัศนูปกรณ์เข้ากับผนึก "กิลด์นักผจญภัยขอแต่งตั้งปาร์ตี้ของท่านเป็นวีรบุรุษแห่งมหาผนึก คลังสรรพาวุธระดับสูงเปิดให้ท่านใช้งานได้ทันที!"',
+    background: 'eldermoor_village',
+    weather: 'clear',
+    bgmMood: 'victory',
+    onEnter: (state) => {
+      const updatedQuests = { ...state.quests };
+      if (updatedQuests['major_broken_seal']) {
+        updatedQuests['major_broken_seal'] = {
+          ...updatedQuests['major_broken_seal'],
+          status: 'completed',
+          currentStage: 3,
+          chosenBranch: 'Adventurers Guild Custody',
+          outcome: 'triumph',
+          consequenceEn: 'Guild fortified the seal and stationed knights. Guild armory unlocked, but Syndicate holds a grudge.',
+          consequenceTh: 'กิลด์ตั้งกองกำลังปกป้องผนึก คลังอาวุธกิลด์เปิดเต็มรูปแบบ แต่สมาคมเงามืดไม่พอใจ'
+        };
+      }
+      return {
+        quests: updatedQuests,
+        reputation: {
+          ...state.reputation,
+          guild: (state.reputation.guild || 0) + 30,
+          outlaws: (state.reputation.outlaws || 0) - 15
+        },
+        player: { ...state.player, gold: state.player.gold + 150, xp: state.player.xp + 220 }
+      };
+    },
+    choices: [
+      {
+        id: 'c_seal_guild_back_hub',
+        textEn: 'Return to the Guild Outpost as celebrated champions',
+        textTh: 'กลับสู่ที่ทำการกิลด์ในฐานะแชมเปียนผู้ยิ่งใหญ่',
+        type: 'narrative',
+        nextNodeId: 'guild_outpost_arrival'
+      }
+    ]
+  },
+
+  'broken_seal_resolve_syndicate': {
+    id: 'broken_seal_resolve_syndicate',
+    act: 2,
+    chapter: 1,
+    sceneNameEn: 'Black Market Conduit',
+    sceneNameTh: 'ช่องทางส่งกำลังตลาดมืด',
+    speakerEn: 'The Whispering Baron',
+    speakerTh: 'บารอนผู้กระซิบ',
+    speakerPortrait: '🗡️',
+    narrationEn: '"Exquisite pragmatism," the Baron whispers as rogue artificers tap an invisible conduit to the subterranean grid. "The Syndicate now controls the purest power market on the continent. Enjoy your riches—and access to our contraband armory!"',
+    narrationTh: '"ความเฉียบแหลมที่ยอดเยี่ยม" บารอนกระซิบขณะที่ช่างกลนอกกฎหมายต่อท่อส่งพลังงานลับเข้าสู่โครงข่ายใต้ดิน "บัดนี้สมาคมเป็นผู้กุมตลาดพลังงานบริสุทธิ์ที่สุดในทวีป ขอให้ท่านเพลิดเพลินกับทรัพย์สิน—และคลังสินค้าเถื่อนของเรา!"',
+    background: 'tavern_warm',
+    weather: 'clear',
+    bgmMood: 'mystery',
+    onEnter: (state) => {
+      const updatedQuests = { ...state.quests };
+      if (updatedQuests['major_broken_seal']) {
+        updatedQuests['major_broken_seal'] = {
+          ...updatedQuests['major_broken_seal'],
+          status: 'completed',
+          currentStage: 3,
+          chosenBranch: 'Black Hollow Syndicate Siphon',
+          outcome: 'compromised',
+          consequenceEn: 'Syndicate established black market aether pipeline (+35 Outlaws Rep, 250 Gold). Guild relations strained.',
+          consequenceTh: 'สมาคมเงามืดควบคุมท่อส่งพลังงานตลาดมืด (+35 โจร, 250G) ความสัมพันธ์กับกิลด์ตึงเครียด'
+        };
+      }
+      return {
+        quests: updatedQuests,
+        reputation: {
+          ...state.reputation,
+          outlaws: (state.reputation.outlaws || 0) + 35,
+          guild: (state.reputation.guild || 0) - 20
+        },
+        player: { ...state.player, gold: state.player.gold + 250, xp: state.player.xp + 240 }
+      };
+    },
+    choices: [
+      {
+        id: 'c_seal_syndicate_back_hub',
+        textEn: 'Return to the village tavern with your spoils',
+        textTh: 'กลับสู่โรงเตี๊ยมหมู่บ้านพร้อมทรัพย์สินและของตอบแทน',
+        type: 'narrative',
+        nextNodeId: 'village_hub'
+      }
+    ]
+  },
+
+  'broken_seal_resolve_village': {
+    id: 'broken_seal_resolve_village',
+    act: 2,
+    chapter: 1,
+    sceneNameEn: 'The Font of Renewal',
+    sceneNameTh: 'ตาน้ำพุแห่งการฟื้นฟู',
+    speakerEn: 'Elder Oakhaven',
+    speakerTh: 'ผู้เฒ่าโอ๊คฮาเวน',
+    speakerPortrait: '🌿',
+    narrationEn: 'A warm cerulean glow radiates across the valley. Crops bloom overnight, hearths blaze with gentle warmth, and the weeping mist permanently disperses from Eldermoor. Elder Oakhaven clasps your hands in tears of boundless joy.\n\n"You did not hoard this power for war or greed. You gave life back to the land. Eldermoor will sing your names for generations!"',
+    narrationTh: 'ไออุ่นสีครามแผ่ซ่านไปทั่วหุบเขา พืชผลในไร่เบ่งบานชั่วข้ามคืน เตาผิงในบ้านทุกหลังสว่างไสวด้วยความอบอุ่น และหมอกพิษสลายไปจากเอลเดอร์มัวร์ตลอดกาล ผู้เฒ่าโอ๊คฮาเวนกุมมือคุณด้วยน้ำตาแห่งความสุขล้นพ้น\n\n"พวกท่านมิได้กักตุนพลังนี้เพื่อสงครามหรือความโลภ แต่ได้คืนชีวิตให้แก่แผ่นดิน ชาวเอลเดอร์มัวร์จะขับขานชื่อของพวกท่านสืบไปชั่วลูกชั่วหลาน!"',
+    background: 'eldermoor_village',
+    weather: 'clear',
+    bgmMood: 'victory',
+    onEnter: (state) => {
+      const updatedQuests = { ...state.quests };
+      if (updatedQuests['major_broken_seal']) {
+        updatedQuests['major_broken_seal'] = {
+          ...updatedQuests['major_broken_seal'],
+          status: 'completed',
+          currentStage: 3,
+          chosenBranch: 'Dedicated to Eldermoor Commons',
+          outcome: 'triumph',
+          consequenceEn: 'Eldermoor Village transformed into a prosperous haven (+35 Village Rep, +25 Aether Resonance).',
+          consequenceTh: 'เอลเดอร์มัวร์กลายเป็นเมืองที่รุ่งเรืองและปลอดภัย (+35 ชื่อเสียงหมู่บ้าน, +25 พลังเอเธอร์)'
+        };
+      }
+      return {
+        quests: updatedQuests,
+        reputation: {
+          ...state.reputation,
+          village: (state.reputation.village || 0) + 35
+        },
+        player: { ...state.player, gold: state.player.gold + 100, xp: state.player.xp + 260 }
+      };
+    },
+    choices: [
+      {
+        id: 'c_seal_village_back_hub',
+        textEn: 'Celebrate with the grateful villagers in the square',
+        textTh: 'ร่วมเฉลิมฉลองกับชาวบ้านที่ลานกลางหมู่บ้าน',
         type: 'narrative',
         nextNodeId: 'village_hub'
       }

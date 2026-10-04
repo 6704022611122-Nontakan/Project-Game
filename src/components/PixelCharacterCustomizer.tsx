@@ -119,9 +119,14 @@ export const PixelCharacterCustomizer: React.FC<PixelCharacterCustomizerProps> =
   ];
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 p-4 sm:p-5 bg-stone-950/95 border-2 border-amber-900/60 rounded-xl shadow-2xl text-left select-none">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 p-4 sm:p-5 pixel-box-wood border-4 border-[#120803] shadow-2xl text-left select-none relative">
+      <div className="pixel-rivet absolute top-2 left-2" />
+      <div className="pixel-rivet absolute top-2 right-2" />
+      <div className="pixel-rivet absolute bottom-2 left-2" />
+      <div className="pixel-rivet absolute bottom-2 right-2" />
+
       {/* LEFT: Live Preview Canvas */}
-      <div className="lg:col-span-4 flex flex-col items-center justify-between p-4 bg-stone-900/90 border-2 border-black rounded-lg relative overflow-hidden">
+      <div className="lg:col-span-4 flex flex-col items-center justify-between p-4 bg-[#140b06] border-2 border-[#452814] relative overflow-hidden">
         <div className="relative z-10 text-center w-full">
           <div className="font-pixel text-[10px] text-amber-400 uppercase tracking-widest mb-1">
             {isTh ? '✦ แสดงผลโมเดลพิกเซล ✦' : '✦ LIVE PIXEL CANVAS ✦'}
@@ -132,7 +137,7 @@ export const PixelCharacterCustomizer: React.FC<PixelCharacterCustomizerProps> =
         </div>
 
         {/* Center Character Renderer */}
-        <div className="relative z-10 my-2 flex items-center justify-center p-4 bg-stone-900/60 border-2 border-amber-900/60 shadow-inner">
+        <div className="relative z-10 my-2 flex items-center justify-center p-4 bg-[#0d0603] border-2 border-[#3d1d0c] shadow-inner">
           <PixelCharacterRenderer
             config={config}
             size={140}
@@ -145,7 +150,7 @@ export const PixelCharacterCustomizer: React.FC<PixelCharacterCustomizerProps> =
           <button
             type="button"
             onClick={handleRandomize}
-            className="pixel-btn flex items-center justify-center gap-2 w-full py-2.5 px-3 bg-amber-800 hover:bg-amber-700 text-amber-100 border-2 border-black text-xs font-bold font-pixel"
+            className="pixel-btn-wood flex items-center justify-center gap-2 w-full py-2.5 px-3 text-amber-100 border-2 border-[#120803] text-xs font-bold font-pixel"
           >
             <Dices className="w-4 h-4 text-amber-300" />
             <span>{isTh ? 'สุ่มชุดตัวละคร' : 'Randomize Style'}</span>

@@ -59,9 +59,20 @@ export const RACES: Record<RaceId, RaceDefinition> = {
     allowedClasses: ['fighter', 'wizard', 'rogue', 'cleric', 'paladin', 'ranger', 'barbarian', 'warlock', 'bard'],
     recommendedClasses: ['fighter', 'paladin', 'cleric', 'wizard'],
     forbiddenClasses: [],
-    allowedBackgrounds: ['soldier', 'scholar', 'criminal', 'noble', 'outlander', 'acolyte', 'merchant', 'hunter'],
-    recommendedBackgrounds: ['soldier', 'merchant', 'noble', 'hunter'],
-    forbiddenBackgrounds: [],
+    allowedBackgrounds: ['soldier', 'scholar', 'criminal', 'noble', 'outlander', 'acolyte', 'merchant', 'hunter', 'farmer', 'traveler', 'mercenary', 'exile'],
+    recommendedBackgrounds: ['noble', 'soldier', 'merchant', 'scholar', 'farmer'],
+    forbiddenBackgrounds: [
+      {
+        backgroundId: 'noble_bloodline',
+        reasonEn: 'Humans belong to mortal kingdoms; Draconic ancient bloodlines belong exclusively to Dragonborn.',
+        reasonTh: 'มนุษย์สืบเชื้อสายจากกษัตริย์สามัญ สายเลือดกษัตริย์มังกรโบราณเป็นเอกสิทธิ์ของดรากอนบอร์น'
+      },
+      {
+        backgroundId: 'forest_guardian',
+        reasonEn: 'Deep forest guardian rites require centuries of elven attunement to sacred groves.',
+        reasonTh: 'พิธีกรรมผู้พิทักษ์พงไพรต้องใช้การฝึกฝนหลายศตวรรษซึ่งเป็นวิถีของเอลฟ์โบราณ'
+      }
+    ],
     defaultPixelPreset: 'knight',
     defaultPixelConfig: {
       presetId: 'knight',
@@ -103,8 +114,8 @@ export const RACES: Record<RaceId, RaceDefinition> = {
         reasonTh: 'เอลฟ์นับถือวิญญาณแห่งผืนป่าและเทพดาราจักร มักไม่ผูกมัดตนด้วยคำสาบานศักดิ์สิทธิ์แบบอัศวินมนุษย์'
       }
     ],
-    allowedBackgrounds: ['scholar', 'noble', 'hunter', 'acolyte', 'outlander'],
-    recommendedBackgrounds: ['scholar', 'noble', 'hunter'],
+    allowedBackgrounds: ['forest_guardian', 'arcane_scholar', 'ancient_noble', 'exile', 'scholar', 'noble', 'hunter', 'scout', 'wanderer'],
+    recommendedBackgrounds: ['forest_guardian', 'arcane_scholar', 'ancient_noble', 'exile'],
     forbiddenBackgrounds: [
       {
         backgroundId: 'criminal',
@@ -112,9 +123,19 @@ export const RACES: Record<RaceId, RaceDefinition> = {
         reasonTh: 'วัฒนธรรมเอลฟ์ชั้นสูงรังเกียจการลักขโมยอย่างรุนแรง ขโมยจะถูกเนรเทศออกจากหอคอยเงินทันที'
       },
       {
-        backgroundId: 'merchant',
-        reasonEn: 'Elves consider worldly gold hoarding crass and prioritize artistic craftsmanship over profit.',
-        reasonTh: 'เอลฟ์มองการค้าขายเก็งกำไรว่าไร้รสนิยม และให้คุณค่ากับศิลปะมากกว่าเหรียญทอง'
+        backgroundId: 'clan_smith',
+        reasonEn: 'Deep mountain runic smithing belongs to dwarven stone crafts, foreign to elven fey-wood crafting.',
+        reasonTh: 'การตีเหล็กรูนใต้พิภพเป็นศาสตร์ของคนแคระ แตกต่างจากศิลปะพฤกษาและงานเงินของเอลฟ์'
+      },
+      {
+        backgroundId: 'miner',
+        reasonEn: 'Elves revere open canopies and starlight, finding subterranean stone shafts suffocating.',
+        reasonTh: 'เอลฟ์รักอิสระใต้ฟากฟ้าและหมู่ดาว มองว่าการขุดเจาะใต้ดินอันมืดมิดคือการกักขังวิญญาณ'
+      },
+      {
+        backgroundId: 'warband',
+        reasonEn: 'Elven contemplative harmony rejects the brutal horde warfare of savage warbands.',
+        reasonTh: 'ความสงบแห่งจิตวิญญาณเอลฟ์ปฏิเสธวิถีแห่งกองโจรและกองพันปล้นสะดม'
       }
     ],
     defaultPixelPreset: 'ranger',
@@ -168,13 +189,13 @@ export const RACES: Record<RaceId, RaceDefinition> = {
         reasonTh: 'บทสวดคนแคระเป็นบทเพลงศักดิ์สิทธิ์แด่บรรพชน ไม่ใช่การขับขานเพลงกวีเร่ร่อนในโรงเตี๊ยม'
       }
     ],
-    allowedBackgrounds: ['soldier', 'noble', 'acolyte', 'merchant'],
-    recommendedBackgrounds: ['soldier', 'merchant', 'noble'],
+    allowedBackgrounds: ['clan_smith', 'miner', 'clan_warrior', 'exile', 'soldier', 'merchant', 'mercenary', 'guardian'],
+    recommendedBackgrounds: ['clan_smith', 'miner', 'clan_warrior', 'exile'],
     forbiddenBackgrounds: [
       {
-        backgroundId: 'hunter',
-        reasonEn: 'Dwarves mine subterranean ores and cultivate cave mushrooms, not hunting surface game.',
-        reasonTh: 'คนแคระขุดแร่และทำฟาร์มเห็ดในถ้ำ ไม่เคยมีธรรมเนียมล่าสัตว์ในป่าทึบ'
+        backgroundId: 'forest_guardian',
+        reasonEn: 'Dwarves live in stone fortresses; deep forest nature rites are entirely outside their culture.',
+        reasonTh: 'คนแคระสร้างบ้านแปงเมืองในหินผา พิธีกรรมพิทักษ์ป่าทึบจึงขัดกับขนบธรรมเนียมอย่างสิ้นเชิง'
       },
       {
         backgroundId: 'criminal',
@@ -182,9 +203,9 @@ export const RACES: Record<RaceId, RaceDefinition> = {
         reasonTh: 'สมุดบันทึกความแค้นถือว่าการลักขโมยเป็นมลทินร้ายแรงที่ไม่อาจให้อภัย'
       },
       {
-        backgroundId: 'outlander',
-        reasonEn: 'Dwarves belong strictly to fortified mountain holds, never wandering solitary wildlands.',
-        reasonTh: 'คนแคระมีถิ่นพำนักในปราการหินใต้ดินอันมั่นคง ไม่ใช่คนพเนจรแดนเถื่อน'
+        backgroundId: 'occult_scholar',
+        reasonEn: 'Dwarven elders forbid dark void pacts; ancestral runic stonecraft is the only true magic.',
+        reasonTh: 'ผู้อาวุโสคนแคระสั่งห้ามศาสตร์มืด อักขระรูนของบรรพบุรุษเท่านั้นคือเวทมนตร์ที่ถูกต้อง'
       }
     ],
     defaultPixelPreset: 'dwarf',
@@ -233,18 +254,23 @@ export const RACES: Record<RaceId, RaceDefinition> = {
         reasonTh: 'การสวมเกราะเหล็กหนาปะทะแถวหน้าไม่เหมาะกับสรีระที่เน้นความเร็วและความพริ้วไหว'
       }
     ],
-    allowedBackgrounds: ['criminal', 'outlander', 'merchant', 'hunter'],
-    recommendedBackgrounds: ['criminal', 'merchant'],
+    allowedBackgrounds: ['traveler', 'merchant', 'scout', 'farmer', 'criminal', 'wanderer', 'acolyte'],
+    recommendedBackgrounds: ['traveler', 'merchant', 'scout', 'farmer'],
     forbiddenBackgrounds: [
       {
-        backgroundId: 'soldier',
-        reasonEn: 'Halflings maintain local shires with volunteer sheriffs, lacking formal military armies.',
-        reasonTh: 'ชุมชนฮาล์ฟลิงมีเพียงนายอำเภอและผู้ดูแลความสงบ ไม่มีกองทหารประจำการ'
+        backgroundId: 'warband',
+        reasonEn: 'Halflings maintain peaceful shires and reject savage marauding warbands.',
+        reasonTh: 'ชาวฮาล์ฟลิงรักความสงบในหมู่บ้าน และปฏิเสธวิถีแห่งกองโจรสงครามอันป่าเถื่อน'
       },
       {
-        backgroundId: 'noble',
-        reasonEn: 'Halfling shires are egalitarian democracies; feudal royal titles are non-existent.',
-        reasonTh: 'ฮาล์ฟลิงอยู่ร่วมกันอย่างเท่าเทียม ไม่มีระบบเจ้าขุนมูลนายหรือเชื้อพระวงศ์'
+        backgroundId: 'noble_bloodline',
+        reasonEn: 'Halfling shires are egalitarian; draconic imperial dynasties are non-existent.',
+        reasonTh: 'ฮาล์ฟลิงอยู่ร่วมกันอย่างเท่าเทียม ไม่มีระบบสายเลือดจักรพรรดิโบราณ'
+      },
+      {
+        backgroundId: 'ancient_noble',
+        reasonEn: 'Halflings reject high feudal court politics in favor of local community democracy.',
+        reasonTh: 'ฮาล์ฟลิงไม่ยอมรับระบอบชนชั้นขุนนางศักดินา และยึดมั่นในประชาธิปไตยชุมชน'
       }
     ],
     defaultPixelPreset: 'rogue',
@@ -293,23 +319,23 @@ export const RACES: Record<RaceId, RaceDefinition> = {
         reasonTh: 'ศาสนสถานของดินแดนมนุษย์ไม่ยอมรับออร์คเข้าเป็นนักบวชชั้นสูง'
       }
     ],
-    allowedBackgrounds: ['soldier', 'outlander', 'hunter'],
-    recommendedBackgrounds: ['outlander', 'soldier', 'hunter'],
+    allowedBackgrounds: ['warband', 'hunter', 'mercenary', 'exile', 'outlander', 'soldier', 'clan_warrior'],
+    recommendedBackgrounds: ['warband', 'hunter', 'mercenary', 'exile'],
     forbiddenBackgrounds: [
       {
-        backgroundId: 'noble',
-        reasonEn: 'Orcs are barred from human royal courts and feudal inheritances.',
-        reasonTh: 'ออร์คถูกกีดกันออกจากราชสำนักและไม่มีสิทธิ์ถือครองยศขุนนางในสังคมมนุษย์'
+        backgroundId: 'noble_bloodline',
+        reasonEn: 'Orcs are barred from human royal courts and draconic imperial lines.',
+        reasonTh: 'ออร์คถูกกีดกันออกจากราชสำนักมนุษย์และไม่มีส่วนเกี่ยวข้องกับสายเลือดจักรพรรดิมังกร'
       },
       {
-        backgroundId: 'scholar',
-        reasonEn: 'Orc history is passed via battle scars and oral songs, not parchment libraries.',
-        reasonTh: 'ประวัติศาสตร์ออร์คถ่ายทอดผ่านรอยแผลเป็นและบทเพลงศึก ไม่ใช่ม้วนกระดาษในสถาบัน'
+        backgroundId: 'ancient_noble',
+        reasonEn: 'Civilized high-court feudal dynasties reject orcs from aristocratic peerage.',
+        reasonTh: 'ราชสำนักศักดินาโบราณไม่ยอมรับนักรบออร์คเข้าสู่สภาขุนนาง'
       },
       {
-        backgroundId: 'acolyte',
-        reasonEn: 'Human and elven cathedral priesthoods reject worshippers of orcish descent.',
-        reasonTh: 'วิหารศักดิ์สิทธิ์แห่งดาราจักรปฏิเสธการบวชเรียนของคนสายเลือดออร์ค'
+        backgroundId: 'arcane_scholar',
+        reasonEn: 'Orc history is passed via battle scars and war drums, not academic ivory towers.',
+        reasonTh: 'ประวัติศาสตร์ออร์คถ่ายทอดผ่านรอยแผลเป็นและกลองศึก ไม่ใช่วิชาการในหอคอยเวท'
       }
     ],
     defaultPixelPreset: 'goblin',
@@ -353,18 +379,23 @@ export const RACES: Record<RaceId, RaceDefinition> = {
         reasonTh: 'แสงสุริยะศักดิ์สิทธิ์เผาไหม้สายเลือดนรก วิหารหลักจึงไม่อนุญาตให้ทีฟลิงเป็นนักบวช'
       }
     ],
-    allowedBackgrounds: ['criminal', 'outlander', 'scholar', 'merchant'],
-    recommendedBackgrounds: ['criminal', 'scholar', 'merchant'],
+    allowedBackgrounds: ['outcast', 'occult_scholar', 'cult_escapee', 'wanderer', 'criminal', 'scholar', 'exile'],
+    recommendedBackgrounds: ['outcast', 'occult_scholar', 'cult_escapee', 'wanderer'],
     forbiddenBackgrounds: [
       {
-        backgroundId: 'noble',
-        reasonEn: 'Superstitious kingdoms deny infernal-blooded tieflings aristocratic noble titles.',
-        reasonTh: 'อาณาจักรที่งมงายปฏิเสธการแต่งตั้งยศขุนนางแก่ผู้มีสายเลือดปีศาจ'
+        backgroundId: 'noble_bloodline',
+        reasonEn: 'Tieflings are marked by the infernal lower planes; draconic ancient bloodlines reject fiendish heritage.',
+        reasonTh: 'ทีฟลิงมีรอยประทับจากแดนนรกภูมิ สายเลือดมังกรจักรพรรดิจึงไม่ยอมรับเชื้อสายมาร'
       },
       {
-        backgroundId: 'acolyte',
-        reasonEn: 'Priesthoods of celestial radiant light view tieflings as harbingers of dark curses.',
-        reasonTh: 'วิหารแห่งแสงสว่างมองว่าทีฟลิงเป็นลางร้ายแห่งคำสาป จึงห้ามบวชเรียน'
+        backgroundId: 'ancient_noble',
+        reasonEn: 'Superstitious mortal kingdoms deny infernal-blooded tieflings high aristocratic noble peerage.',
+        reasonTh: 'อาณาจักรที่งมงายปฏิเสธการแต่งตั้งยศขุนนางชั้นสูงแก่ผู้มีสายเลือดปีศาจ'
+      },
+      {
+        backgroundId: 'clan_smith',
+        reasonEn: 'Mountain dwarf forge-clans keep runic smithing secrets closely guarded from fiend-blooded outcasts.',
+        reasonTh: 'ตระกูลช่างตีเหล็กคนแคระหวงแหนความลับแห่งเตาหลอม ไม่ถ่ายทอดให้คนนอกที่มีสายเลือดนรก'
       }
     ],
     defaultPixelPreset: 'witch',
@@ -408,8 +439,8 @@ export const RACES: Record<RaceId, RaceDefinition> = {
         reasonTh: 'ดรากอนบอร์นให้ความสำคัญกับบทเพลงเกียรติยศแห่งบรรพบุรุษ ไม่ใช่นักร้องเพลงเร่ในโรงเตี๊ยม'
       }
     ],
-    allowedBackgrounds: ['soldier', 'noble', 'acolyte', 'outlander'],
-    recommendedBackgrounds: ['soldier', 'noble', 'acolyte'],
+    allowedBackgrounds: ['clan_warrior', 'guardian', 'draconic_scholar', 'noble_bloodline', 'soldier', 'scholar'],
+    recommendedBackgrounds: ['clan_warrior', 'guardian', 'draconic_scholar', 'noble_bloodline'],
     forbiddenBackgrounds: [
       {
         backgroundId: 'criminal',
@@ -417,9 +448,14 @@ export const RACES: Record<RaceId, RaceDefinition> = {
         reasonTh: 'กฎเหล็กของเผ่ามังกรลงโทษการขโมยด้วยการประหารหรือเนรเทศออกจากตระกูลตลอดชีวิต'
       },
       {
-        backgroundId: 'merchant',
-        reasonEn: 'Dragonborn seek glory through martial deeds, disdaining haggling over gold coins.',
-        reasonTh: 'ดรากอนบอร์นแสวงหาเกียรติยศในสมรภูมิ และรังเกียจการต่อรองราคาเพื่อเศษเหรียญเงิน'
+        backgroundId: 'outcast',
+        reasonEn: 'Dragonborn stand proud under clan banners; self-pitying pariah status is rejected.',
+        reasonTh: 'ดรากอนบอร์นยืนหยัดอย่างทะนงใต้ธงตระกูล การยอมจำนนเป็นคนนอกคอกถือว่าไร้ศักดิ์ศรี'
+      },
+      {
+        backgroundId: 'cult_escapee',
+        reasonEn: 'Dragonborn warriors die fighting rather than surrendering to dark cult captivity.',
+        reasonTh: 'นักรบดรากอนบอร์นสู้จนตัวตายในสนามรบมากกว่ายอมถูกลัทธิมารจับกุมเป็นเชลย'
       }
     ],
     defaultPixelPreset: 'torchbearer',

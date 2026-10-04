@@ -681,8 +681,8 @@ export const GAME_ITEMS: Record<string, Item> = {
     nameFallbackEn: 'Elixir of Vitality',
     nameFallbackTh: 'ยาอายุวัฒนะแห่งพลังชีวิต (Elixir of Vitality)',
     descriptionKey: 'desc_elixir_vitality',
-    descFallbackEn: 'Mythical golden brew restoring 50 HP, 20 MP, and cleansing all statuses.',
-    descFallbackTh: 'น้ำยาสีทองในตำนาน ฟื้นฟู 50 HP, 20 MP และลบล้างสถานะผิดปกติทั้งหมด',
+    descFallbackEn: 'Mythical golden brew restoring 50 HP, 20 MP, cleansing all statuses, and revives fallen allies.',
+    descFallbackTh: 'น้ำยาสีทองในตำนาน ฟื้นฟู 50 HP, 20 MP ลบล้างสถานะผิดปกติทั้งหมด และชุบชีวิตเพื่อนร่วมทีมที่หมดสติ',
     loreEn: 'Created by the ancient Alchemists of Aetheria before the great cataclysm.',
     loreTh: 'ปรุงขึ้นโดยเหล่านักเล่นแร่แปรธาตุโบราณแห่งเอเธเรียก่อนยุคมหาวินาศ',
     type: 'consumable',
@@ -691,7 +691,26 @@ export const GAME_ITEMS: Record<string, Item> = {
     hpRestore: 50,
     mpRestore: 20,
     curesStatus: 'all',
+    revivesDowned: true,
     price: 85
+  },
+
+  phoenix_feather: {
+    id: 'phoenix_feather',
+    nameKey: 'item_phoenix_feather',
+    nameFallbackEn: 'Phoenix Ash Feather',
+    nameFallbackTh: 'ขนนกฟีนิกซ์เพลิงชุบชีวิต (Phoenix Feather)',
+    descriptionKey: 'desc_phoenix_feather',
+    descFallbackEn: 'Resurrects a downed companion or hero instantly with 30 HP and cleansed wounds.',
+    descFallbackTh: 'ชุบชีวิตสหายหรือฮีโร่ที่หมดสติในสนามรบให้ฟื้นคืนชีพทันทีพร้อมพลังชีวิต 30 HP',
+    loreEn: 'Glows with the eternal warm embers of the celestial firebird. Death itself yields to its flame.',
+    loreTh: 'เปล่งประกายด้วยเถ้าถ่านอันอบอุ่นชั่วนิรันดร์ของวิหคเพลิงสวรรค์ ความตายต้องยอมสยบต่อประกายไฟนี้',
+    type: 'consumable',
+    rarity: 'rare',
+    icon: '🪶',
+    hpRestore: 30,
+    revivesDowned: true,
+    price: 60
   },
 
   potion_strength: {

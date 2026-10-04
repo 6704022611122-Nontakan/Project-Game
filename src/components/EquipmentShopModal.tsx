@@ -5,6 +5,7 @@ import { PixelItemRenderer } from './PixelItemRenderer';
 import { PixelIcon } from './PixelIcon';
 import { soundManager } from '../audio/audioManager';
 import { X, Shield, Sparkles, Hammer, Coins, ArrowUpRight, CheckCircle2, ChevronRight } from 'lucide-react';
+import { handleModalWheel } from '../utils/scrollHelper';
 
 interface EquipmentShopModalProps {
   isOpen: boolean;
@@ -12,6 +13,7 @@ interface EquipmentShopModalProps {
   player: PlayerStats;
   inventory: Item[];
   language: Language;
+  reputation?: Record<string, number>;
   onPurchaseEquipment: (item: Item, equipImmediately: boolean) => void;
   onSellItem: (itemId: string, sellPrice: number) => void;
   onUpgradeEquipment?: (type: 'weapon' | 'armor') => void;
@@ -23,17 +25,27 @@ export const EquipmentShopModal: React.FC<EquipmentShopModalProps> = ({
   player,
   inventory,
   language,
+  reputation = {},
   onPurchaseEquipment,
   onSellItem,
   onUpgradeEquipment
 }) => {
-  const [activeTab, setActiveTab] = useState<'weapons' | 'armors' | 'accessories' | 'forge' | 'sell'>('weapons');
+  const [activeTab, setActiveTab] = useState<'weapons' | 'armors' | 'accessories' | 'guild_armory' | 'contraband' | 'forge' | 'sell'>('weapons');
   const [selectedShopItem, setSelectedShopItem] = useState<Item | null>(null);
   const [selectedSellItem, setSelectedSellItem] = useState<Item | null>(null);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
 
   if (!isOpen) return null;
   const isTh = language === 'th';
+
+  const villageRep = reputation.village ?? 0;
+  const guildRep = reputation.guild ?? 0;
+  const outlawsRep = reputation.outlaws ?? 0;
+
+  const isGuildUnlocked = guildRep >= 20;
+  const isContrabandUnlocked = outlawsRep >= 15;
+  const isSyndicateHostile = outlawsRep < -10;
+  const villageDiscount = villageRep >= 20;
 
   const showFeedback = (msg: string) => {
     setFeedbackMsg(msg);
@@ -78,11 +90,27 @@ export const EquipmentShopModal: React.FC<EquipmentShopModalProps> = ({
     GAME_ITEMS['aether_crystal_shard']
   ].filter(Boolean);
 
+  const guildItems = [
+    GAME_ITEMS['sunforged_halberd'],
+    GAME_ITEMS['aether_blade'],
+    GAME_ITEMS['aegis_cuirass'],
+    GAME_ITEMS['tower_bulwark']
+  ].filter(Boolean);
+
+  const contrabandItems = [
+    GAME_ITEMS['daggers_eclipse'],
+    GAME_ITEMS['lucky_charm'],
+    GAME_ITEMS['boots_of_haste'],
+    GAME_ITEMS['berserker_pendant']
+  ].filter(Boolean);
+
   const getShopList = () => {
     switch (activeTab) {
       case 'weapons': return weaponItems;
       case 'armors': return armorItems;
       case 'accessories': return accessoryItems;
+      case 'guild_armory': return isGuildUnlocked ? guildItems : [];
+      case 'contraband': return isContrabandUnlocked ? contrabandItems : [];
       default: return [];
     }
   };
@@ -94,17 +122,18 @@ export const EquipmentShopModal: React.FC<EquipmentShopModalProps> = ({
   const armorUpgradeCost = 75 * (player.equippedArmor ? 1 : 1);
 
   const handleBuy = (item: Item, autoEquip: boolean) => {
-    if (player.gold < item.price) {
+    const finalPrice = Math.max(1, Math.round(item.price * (villageDiscount ? 0.9 : 1.0)));
+    if (player.gold < finalPrice) {
       soundManager.playError();
       showFeedback(isTh ? 'ทองไม่เพียงพอสำหรับซื้อไอเทมนี้!' : 'Not enough gold coins!');
       return;
     }
     soundManager.playBuy();
-    onPurchaseEquipment(item, autoEquip);
+    onPurchaseEquipment({ ...item, price: finalPrice }, autoEquip);
     showFeedback(
       isTh
-        ? `ซื้อ ${item.nameFallbackTh} สำเร็จ! ${autoEquip ? '(สวมใส่ทันที)' : ''}`
-        : `Purchased ${item.nameFallbackEn}! ${autoEquip ? '(Equipped)' : ''}`
+        ? `ซื้อ ${item.nameFallbackTh} สำเร็จ! ${villageDiscount ? '(ลดราคา 10%)' : ''} ${autoEquip ? '(สวมใส่ทันที)' : ''}`
+        : `Purchased ${item.nameFallbackEn}! ${villageDiscount ? '(10% Discount)' : ''} ${autoEquip ? '(Equipped)' : ''}`
     );
   };
 
@@ -121,9 +150,12 @@ export const EquipmentShopModal: React.FC<EquipmentShopModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-sm animate-fade-in select-none">
+    <div 
+      onWheel={handleModalWheel}
+      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-sm animate-fade-in overflow-y-auto"
+    >
       {/* Heavy Timber & Iron Forge Frame */}
-      <div className="relative w-full max-w-4xl max-h-[92vh] flex flex-col bg-[#140c07] border-4 border-[#3a1d0d] shadow-[0_0_40px_rgba(0,0,0,0.9)] pixel-box-wood overflow-hidden text-stone-200">
+      <div className="relative w-full max-w-4xl max-h-[92vh] flex flex-col bg-[#140c07] border-4 border-[#3a1d0d] shadow-[0_0_40px_rgba(0,0,0,0.9)] pixel-box-wood overflow-hidden text-stone-200 my-auto">
         {/* Pixel Rivets */}
         <div className="pixel-rivet absolute top-2 left-2 z-20" />
         <div className="pixel-rivet absolute top-2 right-2 z-20" />
@@ -131,7 +163,7 @@ export const EquipmentShopModal: React.FC<EquipmentShopModalProps> = ({
         <div className="pixel-rivet absolute bottom-2 right-2 z-20" />
 
         {/* Forge Header with animated embers */}
-        <div className="relative px-5 py-4 border-b-2 border-[#3a1d0d] bg-gradient-to-r from-[#290f05] via-[#451806] to-[#290f05] flex items-center justify-between">
+        <div className="relative px-5 py-4 border-b-2 border-[#3a1d0d] bg-gradient-to-r from-[#290f05] via-[#451806] to-[#290f05] flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 rounded-none bg-[#120703] border-2 border-amber-600/80 flex items-center justify-center shadow-inner relative overflow-hidden">
               <span className="text-2xl animate-pulse">⚒️</span>
@@ -233,9 +265,9 @@ export const EquipmentShopModal: React.FC<EquipmentShopModalProps> = ({
         </div>
 
         {/* Main Content Area */}
-        <div className="flex-1 overflow-hidden grid grid-cols-1 md:grid-cols-12 p-3 gap-3">
+        <div className="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-12 p-3 gap-3 overflow-y-auto md:overflow-hidden touch-scroll overscroll-contain">
           {/* Left: Item Catalog List */}
-          <div className="md:col-span-7 overflow-y-auto max-h-[50vh] md:max-h-[56vh] pr-1 flex flex-col gap-2">
+          <div className="md:col-span-7 overflow-visible md:overflow-y-auto md:max-h-[56vh] pr-1 flex flex-col gap-2 min-h-0 touch-scroll">
             {activeTab === 'forge' ? (
               /* Forge & Upgrade Screen */
               <div className="flex flex-col gap-3">
@@ -399,7 +431,7 @@ export const EquipmentShopModal: React.FC<EquipmentShopModalProps> = ({
           </div>
 
           {/* Right: Item Detail & Action Inspection Forge */}
-          <div className="md:col-span-5 bg-[#170a04] border-2 border-[#3a1d0d] p-3 flex flex-col justify-between">
+          <div className="md:col-span-5 bg-[#170a04] border-2 border-[#3a1d0d] p-3 flex flex-col justify-between overflow-visible md:overflow-y-auto md:max-h-[56vh] min-h-0 touch-scroll">
             {activeTab === 'sell' ? (
               selectedSellItem ? (
                 <div className="flex flex-col gap-3">

@@ -71,64 +71,190 @@ export const DiceRollModal: React.FC<DiceRollModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in select-none">
-      <div className="w-full max-w-md bg-gradient-to-b from-slate-900 via-slate-950 to-black rounded-2xl border-2 border-amber-600/50 p-6 shadow-[0_0_50px_rgba(217,119,6,0.3)] flex flex-col items-center gap-5 text-center relative overflow-hidden">
-        {/* Glow corner accent */}
-        <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-transparent via-amber-500 to-transparent"></div>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-fade-in select-none">
+      <div className="w-full max-w-md pixel-box-wood border-4 border-[#120803] p-5 sm:p-6 shadow-2xl flex flex-col items-center gap-4 text-center relative overflow-hidden">
+        {/* Four Medieval Iron Corner Rivets */}
+        <div className="pixel-rivet absolute top-2 left-2" />
+        <div className="pixel-rivet absolute top-2 right-2" />
+        <div className="pixel-rivet absolute bottom-2 left-2" />
+        <div className="pixel-rivet absolute bottom-2 right-2" />
 
-        {/* Title & Reason */}
-        <div>
-          <span className="text-xs uppercase tracking-widest text-amber-400 font-bold font-['Cinzel',serif] flex items-center justify-center gap-1.5">
-            <Dices className="w-4 h-4" />
-            {language === 'th' ? 'การทดสอบทักษะ D20' : 'D20 Ability Check'}
-          </span>
-          <h3 className="text-lg font-bold text-slate-100 mt-1">
+        {/* Top Header & Reason */}
+        <div className="flex flex-col items-center gap-1 w-full border-b-2 border-[#452814] pb-3">
+          <div className="flex items-center justify-center gap-2">
+            <span className="text-amber-400 font-pixel text-xs flex items-center gap-1.5 font-bold uppercase tracking-widest">
+              <Dices className="w-4 h-4 text-amber-300" />
+              {language === 'th' ? 'การทดสอบทักษะ D20' : 'D20 ABILITY CHECK'}
+            </span>
+          </div>
+          <h3 className="text-base sm:text-lg font-bold text-amber-100 font-serif mt-0.5">
             {language === 'th' ? request.reasonTh : request.reasonEn}
           </h3>
-          <div className="text-xs text-slate-400 mt-1 flex items-center justify-center gap-2">
-            <span className="text-amber-300 font-semibold">{abilityName} ({modString})</span>
-            <span>•</span>
-            <span>{t.dcTarget}: <strong className="text-red-400 font-mono font-bold">{request.dc}</strong></span>
+
+          {/* D&D Ability Check Plaque: Ability vs DC Target */}
+          <div className="flex items-center justify-center gap-2 mt-1.5 flex-wrap">
+            <span className="px-2.5 py-1 bg-[#1a0f07] border border-[#5c371d] text-amber-200 font-pixel text-xs font-bold shadow">
+              {abilityName} ({modString})
+            </span>
+            <span className="text-stone-400 font-pixel text-[10px]">VS</span>
+            <span className="px-2.5 py-1 bg-[#260e0a] border border-[#7f1d1d] text-red-200 font-pixel text-xs font-bold shadow">
+              {t.dcTarget}: <strong className="text-red-400 font-mono text-sm">{request.dc}</strong>
+            </span>
           </div>
         </div>
 
         {/* Advantage / Disadvantage Notice */}
         {request.advantage && (
-          <div className="text-xs px-3 py-1 rounded-full bg-emerald-950/80 border border-emerald-500 text-emerald-300 font-medium">
-            {t.advantage}
+          <div className="text-[10px] px-3 py-1 font-pixel bg-[#052e16] border border-emerald-500 text-emerald-300 font-bold shadow uppercase tracking-wider">
+            ⚖️ {t.advantage} (+ โอกาสดีขึ้น)
           </div>
         )}
         {request.disadvantage && (
-          <div className="text-xs px-3 py-1 rounded-full bg-red-950/80 border border-red-500 text-red-300 font-medium">
-            {t.disadvantage}
+          <div className="text-[10px] px-3 py-1 font-pixel bg-[#450a0a] border border-red-500 text-red-300 font-bold shadow uppercase tracking-wider">
+            ⚠️ {t.disadvantage} (- เสียเปรียบ)
           </div>
         )}
 
-        {/* Big 3D-styled D20 Die Display */}
-        <div className="relative my-2">
+        {/* Custom Pixel-Art D20 Die Display */}
+        <div className="relative my-2 flex flex-col items-center">
           <div 
             onClick={!result && !isRolling ? handleRoll : undefined}
-            className={`w-32 h-32 rounded-2xl flex items-center justify-center text-5xl font-black font-mono shadow-2xl transition-all duration-300 border-4 cursor-pointer select-none ${
-              isRolling
-                ? 'bg-amber-600/30 border-amber-400 text-amber-200 animate-spin-slow'
-                : result?.isCritSuccess
-                ? 'bg-gradient-to-tr from-amber-500 to-yellow-300 border-yellow-200 text-slate-950 shadow-[0_0_35px_#f59e0b] scale-105'
-                : result?.isCritFailure
-                ? 'bg-gradient-to-tr from-red-900 to-red-600 border-red-400 text-white shadow-[0_0_35px_#ef4444]'
-                : result?.success
-                ? 'bg-gradient-to-tr from-indigo-900 to-blue-600 border-cyan-400 text-cyan-100 shadow-[0_0_25px_#06b6d4]'
-                : result && !result.success
-                ? 'bg-slate-900 border-slate-700 text-slate-400'
-                : 'bg-slate-900 border-amber-500/70 text-amber-300 hover:border-amber-400 hover:scale-105 hover:shadow-[0_0_25px_#f59e0b]'
+            className={`w-32 h-32 flex flex-col items-center justify-center relative cursor-pointer select-none transition-all duration-200 ${
+              isRolling ? 'scale-105' : 'hover:scale-105 active:scale-95'
             }`}
+            title={!result && !isRolling ? (language === 'th' ? 'คลิกเพื่อทอยลูกเต๋า' : 'Click to roll die') : undefined}
           >
-            {displayNumber !== null ? displayNumber : '20'}
+            {/* Pixelated D20 SVG Die Frame with Facets */}
+            <svg
+              viewBox="0 0 64 64"
+              className={`w-full h-full pixelated drop-shadow-[0_8px_16px_rgba(0,0,0,0.8)] ${
+                isRolling ? 'animate-spin-slow' : ''
+              }`}
+              style={{ shapeRendering: 'crispEdges' }}
+            >
+              {/* Die Outer Hexagonal Silhouette */}
+              <polygon
+                points="32,4 58,18 58,46 32,60 6,46 6,18"
+                fill={
+                  result?.isCritSuccess ? '#b45309' :
+                  result?.isCritFailure ? '#7f1d1d' :
+                  result?.success ? '#1e3a8a' :
+                  result && !result.success ? '#292524' :
+                  isRolling ? '#92400e' : '#451a03'
+                }
+                stroke="#0f0804"
+                strokeWidth="2"
+              />
+
+              {/* Top Facet */}
+              <polygon
+                points="32,4 58,18 32,24"
+                fill={
+                  result?.isCritSuccess ? '#f59e0b' :
+                  result?.isCritFailure ? '#b91c1c' :
+                  result?.success ? '#3b82f6' :
+                  result && !result.success ? '#44403c' :
+                  '#78350f'
+                }
+              />
+              <polygon
+                points="32,4 6,18 32,24"
+                fill={
+                  result?.isCritSuccess ? '#d97706' :
+                  result?.isCritFailure ? '#991b1b' :
+                  result?.success ? '#2563eb' :
+                  result && !result.success ? '#3b3836' :
+                  '#5c2b09'
+                }
+              />
+
+              {/* Center Triangular Front Facet */}
+              <polygon
+                points="16,36 48,36 32,24"
+                fill={
+                  result?.isCritSuccess ? '#fef08a' :
+                  result?.isCritFailure ? '#ef4444' :
+                  result?.success ? '#60a5fa' :
+                  result && !result.success ? '#57534e' :
+                  '#9a460b'
+                }
+              />
+
+              {/* Lower Triangular Center Facet */}
+              <polygon
+                points="16,36 48,36 32,54"
+                fill={
+                  result?.isCritSuccess ? '#fbbf24' :
+                  result?.isCritFailure ? '#dc2626' :
+                  result?.success ? '#1d4ed8' :
+                  result && !result.success ? '#292524' :
+                  '#6b2f07'
+                }
+              />
+
+              {/* Left & Right Flank Facets */}
+              <polygon
+                points="6,18 16,36 6,46"
+                fill={
+                  result?.isCritSuccess ? '#b45309' :
+                  result?.isCritFailure ? '#7f1d1d' :
+                  result?.success ? '#1e40af' :
+                  result && !result.success ? '#1c1917' :
+                  '#3f1b04'
+                }
+              />
+              <polygon
+                points="58,18 48,36 58,46"
+                fill={
+                  result?.isCritSuccess ? '#d97706' :
+                  result?.isCritFailure ? '#991b1b' :
+                  result?.success ? '#2563eb' :
+                  result && !result.success ? '#292524' :
+                  '#542506'
+                }
+              />
+
+              {/* Bottom Triangular Facet */}
+              <polygon
+                points="16,36 32,54 6,46"
+                fill={
+                  result?.isCritSuccess ? '#78350f' :
+                  result?.isCritFailure ? '#450a0a' :
+                  result?.success ? '#172554' :
+                  result && !result.success ? '#0c0a09' :
+                  '#290f02'
+                }
+              />
+              <polygon
+                points="48,36 32,54 58,46"
+                fill={
+                  result?.isCritSuccess ? '#92400e' :
+                  result?.isCritFailure ? '#7f1d1d' :
+                  result?.success ? '#1e3a8a' :
+                  result && !result.success ? '#1c1917' :
+                  '#381503'
+                }
+              />
+            </svg>
+
+            {/* Die Number Display */}
+            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+              <span className={`font-pixel font-bold text-4xl drop-shadow-[0_2px_0_#000] ${
+                result?.isCritSuccess ? 'text-[#0f0804] animate-pulse text-5xl font-black' :
+                result?.isCritFailure ? 'text-white animate-bounce text-5xl font-black' :
+                result?.success ? 'text-white' :
+                result && !result.success ? 'text-stone-300' :
+                'text-amber-200'
+              }`}>
+                {displayNumber !== null ? displayNumber : '20'}
+              </span>
+            </div>
           </div>
 
           {!result && !isRolling && (
-            <div className="absolute -bottom-2 inset-x-0 flex justify-center">
-              <span className="px-2 py-0.5 rounded-full bg-amber-950 text-amber-300 text-[10px] font-bold border border-amber-600 animate-bounce">
-                {language === 'th' ? 'แตะเพื่อทอย' : 'TAP TO ROLL'}
+            <div className="mt-1">
+              <span className="px-2.5 py-0.5 bg-[#422006] text-amber-200 text-[10px] font-pixel border border-amber-600 animate-bounce block">
+                {language === 'th' ? '✦ แตะที่ลูกเต๋าเพื่อทอย ✦' : '✦ CLICK DIE TO ROLL ✦'}
               </span>
             </div>
           )}
@@ -136,76 +262,84 @@ export const DiceRollModal: React.FC<DiceRollModalProps> = ({
 
         {/* Calculation Math Breakdown */}
         {result && (
-          <div className="w-full bg-slate-900/90 rounded-xl p-3 border border-slate-800 text-sm flex flex-col gap-1.5 animate-fade-in">
-            <div className="flex items-center justify-between text-xs text-slate-400 border-b border-slate-800 pb-1 font-mono">
-              <span>d20 [{result.chosenRoll}] + Mod [{result.abilityBonus}]</span>
-              <span className="text-amber-300 font-bold">= {result.total} vs DC {result.dc}</span>
+          <div className="w-full bg-[#180e07] p-3 border-2 border-[#452814] text-sm flex flex-col gap-1.5 animate-fade-in relative">
+            <div className="flex items-center justify-between text-xs text-stone-300 border-b border-[#3b200e] pb-1 font-mono">
+              <span className="font-pixel text-[10px] text-amber-400">
+                d20 [{result.chosenRoll}] + Mod [{result.abilityBonus}]
+              </span>
+              <span className="text-amber-200 font-pixel font-bold text-xs">
+                = {result.total} vs DC {result.dc}
+              </span>
             </div>
 
-            <div className="flex flex-col items-center justify-center gap-1.5 mt-1">
+            <div className="flex flex-col items-center justify-center gap-1 mt-1">
               {result.isCritSuccess ? (
-                <div className="text-amber-300 font-bold flex items-center gap-1.5 text-sm font-pixel animate-pulse">
+                <div className="text-amber-300 font-bold flex items-center gap-1.5 text-xs sm:text-sm font-pixel animate-pulse bg-amber-950/80 px-3 py-1 border border-amber-400 w-full justify-center">
                   <Sparkles className="w-4 h-4 text-amber-300 animate-spin-slow" />
-                  <span>{language === 'th' ? '✦ ความสำเร็จระดับวิกฤต (CRITICAL SUCCESS - NAT 20)! ✦' : '✦ CRITICAL SUCCESS (NATURAL 20)! ✦'}</span>
+                  <span>{language === 'th' ? '✦ ความสำเร็จระดับวิกฤต (CRITICAL SUCCESS NAT 20)! ✦' : '✦ CRITICAL SUCCESS (NAT 20)! ✦'}</span>
                 </div>
               ) : result.isCritFailure ? (
-                <div className="text-red-400 font-bold flex items-center gap-1.5 text-sm font-pixel animate-pulse">
-                  <AlertTriangle className="w-4 h-4 text-red-500" />
-                  <span>{language === 'th' ? '☠ ความล้มเหลวร้ายแรง (CRITICAL FAILURE - NAT 1)! ☠' : '☠ CRITICAL FAILURE (NATURAL 1)! ☠'}</span>
+                <div className="text-red-300 font-bold flex items-center gap-1.5 text-xs sm:text-sm font-pixel animate-pulse bg-red-950/80 px-3 py-1 border border-red-500 w-full justify-center">
+                  <AlertTriangle className="w-4 h-4 text-red-400" />
+                  <span>{language === 'th' ? '☠ ความล้มเหลวร้ายแรง (CRITICAL FAILURE NAT 1)! ☠' : '☠ CRITICAL FAILURE (NAT 1)! ☠'}</span>
                 </div>
               ) : result.degreeOfSuccess === 'exceptional_success' ? (
-                <div className="text-cyan-300 font-bold flex items-center gap-1.5 text-sm font-pixel">
+                <div className="text-cyan-300 font-bold flex items-center gap-1.5 text-xs sm:text-sm font-pixel bg-cyan-950/80 px-3 py-1 border border-cyan-400 w-full justify-center">
                   <Sparkles className="w-4 h-4 text-cyan-400" />
-                  <span>{language === 'th' ? '✦ ยอดเยี่ยมเหนือความคาดหมาย (EXCEPTIONAL SUCCESS +10)! ✦' : '✦ EXCEPTIONAL SUCCESS (DC +10)! ✦'}</span>
+                  <span>{language === 'th' ? '✦ ยอดเยี่ยมเหนือความคาดหมาย (EXCEPTIONAL +10)! ✦' : '✦ EXCEPTIONAL SUCCESS (+10)! ✦'}</span>
                 </div>
               ) : result.degreeOfSuccess === 'strong_success' ? (
-                <div className="text-emerald-300 font-bold flex items-center gap-1.5 text-sm font-pixel">
+                <div className="text-emerald-300 font-bold flex items-center gap-1.5 text-xs sm:text-sm font-pixel bg-emerald-950/80 px-3 py-1 border border-emerald-400 w-full justify-center">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                  <span>{language === 'th' ? '✦ ผ่านได้อย่างงดงาม (STRONG SUCCESS +5)! ✦' : '✦ STRONG SUCCESS (DC +5)! ✦'}</span>
+                  <span>{language === 'th' ? '✦ ผ่านได้อย่างงดงาม (STRONG +5)! ✦' : '✦ STRONG SUCCESS (+5)! ✦'}</span>
                 </div>
               ) : result.success ? (
-                <div className="text-emerald-400 font-bold flex items-center gap-1.5 text-sm font-pixel">
+                <div className="text-emerald-300 font-bold flex items-center gap-1.5 text-xs sm:text-sm font-pixel bg-emerald-950/80 px-3 py-1 border border-emerald-500 w-full justify-center">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400" />
                   <span>{language === 'th' ? 'ผ่านการทดสอบ (SUCCESS)' : 'SUCCESS'}</span>
                 </div>
               ) : (
-                <div className="text-stone-400 font-bold flex items-center gap-1.5 text-sm font-pixel">
-                  <XCircle className="w-4 h-4 text-stone-500" />
+                <div className="text-stone-300 font-bold flex items-center gap-1.5 text-xs sm:text-sm font-pixel bg-stone-900 px-3 py-1 border border-stone-600 w-full justify-center">
+                  <XCircle className="w-4 h-4 text-red-400" />
                   <span>{language === 'th' ? 'ไม่ผ่านเกณฑ์ (เกิดผลกระทบแทรกซ้อน)' : 'FAILURE (Complication Occurs)'}</span>
                 </div>
               )}
-              <span className="text-[10px] text-amber-200/80 font-mono">
-                {result.chosenRoll === 20 ? (language === 'th' ? 'โบนัสพิเศษปลดล็อคผลลัพธ์ระดับสูงสุด!' : 'Critical success unlocks the highest tier rewards!') :
-                 result.chosenRoll === 1 ? (language === 'th' ? 'ความล้มเหลวขับเคลื่อนเนื้อเรื่องไปสู่ทางเลือกใหม่' : 'Complications propel the narrative forward!') :
-                 result.total >= result.dc + 10 ? (language === 'th' ? 'แต้มสูงมาก ปลดล็อคข้อมูลลับและรางวัลเสริม!' : 'High roll unlocks secrets and bonus opportunities!') :
-                 result.total >= result.dc + 5 ? (language === 'th' ? 'แต้มสูงกว่าเกณฑ์ มอบผลลัพธ์ที่ดีขึ้น!' : 'Above DC provides favorable terms and insight!') :
-                 result.success ? (language === 'th' ? 'บรรลุเป้าหมายตามเกณฑ์' : 'Met the challenge threshold') :
-                 (language === 'th' ? 'ล้มเหลวแบบ Fail-Forward: เรื่องราวยังคงดำเนินต่อไป' : 'Fail-Forward: The journey continues with new complications')}
+
+              <span className="text-[10px] text-amber-200/90 font-mono mt-0.5">
+                {result.chosenRoll === 20 ? (language === 'th' ? 'แต้มเต๋าสูงสุด! ปลดล็อคข้อมูลลับและรางวัลพิเศษ' : 'Natural 20 unlocks the highest rewards & lore!') :
+                 result.chosenRoll === 1 ? (language === 'th' ? 'ความล้มเหลวแบบ Fail-Forward: เรื่องราวดำเนินต่อไปพร้อมอุปสรรคใหม่' : 'Fail-Forward: The story continues with new complications!') :
+                 result.total >= result.dc + 10 ? (language === 'th' ? 'แต้มสูงมาก ปลดล็อคข้อมูลลึกซึ้งและรางวัลเสริม' : 'High roll unlocks deeper insight and bonus outcome!') :
+                 result.total >= result.dc + 5 ? (language === 'th' ? 'แต้มผ่านเกณฑ์อย่างสบาย มอบผลลัพธ์ที่ดีขึ้น' : 'Clean success provides advantageous conditions!') :
+                 result.success ? (language === 'th' ? 'บรรลุเป้าหมายตามเกณฑ์ความท้าทาย' : 'Met the challenge DC threshold!') :
+                 (language === 'th' ? 'ล้มเหลวแบบไม่ตัน: เรื่องราวยังดำเนินต่อพร้อมผลกระทบใหม่' : 'Fail-forward: Narrative advances with complications!')}
               </span>
             </div>
           </div>
         )}
 
         {/* Bottom Action Button */}
-        {!result ? (
-          <button
-            disabled={isRolling}
-            onClick={handleRoll}
-            className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-600 to-amber-800 hover:from-amber-500 hover:to-amber-700 disabled:opacity-50 text-slate-950 font-bold text-base shadow-lg transition tracking-wide uppercase font-['Cinzel',serif]"
-          >
-            {isRolling ? t.rolling : t.rollD20}
-          </button>
-        ) : (
-          <button
-            onClick={() => {
-              soundManager.playClick();
-              onRollComplete(result);
-            }}
-            className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-500 hover:to-teal-600 text-slate-950 font-bold text-base shadow-lg transition tracking-wide uppercase font-['Cinzel',serif]"
-          >
-            {t.continueNarrative} →
-          </button>
-        )}
+        <div className="w-full pt-1">
+          {!result ? (
+            <button
+              disabled={isRolling}
+              onClick={handleRoll}
+              className="w-full pixel-btn-gold py-3 text-xs sm:text-sm font-pixel font-bold tracking-wider uppercase cursor-pointer"
+            >
+              {isRolling ? t.rolling : t.rollD20}
+            </button>
+          ) : (
+            <button
+              onClick={() => {
+                soundManager.playClick();
+                onRollComplete(result);
+              }}
+              className="w-full pixel-btn-gold py-3 text-xs sm:text-sm font-pixel font-bold tracking-wider uppercase cursor-pointer flex items-center justify-center gap-2"
+            >
+              <span>{t.continueNarrative}</span>
+              <span>➔</span>
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

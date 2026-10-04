@@ -250,7 +250,109 @@ export const PixelItemRenderer: React.FC<PixelItemRendererProps> = ({
     // Center boss
     addRect(7, 7, 2, 2, boss);
   }
-  // 7. CRYSTALS & GEMS & QUEST
+  // 7. PHOENIX FEATHER & REVIVAL ITEMS
+  else if (id.includes('feather') || id.includes('phoenix')) {
+    // Golden and fiery Phoenix Plume with radiating sparks
+    const gold = '#fbbf24';
+    const orange = '#ea580c';
+    const red = '#dc2626';
+    const core = '#fef08a';
+    // Feather shaft
+    add(3, 13, '#78350f');
+    add(4, 12, '#92400e');
+    add(5, 11, '#b45309');
+    // Plume vanes
+    add(6, 10, red);
+    addRect(6, 8, 3, 2, orange);
+    addRect(7, 6, 3, 3, gold);
+    addRect(8, 4, 3, 3, core);
+    addRect(9, 2, 2, 2, '#ffffff');
+    add(11, 2, gold);
+    // Fiery barb flares
+    add(5, 9, orange);
+    add(4, 8, red);
+    add(10, 7, gold);
+    add(11, 5, orange);
+    add(12, 3, core);
+  }
+  // 8. AETHER CORE / ANCIENT ARTIFACTS
+  else if (id.includes('core') || id.includes('aether') || id.includes('orb')) {
+    const cyan = '#06b6d4';
+    const bright = '#67e8f9';
+    const glow = '#e0f2fe';
+    const bronze = '#78350f';
+    // Bronze gimbal cage
+    addRect(5, 2, 6, 1, bronze);
+    addRect(5, 13, 6, 1, bronze);
+    add(4, 3, bronze);
+    add(11, 3, bronze);
+    add(3, 5, bronze);
+    add(12, 5, bronze);
+    // Glowing Core
+    addRect(5, 5, 6, 6, cyan);
+    addRect(6, 6, 4, 4, bright);
+    addRect(7, 7, 2, 2, glow);
+    add(8, 8, '#ffffff');
+    // Energy pulses
+    add(2, 8, bright);
+    add(13, 8, bright);
+  }
+  // 9. SKELETON KEYS
+  else if (id.includes('key')) {
+    const brass = '#d97706';
+    const bright = '#fef08a';
+    // Ring handle
+    addRect(4, 2, 5, 5, brass);
+    add(6, 4, '#0f172a'); // hole
+    // Stem
+    addRect(6, 7, 2, 6, brass);
+    // Teeth
+    addRect(8, 10, 3, 1, brass);
+    addRect(8, 12, 2, 1, brass);
+    add(5, 3, bright); // shine
+  }
+  // 10. BREAD & TRAVEL RATIONS
+  else if (id.includes('bread') || id.includes('ration') || id.includes('cheese')) {
+    const crust = '#78350f';
+    const dough = '#d97706';
+    const flour = '#fef3c7';
+    // Bread loaf
+    addRect(4, 7, 8, 5, crust);
+    addRect(3, 8, 10, 3, dough);
+    // Slits on top
+    add(5, 8, flour);
+    add(7, 8, flour);
+    add(9, 8, flour);
+    addRect(5, 6, 6, 1, crust);
+  }
+  // 11. MAPS & SCROLLS
+  else if (id.includes('map') || id.includes('scroll') || id.includes('parchment')) {
+    const paper = '#fef3c7';
+    const paperDark = '#d97706';
+    const ink = '#1e3a8a';
+    addRect(3, 3, 10, 10, paper);
+    addRect(2, 3, 1, 10, paperDark); // rolled edge
+    addRect(13, 3, 1, 10, paperDark);
+    // Compass rose / grid ink
+    add(7, 6, ink);
+    add(8, 6, ink);
+    add(7, 7, '#ef4444');
+    add(8, 7, ink);
+    add(6, 10, ink);
+    add(9, 10, ink);
+  }
+  // 12. TOME & GRIMOIRE
+  else if (id.includes('book') || id.includes('tome') || id.includes('grimoire')) {
+    const leather = '#581c87';
+    const gold = '#f59e0b';
+    const pages = '#fef3c7';
+    addRect(4, 3, 8, 10, leather);
+    addRect(11, 4, 2, 8, pages);
+    addRect(3, 3, 2, 10, gold); // spine
+    add(7, 7, gold); // lock rune
+    add(8, 7, '#ffffff');
+  }
+  // 13. CRYSTALS & GEMS & SHARDS
   else if (id.includes('crystal') || id.includes('shard')) {
     const crystal = '#06b6d4';
     const glow = '#67e8f9';
@@ -263,8 +365,8 @@ export const PixelItemRenderer: React.FC<PixelItemRendererProps> = ({
     add(7, 6, '#ffffff');
     add(8, 6, '#ffffff');
   }
-  // 8. RINGS & ACCESSORIES
-  else if (id.includes('ring')) {
+  // 14. RINGS & ACCESSORIES & AMULETS
+  else if (id.includes('ring') || id.includes('amulet') || id.includes('pendant')) {
     const gold = '#f59e0b';
     const ruby = '#ef4444';
     addRect(7, 4, 2, 2, ruby);
@@ -274,7 +376,7 @@ export const PixelItemRenderer: React.FC<PixelItemRendererProps> = ({
     addRect(9, 7, 2, 3, gold);
     addRect(6, 10, 4, 1, gold);
   }
-  // 9. DEFAULT COIN / POUCH
+  // 15. DEFAULT COIN / POUCH
   else {
     const pouch = '#b45309';
     const tie = '#dc2626';

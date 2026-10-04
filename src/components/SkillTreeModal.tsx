@@ -3,6 +3,7 @@ import { PlayerStats, Language } from '../types/game';
 import { CLASS_SKILL_TREES, SkillTreeNode } from '../data/skillTrees';
 import { soundManager } from '../audio/audioManager';
 import { X, Sparkles, Check, Lock, ChevronRight, Zap, ArrowUpCircle } from 'lucide-react';
+import { handleModalWheel } from '../utils/scrollHelper';
 
 interface SkillTreeModalProps {
   player: PlayerStats;
@@ -55,8 +56,11 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-sm animate-fade-in select-none">
-      <div className="w-full max-w-4xl pixel-box-wood p-5 sm:p-7 relative flex flex-col gap-4 max-h-[92vh] overflow-hidden border-4 border-[#120803] shadow-2xl">
+    <div 
+      onWheel={handleModalWheel}
+      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-6 bg-black/85 backdrop-blur-sm animate-fade-in overflow-y-auto"
+    >
+      <div className="w-full max-w-4xl pixel-box-wood p-4 sm:p-7 relative flex flex-col gap-3 sm:gap-4 max-h-[92vh] overflow-hidden border-4 border-[#120803] shadow-2xl my-auto">
         {/* Rivets */}
         <div className="pixel-rivet absolute top-2 left-2" />
         <div className="pixel-rivet absolute top-2 right-2" />
@@ -64,7 +68,7 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
         <div className="pixel-rivet absolute bottom-2 right-2" />
 
         {/* Modal Top Bar */}
-        <div className="flex items-center justify-between border-b-2 border-[#452814] pb-3">
+        <div className="flex items-center justify-between border-b-2 border-[#452814] pb-3 shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 bg-[#140b06] border-2 border-amber-600 flex items-center justify-center text-3xl shadow-inner">
               ⚡
@@ -96,7 +100,7 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
         </div>
 
         {/* Branch Selection Tabs */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 border-b border-[#3b200e]">
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 border-b border-[#3b200e] shrink-0 touch-scroll">
           {branches.map(b => (
             <button
               key={b}
@@ -113,9 +117,9 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
         </div>
 
         {/* Skill Tree Branch Layout & Detail Panel */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 flex-1 overflow-y-auto">
+        <div className="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-12 gap-3.5 overflow-y-auto touch-scroll overscroll-contain">
           {/* Branch Nodes Column (Visual Flow with connecting paths) */}
-          <div className="md:col-span-7 flex flex-col gap-3.5 p-3 pixel-box-wood border-2 border-[#452814] overflow-y-auto max-h-[360px]">
+          <div className="md:col-span-7 flex flex-col gap-3.5 p-3 pixel-box-wood border-2 border-[#452814] overflow-visible md:overflow-y-auto md:max-h-[460px] min-h-0 touch-scroll">
             <div className="text-[11px] font-pixel text-amber-300 font-bold uppercase tracking-wider mb-1">
               ✦ {isTh ? `ลำดับขั้นในสาย ${selectedBranch}` : `${selectedBranch} Progression Path`}:
             </div>
@@ -205,7 +209,7 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
           </div>
 
           {/* Selected Skill Details & Upgrade Controller */}
-          <div className="md:col-span-5 pixel-box-wood p-3.5 flex flex-col justify-between border-2 border-[#5c3a1e]">
+          <div className="md:col-span-5 pixel-box-wood p-3.5 flex flex-col justify-between border-2 border-[#5c3a1e] overflow-visible md:overflow-y-auto md:max-h-[460px] min-h-0 touch-scroll">
             {currentSkillNode && (
               <div className="flex flex-col gap-3">
                 <div className="flex items-center gap-3 border-b border-[#452814] pb-2">

@@ -30,16 +30,57 @@ export const StoryView: React.FC<StoryViewProps> = ({
   const speaker = language === 'th' ? (currentNode.speakerTh || t.dmNarrator) : (currentNode.speakerEn || t.dmNarrator);
 
   // Filter choices based on condition and consumed state
+  // ONLY hide choices that are explicitly flagged as one-time / once / hideIfConsumed
+  const isOneTimeChoice = (choice: StoryChoice) => {
+    return Boolean(choice.hideIfConsumed || choice.once || choice.isOneTime || choice.type === 'companion_recruit');
+  };
+
   const validChoices = currentNode.choices.filter(choice => {
     if (choice.requiredCondition && !choice.requiredCondition(gameState)) {
       return false;
     }
-    // If choice was consumed, hide it
-    if (gameState.consumedChoiceIds.includes(choice.id)) {
+    // Only hide if choice is flagged as one-time and was consumed
+    if (isOneTimeChoice(choice) && gameState.consumedChoiceIds.includes(choice.id)) {
       return false;
     }
     return true;
   });
+
+  // Safe fallback actions if all choices were consumed or none remain
+  const fallbackChoices: StoryChoice[] = [];
+  if (validChoices.length === 0) {
+    if (currentNode.id !== 'village_hub') {
+      fallbackChoices.push({
+        id: 'fallback_return_village',
+        textEn: '✦ Return to Eldermoor Village Square (Safe Haven)',
+        textTh: '✦ เดินทางกลับสู่ลานจัตุรัสหมู่บ้านเอลเดอร์มัวร์ (จุดพักปลอดภัย)',
+        type: 'narrative',
+        nextNodeId: 'village_hub',
+        tag: 'Navigation Fallback'
+      });
+    } else {
+      fallbackChoices.push(
+        {
+          id: 'fallback_explore_forest',
+          textEn: '✦ Venture Forth into the Aetherwood Edge',
+          textTh: '✦ ออกเดินทางสู่ชายป่าเอเธอร์วูด',
+          type: 'narrative',
+          nextNodeId: 'forest_entrance',
+          tag: 'Exploration'
+        },
+        {
+          id: 'fallback_enter_tavern',
+          textEn: '✦ Enter the Gilded Gryphon Tavern',
+          textTh: '✦ เข้าสู่โรงเตี๊ยมกริฟฟอนทองคำ',
+          type: 'narrative',
+          nextNodeId: 'eldermoor_tavern',
+          tag: 'Rest & Rumors'
+        }
+      );
+    }
+  }
+
+  const displayedChoices = validChoices.length > 0 ? validChoices : fallbackChoices;
 
   return (
     <div className="relative z-10 w-full max-w-4xl mx-auto flex flex-col gap-4 py-4 px-3 sm:px-6 select-none">
@@ -135,12 +176,13 @@ export const StoryView: React.FC<StoryViewProps> = ({
 
         {/* Available Choice Buttons - Handcrafted Wooden Plaques with Iron Trim */}
         <div className="grid grid-cols-1 gap-2.5">
-          {validChoices.length > 0 ? (
-            validChoices.map((choice) => {
+          {displayedChoices.length > 0 ? (
+            displayedChoices.map((choice) => {
               const text = language === 'th' ? choice.textTh : choice.textEn;
               const isRoll = choice.type === 'roll';
               const isCombat = choice.type === 'combat';
               const isShop = choice.type === 'shop' || choice.type === 'tavern_menu';
+              const isFallback = choice.id.startsWith('fallback_');
 
               return (
                 <button
@@ -153,6 +195,8 @@ export const StoryView: React.FC<StoryViewProps> = ({
                   className={`pixel-btn group relative text-left p-3.5 sm:p-4 border-2 border-black transition-all flex items-center justify-between gap-3 ${
                     isProcessing
                       ? 'bg-stone-900/60 text-stone-500 cursor-not-allowed'
+                      : isFallback
+                      ? 'bg-gradient-to-r from-amber-950 to-stone-900 border-amber-500 text-amber-200'
                       : isCombat
                       ? 'bg-gradient-to-r from-[#450a0a] to-[#260505] hover:from-[#5c0f0f] hover:to-[#380707] text-red-100 border-[#7f1d1d]'
                       : isRoll

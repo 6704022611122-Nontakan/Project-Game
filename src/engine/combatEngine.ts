@@ -8,6 +8,7 @@ import { DiceEngine } from './diceEngine';
 import { soundManager } from '../audio/audioManager';
 import {
   Enemy,
+  EnemyIntent,
   PlayerStats,
   Companion,
   CombatLogEntry,
@@ -48,6 +49,184 @@ export interface InitiativeEntry {
 }
 
 export class CombatEngine {
+  /**
+   * Applies Break meter damage to an enemy. When the Break meter is depleted,
+   * the enemy suffers Broken status (loss of next turn and +50% vulnerability damage).
+   */
+  public static applyBreakDamage(enemy: Enemy, breakAmount: number, logs: CombatLogEntry[]): void {
+    if (enemy.maxBreak === undefined) {
+      enemy.maxBreak = enemy.isBoss ? 45 : (enemy.hp > 25 ? 20 : 12);
+      enemy.breakMeter = enemy.maxBreak;
+      enemy.isBroken = false;
+    }
+
+    if (enemy.isBroken) return;
+
+    enemy.breakMeter = Math.max(0, (enemy.breakMeter ?? enemy.maxBreak) - breakAmount);
+
+    if (enemy.breakMeter <= 0) {
+      enemy.isBroken = true;
+      enemy.breakRecoveryTurns = enemy.isBoss ? 1 : 2;
+      soundManager.playCriticalHit();
+
+      logs.push({
+        id: Math.random().toString(),
+        type: 'crit',
+        textEn: `💥 [ENEMY BROKEN!] ${enemy.nameEn}'s stance shattered! Staggered, skips next action, and suffers +50% VULNERABILITY!`,
+        textTh: `💥 [เกราะแตกสลาย!] การป้องกันของ ${enemy.nameTh} พังทลาย! ติดสถานะ Broken ข้ามเทิร์นถัดไป และได้รับดาเมจแรงขึ้น +50%!`,
+        timestamp: Date.now()
+      });
+
+      if (enemy.currentIntent) {
+        enemy.currentIntent = {
+          actionType: 'special',
+          targetName: 'Self',
+          telegraphEn: 'Dazed & Staggered (Turn Lost)',
+          telegraphTh: 'มึนงงและเสียศูนย์ (ข้ามเทิร์นนี้)',
+          icon: '💫',
+          dangerLevel: 'normal'
+        };
+      }
+    }
+  }
+
+  /**
+   * Generates a readable Enemy Intent before the enemy acts so players
+   * can strategically use Guard, Stun, Heal, or Break abilities.
+   */
+  public static calculateEnemyIntent(
+    enemy: Enemy,
+    targets: (PlayerStats | Companion)[]
+  ): EnemyIntent {
+    const livingTargets = targets.filter(t => !t.isDowned && t.hp > 0);
+    const frontline = livingTargets.filter(t => t.formation === 'front');
+    const primaryTarget = frontline.length > 0 ? frontline[Math.floor(Math.random() * frontline.length)] : livingTargets[0];
+    const targetName = primaryTarget ? primaryTarget.name : 'Party';
+
+    if (enemy.isBroken) {
+      return {
+        actionType: 'special',
+        targetName: 'Self',
+        telegraphEn: 'Dazed & Staggered (Turn Lost)',
+        telegraphTh: 'มึนงงและเสียศูนย์ (ข้ามเทิร์นนี้)',
+        icon: '💫',
+        dangerLevel: 'normal'
+      };
+    }
+
+    if (enemy.isBoss) {
+      if (enemy.hp <= enemy.maxHp * 0.4) {
+        return {
+          actionType: 'special',
+          targetName: 'Entire Party',
+          telegraphEn: '⚡ Unleashing Cataclysmic Aether Shockwave!',
+          telegraphTh: '⚡ กำลังปลดปล่อยคลื่นมหาคลื่นเอเธอร์ทำลายล้าง!',
+          icon: '☠️',
+          dangerLevel: 'critical'
+        };
+      }
+      if (Math.random() < 0.4) {
+        return {
+          actionType: 'cast',
+          targetName,
+          telegraphEn: `Chanting Void Freeze ritual on ${targetName}`,
+          telegraphTh: `ร่ายเวทมนตร์แช่แข็งความว่างเปล่าใส่ ${targetName}`,
+          icon: '🔮',
+          dangerLevel: 'high'
+        };
+      }
+      return {
+        actionType: 'heavy_attack',
+        targetName,
+        telegraphEn: `Winding up Heavy Cleave at ${targetName}`,
+        telegraphTh: `ง้างดาบเตรียมฟาดฟันอย่างรุนแรงใส่ ${targetName}`,
+        icon: '💥',
+        dangerLevel: 'high'
+      };
+    }
+
+    switch (enemy.behaviorType) {
+      case 'wolf': {
+        const weakest = [...livingTargets].sort((a, b) => a.hp - b.hp)[0];
+        const flankTarget = weakest ? weakest.name : targetName;
+        return {
+          actionType: 'flank',
+          targetName: flankTarget,
+          telegraphEn: `Circling to pounce on vulnerable ${flankTarget}`,
+          telegraphTh: `ย่องอ้อมหลังเพื่อกระโจนขย้ำ ${flankTarget}`,
+          icon: '🐺',
+          dangerLevel: 'high'
+        };
+      }
+      case 'goblin':
+        if (enemy.hp < enemy.maxHp * 0.45 && Math.random() < 0.5) {
+          return {
+            actionType: 'reinforce',
+            targetName: 'Allies',
+            telegraphEn: 'Blowing horn to rally goblin skirmishers!',
+            telegraphTh: 'เป่าเขาสัตว์ปลุกใจและเรียกกำลังเสริม!',
+            icon: '📯',
+            dangerLevel: 'high'
+          };
+        }
+        return {
+          actionType: 'attack',
+          targetName,
+          telegraphEn: `Sneaky thrust with barbed bone dagger at ${targetName}`,
+          telegraphTh: `ลอบแทงด้วยมีดสั้นหยักใส่ ${targetName}`,
+          icon: '🗡️',
+          dangerLevel: 'normal'
+        };
+      case 'knight':
+        if (Math.random() < 0.4 && !enemy.guarding) {
+          return {
+            actionType: 'guard',
+            targetName: 'Self',
+            telegraphEn: 'Fortifying Tower Shield into impenetrable bulwark',
+            telegraphTh: 'ยกโล่ทาวเวอร์ชิลด์ขึ้นตั้งการ์ดป้องกันแน่นหนา',
+            icon: '🛡️',
+            dangerLevel: 'normal'
+          };
+        }
+        return {
+          actionType: 'heavy_attack',
+          targetName,
+          telegraphEn: `Shield bash & heavy spear thrust at ${targetName}`,
+          telegraphTh: `กระแทกโล่พร้อมแทงหอกหนักใส่ ${targetName}`,
+          icon: '⚔️',
+          dangerLevel: 'normal'
+        };
+      case 'cultist':
+      case 'lich':
+        return {
+          actionType: 'cast',
+          targetName,
+          telegraphEn: `Incanting Dark Aether Corruption at ${targetName}`,
+          telegraphTh: `ร่ายคำสาปเอเธอร์ทมิฬใส่ ${targetName}`,
+          icon: '🔮',
+          dangerLevel: 'high'
+        };
+      case 'archer':
+        return {
+          actionType: 'attack',
+          targetName,
+          telegraphEn: `Aiming barbed arrow at ${targetName}`,
+          telegraphTh: `เล็งยิงธนูเจาะเกราะใส่ ${targetName}`,
+          icon: '🏹',
+          dangerLevel: 'normal'
+        };
+      default:
+        return {
+          actionType: 'attack',
+          targetName,
+          telegraphEn: `Striking directly at ${targetName}`,
+          telegraphTh: `เข้าโจมตีใส่ ${targetName}`,
+          icon: '⚔️',
+          dangerLevel: 'normal'
+        };
+    }
+  }
+
   /**
    * Evaluates player turn start: processes burning/poison DoT ticks,
    * decrements status conditions, and checks whether player skips turn
@@ -225,7 +404,8 @@ export class CombatEngine {
       const scaledMaxHp = Math.round(tpl.maxHp * hpMultiplier);
       const scaledAtk = Math.round(tpl.atk * atkMultiplier);
       const uniqueId = `${tpl.id}_${Math.random().toString(36).substring(2, 7)}`;
-      return {
+      const baseBreak = tpl.maxBreak || (tpl.isBoss ? 45 : (scaledMaxHp > 30 ? 22 : 14));
+      const newEnemy: Enemy = {
         ...tpl,
         id: uniqueId,
         nameEn: suffix ? `${tpl.nameEn} [${suffix}]` : tpl.nameEn,
@@ -234,8 +414,14 @@ export class CombatEngine {
         hp: scaledMaxHp,
         atk: scaledAtk,
         guarding: false,
-        statusEffects: []
+        statusEffects: [],
+        maxBreak: baseBreak,
+        breakMeter: baseBreak,
+        isBroken: false,
+        breakRecoveryTurns: 0
       };
+      newEnemy.currentIntent = CombatEngine.calculateEnemyIntent(newEnemy, [player, ...party]);
+      return newEnemy;
     };
 
     if (explicitEnemyIds && explicitEnemyIds.length > 0) {
@@ -433,10 +619,24 @@ export class CombatEngine {
 
       const damageRoll = DiceEngine.rollDamage(8, player.atk + atkMod, isCrit);
       const effectiveDef = enemy.guarding ? enemy.def * 2 : enemy.def;
-      const finalDmg = Math.max(1, damageRoll.total - effectiveDef);
+      let finalDmg = Math.max(1, damageRoll.total - effectiveDef);
+
+      if (enemy.isBroken) {
+        finalDmg = Math.floor(finalDmg * 1.5);
+        logs.push({
+          id: Math.random().toString(),
+          type: 'crit',
+          textEn: `⚡ VULNERABILITY! Staggered defense amplifies attack by +50%! (${finalDmg} DMG)`,
+          textTh: `⚡ โจมตีจุดอ่อน! ศัตรูติดสถานะ Broken ได้รับความเสียหายเพิ่มขึ้น +50%! (${finalDmg} หน่วย)`,
+          timestamp: Date.now()
+        });
+      }
 
       enemy.hp = Math.max(0, enemy.hp - finalDmg);
       enemy.guarding = false;
+
+      // Apply Break damage on hit: Crit deals 8, normal deals 4
+      CombatEngine.applyBreakDamage(enemy, isCrit ? 8 : 4, logs);
 
       logs.push({
         id: Math.random().toString(),
@@ -579,12 +779,55 @@ export class CombatEngine {
       });
     }
 
+    // 4. Lightning on Slowed / Chilled -> SUPERCONDUCT
+    const hasSlowOrChilled = enemy.statusEffects.some(s => s.type === 'slowed');
+    if (skill.element === 'lightning' && hasSlowOrChilled) {
+      mult += 0.65;
+      logs.push({
+        id: Math.random().toString(),
+        type: 'crit',
+        textEn: `⚡ SUPERCONDUCT COMBO! Lightning arcs through conductive frost, discharging massive shock! (+65% Shock DMG!)`,
+        textTh: `⚡ ซูเปอร์คอนดักต์คอมโบ! สายฟ้าผ่าลงบนไอเย็น เกิดกระแสไฟฟ้าช็อตรุนแรง! (+65% ดาเมจสายฟ้า!)`,
+        timestamp: Date.now()
+      });
+    }
+
     const baseDamage = Math.floor((player.atk + mod) * mult);
     const roll = DiceEngine.rollDie(6) + DiceEngine.rollDie(6);
     const rawDmg = baseDamage + roll;
-    const finalDmg = Math.max(3, rawDmg - Math.floor(enemy.def / 2));
+    let finalDmg = Math.max(3, rawDmg - Math.floor(enemy.def / 2));
+
+    if (enemy.isBroken) {
+      finalDmg = Math.floor(finalDmg * 1.5);
+      logs.push({
+        id: Math.random().toString(),
+        type: 'crit',
+        textEn: `⚡ VULNERABILITY! Staggered defense amplifies skill damage by +50%! (${finalDmg} DMG)`,
+        textTh: `⚡ โจมตีจุดอ่อน! ศัตรูติดสถานะ Broken ได้รับความเสียหายจากสกิลเพิ่มขึ้น +50%! (${finalDmg} หน่วย)`,
+        timestamp: Date.now()
+      });
+    }
 
     enemy.hp = Math.max(0, enemy.hp - finalDmg);
+
+    // Apply Break damage from skill
+    let breakAmount = 6;
+    if (skill.id.includes('bash') || skill.id.includes('slam') || skill.id.includes('breaker') || skill.id.includes('earthshaker')) {
+      breakAmount = 14;
+    } else if (skill.id.includes('cleave') || skill.id.includes('whirlwind') || skill.id.includes('meteor')) {
+      breakAmount = 10;
+    }
+    if (skill.element && enemy.weaknesses && enemy.weaknesses.includes(skill.element)) {
+      breakAmount += 6;
+      logs.push({
+        id: Math.random().toString(),
+        type: 'crit',
+        textEn: `🎯 WEAKNESS EXPLOITED! ${skill.element.toUpperCase()} strike crushes enemy break shield! (+6 Break)`,
+        textTh: `🎯 โจมตีธาตุที่แพ้ทาง! ธาตุ ${skill.element.toUpperCase()} ทำลายเกราะ Break ของศัตรูอย่างหนัก! (+6 Break)`,
+        timestamp: Date.now()
+      });
+    }
+    CombatEngine.applyBreakDamage(enemy, breakAmount, logs);
 
     // Status Condition Infliction logic
     if (skill.inflictsStatus) {
@@ -664,6 +907,121 @@ export class CombatEngine {
     };
   }
 
+  /**
+   * Executes multi-target AOE skills (Whirlwind, Ground Breaker, Blizzard, Meteor,
+   * Rain of Arrows, Holy Nova, Dark Nova) across all living battlefield enemies.
+   * Deducts MP only once and processes individual Break & Status interactions.
+   */
+  public static executePlayerAoeSkill(
+    player: PlayerStats,
+    enemies: Enemy[],
+    skill: Skill,
+    party: Companion[]
+  ): CombatActionResolution {
+    const logs: CombatLogEntry[] = [];
+    const aliveEnemies = enemies.filter(e => e.hp > 0);
+
+    if (player.mp < skill.mpCost) {
+      logs.push({
+        id: Math.random().toString(),
+        type: 'info',
+        textEn: `❌ Not enough MP for ${skill.nameFallbackEn}! (Requires ${skill.mpCost} MP)`,
+        textTh: `❌ มานาไม่เพียงพอสำหรับ ${skill.nameFallbackTh}! (ต้องการ ${skill.mpCost} MP)`,
+        timestamp: Date.now()
+      });
+      return {
+        actionNameEn: skill.nameFallbackEn,
+        actionNameTh: skill.nameFallbackTh,
+        logEntries: logs
+      };
+    }
+
+    player.mp -= skill.mpCost;
+    soundManager.playFireBurst();
+
+    logs.push({
+      id: Math.random().toString(),
+      type: 'crit',
+      textEn: `💥 AOE ULTIMATE: ${player.name} unleashes ${skill.nameFallbackEn} across the entire battlefield!`,
+      textTh: `💥 ท่าไม้ตายครอบคลุมพื้นที่: ${player.name} ปปลดปล่อย ${skill.nameFallbackTh} กวาดล้างทั้งสมรภูมิ!`,
+      timestamp: Date.now()
+    });
+
+    const isMagic = skill.element && ['ice', 'fire', 'holy', 'lightning'].includes(skill.element);
+    const mod = isMagic
+      ? DiceEngine.getAbilityModifier(player.abilities.int)
+      : DiceEngine.getAbilityModifier(player.abilities.str);
+
+    let totalDamageDealt = 0;
+
+    aliveEnemies.forEach(curEnemy => {
+      let mult = skill.baseDamageMultiplier || 1.35;
+
+      // Synergy combos per enemy:
+      if (skill.element === 'fire' && curEnemy.statusEffects.some(s => s.type === 'poison')) {
+        mult += 0.7;
+        curEnemy.statusEffects = curEnemy.statusEffects.filter(s => s.type !== 'poison');
+        logs.push({
+          id: Math.random().toString(),
+          type: 'crit',
+          textEn: `💥 VOLATILE DETONATION on ${curEnemy.nameEn}! (+70% Combo DMG)`,
+          textTh: `💥 พิษระเบิดเพลิงใส่ ${curEnemy.nameTh}! (+70% โบนัสคอมโบ)`,
+          timestamp: Date.now()
+        });
+      }
+
+      if (skill.element === 'ice' && curEnemy.statusEffects.some(s => s.type === 'slowed' || s.type === 'bleeding')) {
+        mult += 0.6;
+        logs.push({
+          id: Math.random().toString(),
+          type: 'crit',
+          textEn: `❄️ CRYO-SHATTER on ${curEnemy.nameEn}! (+60% Shatter DMG)`,
+          textTh: `❄️ คอมโบน้ำแข็งแตกสลายใส่ ${curEnemy.nameTh}! (+60% โบนัส)`,
+          timestamp: Date.now()
+        });
+      }
+
+      const baseDamage = Math.floor((player.atk + mod) * mult);
+      const roll = DiceEngine.rollDie(6) + DiceEngine.rollDie(4);
+      let rawDmg = Math.max(3, baseDamage + roll - Math.floor(curEnemy.def / 2));
+
+      if (curEnemy.isBroken) {
+        rawDmg = Math.floor(rawDmg * 1.5);
+      }
+
+      curEnemy.hp = Math.max(0, curEnemy.hp - rawDmg);
+      totalDamageDealt += rawDmg;
+
+      // Apply Break damage
+      const breakAmt = (skill.id.includes('breaker') || skill.id.includes('earthshaker')) ? 14 : 9;
+      CombatEngine.applyBreakDamage(curEnemy, breakAmt, logs);
+
+      logs.push({
+        id: Math.random().toString(),
+        type: 'damage',
+        textEn: `⚔️ ${curEnemy.nameEn} takes ${rawDmg} AOE damage! (${curEnemy.hp}/${curEnemy.maxHp} HP)`,
+        textTh: `⚔️ ${curEnemy.nameTh} โดนดาเมจพื้นที่ ${rawDmg} หน่วย! (เหลือ ${curEnemy.hp}/${curEnemy.maxHp} HP)`,
+        timestamp: Date.now()
+      });
+
+      // Status Infliction
+      if (skill.inflictsStatus && Math.random() <= (skill.statusChance || 0.75)) {
+        curEnemy.statusEffects.push({
+          type: skill.inflictsStatus,
+          duration: skill.statusDuration || 2,
+          power: 4
+        });
+      }
+    });
+
+    return {
+      playerDamageDealt: totalDamageDealt,
+      actionNameEn: skill.nameFallbackEn,
+      actionNameTh: skill.nameFallbackTh,
+      logEntries: logs
+    };
+  }
+
   public static executeFireBurst(
     player: PlayerStats,
     enemy: Enemy
@@ -732,6 +1090,21 @@ export class CombatEngine {
         textTh: `💥 การจู่โจมผสานพลังสร้างความเสียหายมหึมา ${dmg} หน่วย!`,
         timestamp: Date.now()
       });
+
+      if (synergy.id === 'blessed_blade') {
+        const healAmt = 12;
+        player.hp = Math.min(player.maxHp, player.hp + healAmt);
+        party.forEach(c => {
+          if (!c.isDowned) c.hp = Math.min(c.maxHp, c.hp + healAmt);
+        });
+        logs.push({
+          id: Math.random().toString(),
+          type: 'heal',
+          textEn: `✨ Consecrated prayers healed party members for ${healAmt} HP!`,
+          textTh: `✨ ไออุ่นศักดิ์สิทธิ์จากการผสานเพลงดาบฟื้นฟู 12 HP ให้สมาชิกปาร์ตี้ทุกคน!`,
+          timestamp: Date.now()
+        });
+      }
     } else if (synergy.type === 'buff') {
       player.hp = Math.min(player.maxHp, player.hp + synergy.power);
       party.forEach(c => {
@@ -824,7 +1197,21 @@ export class CombatEngine {
     const target = targetPartyMember || player;
     let healed = 0;
 
-    if (item.hpRestore) {
+    if (item.revivesDowned && target.isDowned) {
+      soundManager.playLevelUp();
+      target.isDowned = false;
+      const reviveAmount = item.hpRestore || Math.max(15, Math.floor(target.maxHp * 0.5));
+      target.hp = Math.min(target.maxHp, Math.max(target.hp, reviveAmount));
+      healed = target.hp;
+
+      logs.push({
+        id: Math.random().toString(),
+        type: 'heal',
+        textEn: `🪶 ${target.name} was resurrected by the divine warmth of ${item.nameFallbackEn}! (${target.hp}/${target.maxHp} HP)`,
+        textTh: `🪶 ${target.name} ได้รับการชุบชีวิตด้วยไออุ่นศักดิ์สิทธิ์ของ ${item.nameFallbackTh}! (${target.hp}/${target.maxHp} HP)`,
+        timestamp: Date.now()
+      });
+    } else if (item.hpRestore) {
       soundManager.playHeal();
       const prevHp = target.hp;
       target.hp = Math.min(target.maxHp, target.hp + item.hpRestore);
@@ -930,6 +1317,48 @@ export class CombatEngine {
     enemy.statusEffects = enemy.statusEffects
       .map(s => ({ ...s, duration: s.duration - 1 }))
       .filter(s => s.duration > 0);
+
+    // 1b. TURN SKIP CHECK: BROKEN / STAGGERED (เกราะแตกสลาย/เสียศูนย์)
+    if (enemy.isBroken) {
+      enemy.breakRecoveryTurns = (enemy.breakRecoveryTurns || 1) - 1;
+      const recovered = enemy.breakRecoveryTurns <= 0;
+      if (recovered) {
+        enemy.isBroken = false;
+        enemy.breakMeter = enemy.maxBreak || 15;
+      }
+      logs.push({
+        id: Math.random().toString(),
+        type: 'status',
+        textEn: `💫 [BROKEN / STAGGERED] ${enemy.nameEn} is stunned and unable to act! ${recovered ? `🛡️ Regained posture and restored break shield!` : ''}`,
+        textTh: `💫 [เกราะแตก/เสียหลัก] ${enemy.nameTh} ติดสถานะ Broken เสียเทิร์นนี้! ${recovered ? `🛡️ รวบรวมสติและฟื้นฟูเกราะป้องกันกลับมาได้!` : ''}`,
+        timestamp: Date.now()
+      });
+      enemy.currentIntent = CombatEngine.calculateEnemyIntent(enemy, [player, ...party]);
+      return {
+        actionNameEn: 'Broken (Turn Lost)',
+        actionNameTh: 'เสียศูนย์ (เสียเทิร์น)',
+        logEntries: logs
+      };
+    }
+
+    // 1c. INTENT CHECK: GUARD ACTION (ตั้งการ์ดป้องกัน)
+    if (enemy.currentIntent?.actionType === 'guard') {
+      enemy.guarding = true;
+      soundManager.playDefend();
+      logs.push({
+        id: Math.random().toString(),
+        type: 'status',
+        textEn: `🛡️ ${enemy.nameEn} locks behind its fortified shield in a defensive posture! (Defense doubled for upcoming strikes)`,
+        textTh: `🛡️ ${enemy.nameTh} ยกโล่ขึ้นตั้งการ์ดป้องกันหนาแน่น! (เพิ่มพลังป้องกันเป็น 2 เท่าในการโจมตีถัดไป)`,
+        timestamp: Date.now()
+      });
+      enemy.currentIntent = CombatEngine.calculateEnemyIntent(enemy, [player, ...party]);
+      return {
+        actionNameEn: 'Defensive Guard',
+        actionNameTh: 'ตั้งการ์ดป้องกัน',
+        logEntries: logs
+      };
+    }
 
     // 2. TURN SKIP CHECK: FROZEN (แช่แข็ง)
     const isFrozen = enemy.statusEffects.some(s => s.type === 'frozen');
@@ -1158,6 +1587,8 @@ export class CombatEngine {
         });
       }
 
+      enemy.currentIntent = CombatEngine.calculateEnemyIntent(enemy, [player, ...party]);
+
       return {
         enemyDamageDealt: finalDmg,
         actionNameEn: `${enemy.nameEn} Attack`,
@@ -1172,6 +1603,9 @@ export class CombatEngine {
         textTh: `🛡️ ${target.name} ปัดป้องการโจมตีของ ${enemy.nameTh} ได้อย่างฉิวเฉียด!`,
         timestamp: Date.now()
       });
+
+      enemy.currentIntent = CombatEngine.calculateEnemyIntent(enemy, [player, ...party]);
+
       return {
         actionNameEn: `${enemy.nameEn} Missed`,
         actionNameTh: `${enemy.nameTh} โจมตีพลาด`,

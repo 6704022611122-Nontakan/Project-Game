@@ -8,6 +8,7 @@ interface SkillTrainerModalProps {
   trainerId: string;
   player: PlayerStats;
   language: Language;
+  reputation?: Record<string, number>;
   onLearnSkill: (training: TrainingOption) => boolean;
   onClose: () => void;
 }
@@ -16,10 +17,15 @@ export const SkillTrainerModal: React.FC<SkillTrainerModalProps> = ({
   trainerId,
   player,
   language,
+  reputation = {},
   onLearnSkill,
   onClose
 }) => {
   const isTh = language === 'th';
+  const guildRep = reputation.guild ?? 0;
+  const isGuildDiscount = guildRep >= 20;
+  const discountMultiplier = isGuildDiscount ? 0.8 : 1.0;
+
   const trainer: NpcTrainer = NPC_TRAINERS[trainerId] || NPC_TRAINERS.blacksmith_aldric;
   const [selectedTrainingId, setSelectedTrainingId] = useState<string>(trainer.trainings[0]?.id || '');
   const [notification, setNotification] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
@@ -31,7 +37,9 @@ export const SkillTrainerModal: React.FC<SkillTrainerModalProps> = ({
   const isAlreadyLearned = selectedTraining ? (learnedIds.includes(selectedTraining.skillId) || trainingDone.includes(selectedTraining.id)) : false;
   const meetsLevel = selectedTraining ? player.level >= selectedTraining.requiredLevel : false;
   const hasPrereq = selectedTraining?.prerequisiteSkillId ? learnedIds.includes(selectedTraining.prerequisiteSkillId) : true;
-  const canAfford = selectedTraining ? player.gold >= selectedTraining.costGold : false;
+  
+  const effectiveCost = selectedTraining ? Math.round(selectedTraining.costGold * discountMultiplier) : 0;
+  const canAfford = player.gold >= effectiveCost;
 
   const canLearn = selectedTraining && !isAlreadyLearned && meetsLevel && hasPrereq && canAfford;
 
@@ -69,7 +77,7 @@ export const SkillTrainerModal: React.FC<SkillTrainerModalProps> = ({
       return;
     }
 
-    const success = onLearnSkill(selectedTraining);
+    const success = onLearnSkill({ ...selectedTraining, costGold: effectiveCost });
     if (success) {
       soundManager.playLevelUp();
       setNotification({
@@ -118,6 +126,19 @@ export const SkillTrainerModal: React.FC<SkillTrainerModalProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Guild Training Privilege Banner */}
+        {isGuildDiscount && (
+          <div className="bg-indigo-950/80 border border-indigo-700/60 px-3 py-1.5 rounded-lg text-xs text-indigo-300 font-bold flex items-center justify-between shadow-sm">
+            <span className="flex items-center gap-2">
+              <span>🛡️</span>
+              <span>{isTh ? 'ได้รับส่วนลดค่าฝึก 20% จากอภิสิทธิ์สมาชิกระดับสูงกิลด์นักผจญภัย!' : '20% Guild Fellowship Training Discount Applied!'}</span>
+            </span>
+            <span className="text-[10px] font-mono uppercase bg-indigo-900/60 px-2 py-0.5 rounded text-indigo-200">
+              GUILD REP {guildRep}
+            </span>
+          </div>
+        )}
 
         {/* Trainer Greeting Banner */}
         <div className="pixel-box-parchment p-3.5 flex items-start gap-3 shadow-inner">

@@ -60,6 +60,36 @@
   background: #d97706;
 }
 
+/* Universal Scroll Architecture for Desktop (Mouse Wheel/Trackpad) and Mobile (Touch) */
+html, body, #root {
+  height: 100%;
+  min-height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+
+/* Universal scrollbar styling for Chrome, Safari, Edge, and Firefox */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #3b4d6b #090e17;
+}
+
+.touch-scroll,
+.overflow-y-auto,
+.overflow-x-auto,
+.overflow-auto,
+[class*="overflow-y-auto"],
+[class*="overflow-x-auto"],
+[class*="overflow-auto"] {
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+
 /* Pixel Art & Medieval Retro Styling */
 .font-pixel {
   font-family: 'Silkscreen', 'Press Start 2P', monospace;
@@ -235,6 +265,7 @@
   background-color: #64748b;
   border: 1px solid #1e293b;
   box-shadow: inset 1px 1px 0 #94a3b8, 1px 1px 0 #000;
+  pointer-events: none;
 }
 
 /* Retro Pixel Torch Flame Flicker */

@@ -115,6 +115,19 @@ export const CombatView: React.FC<CombatViewProps> = ({
   const availableSynergies = getAvailableSynergies(activeClasses);
   const downedAlly = party.find(c => c.isDowned);
 
+  // Latest combat event analysis for dynamic pixel RPG visual feedback
+  const latestLog = combatLog.length > 0 ? combatLog[0] : null;
+  const isCrit = latestLog && (latestLog.type === 'crit' || latestLog.textEn.toLowerCase().includes('critical') || latestLog.textTh.includes('คริติคอล'));
+  const isMiss = latestLog && (latestLog.textEn.toLowerCase().includes('miss') || latestLog.textTh.includes('พลาด') || latestLog.textTh.includes('หลบหลีก'));
+  const isBroken = latestLog && (latestLog.textEn.toLowerCase().includes('broken') || latestLog.textTh.includes('เกราะแตก'));
+  const isCombo = latestLog && (latestLog.type === 'synergy' || latestLog.textEn.toLowerCase().includes('combo') || latestLog.textTh.includes('คอมโบ') || latestLog.textTh.includes('ประสาน'));
+  const isHeal = latestLog && (latestLog.type === 'heal' || latestLog.textEn.toLowerCase().includes('heal') || latestLog.textTh.includes('ฟื้นฟู'));
+  const isDowned = latestLog && (latestLog.textEn.toLowerCase().includes('downed') || latestLog.textTh.includes('หมดสติ'));
+  const isRevive = latestLog && (latestLog.textEn.toLowerCase().includes('revive') || latestLog.textTh.includes('ฟื้นคืนสติ'));
+
+  const damageMatch = latestLog ? (latestLog.textEn.match(/(\d+)\s*(damage|dmg|hp)/i) || latestLog.textTh.match(/(\d+)\s*(หน่วย|ดาเมจ)/)) : null;
+  const damageAmount = damageMatch ? damageMatch[1] : null;
+
   // Status effect helper
   const renderStatusBadge = (st: { type: string; duration: number }) => {
     switch (st.type) {
@@ -286,6 +299,29 @@ export const CombatView: React.FC<CombatViewProps> = ({
                   </div>
                 )}
 
+                {/* Enemy Intent Telegraph Badge */}
+                {curEnemy.currentIntent && !isDead && (
+                  <div className={`self-start mt-1 px-2 py-0.5 border text-[10px] font-pixel flex items-center gap-1.5 shadow ${
+                    curEnemy.isBroken
+                      ? 'bg-amber-950/95 border-amber-400 text-amber-200 animate-pulse ring-1 ring-amber-400'
+                      : curEnemy.currentIntent.dangerLevel === 'critical'
+                      ? 'bg-red-950/95 border-red-500 text-red-200 animate-pulse'
+                      : curEnemy.currentIntent.dangerLevel === 'high'
+                      ? 'bg-orange-950/90 border-orange-500 text-orange-200'
+                      : 'bg-stone-900 border-amber-600/70 text-amber-200'
+                  }`}>
+                    <span className="text-xs">{curEnemy.currentIntent.icon}</span>
+                    <span className="font-bold uppercase tracking-wider">
+                      {curEnemy.isBroken 
+                        ? (language === 'th' ? '💥 เกราะแตก (BROKEN)' : '💥 BROKEN')
+                        : curEnemy.currentIntent.actionType.toUpperCase()}
+                    </span>
+                    <span className="text-[9px] text-stone-300 font-mono">
+                      • {language === 'th' ? curEnemy.currentIntent.telegraphTh : curEnemy.currentIntent.telegraphEn}
+                    </span>
+                  </div>
+                )}
+
                 {/* Target Reticle Indicator */}
                 {isTarget && !isDead && (
                   <div className="absolute top-1.5 left-2 px-1.5 py-0.2 bg-amber-500 text-stone-950 text-[9px] font-bold font-pixel flex items-center gap-1 shadow">
@@ -294,10 +330,40 @@ export const CombatView: React.FC<CombatViewProps> = ({
                   </div>
                 )}
 
-                <div className="flex items-center gap-3 mt-3">
-                  {/* Pixel Monster Renderer */}
-                  <div className="w-18 h-18 sm:w-20 sm:h-20 rounded bg-stone-900 border-2 border-stone-800 flex items-center justify-center p-1 shrink-0 overflow-hidden relative">
-                    <PixelMonsterRenderer enemy={curEnemy} size={70} animate={!isDead} isHit={false} />
+                <div className="flex items-center gap-3 mt-2">
+                  {/* Pixel Monster Renderer with Floating Damage & Combat Effect Overlay */}
+                  <div className={`w-18 h-18 sm:w-20 sm:h-20 rounded-none bg-[#120904] border-2 flex items-center justify-center p-1 shrink-0 overflow-hidden relative shadow-inner ${
+                    isTarget ? 'border-amber-500' : 'border-[#3b200e]'
+                  }`}>
+                    <PixelMonsterRenderer 
+                      enemy={curEnemy} 
+                      size={70} 
+                      animate={!isDead} 
+                      isHit={isTarget && isProcessing} 
+                    />
+
+                    {/* Floating Tactical Pixel Combat Numbers / Status Floater */}
+                    {isTarget && latestLog && (
+                      <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-center z-20">
+                        {isCrit ? (
+                          <div className="animate-bounce font-pixel text-[10px] sm:text-xs font-black text-amber-300 bg-amber-950/95 px-1.5 py-0.5 border-2 border-amber-400 drop-shadow-[0_2px_0_#000] scale-110">
+                            💥 CRIT {damageAmount ? `-${damageAmount}` : ''}
+                          </div>
+                        ) : isMiss ? (
+                          <div className="font-pixel text-[9px] font-bold text-stone-300 bg-stone-950/90 px-1 py-0.2 border border-stone-600 drop-shadow">
+                            💨 MISS!
+                          </div>
+                        ) : isBroken ? (
+                          <div className="animate-pulse font-pixel text-[9px] font-bold text-cyan-300 bg-cyan-950/90 px-1.5 py-0.2 border border-cyan-400 drop-shadow">
+                            ⚡ BROKEN!
+                          </div>
+                        ) : damageAmount ? (
+                          <div className="font-pixel text-[10px] sm:text-xs font-bold text-red-400 bg-stone-950/90 px-1 py-0.2 border border-red-800 drop-shadow">
+                            -{damageAmount}
+                          </div>
+                        ) : null}
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex-1 min-w-0">
@@ -312,7 +378,7 @@ export const CombatView: React.FC<CombatViewProps> = ({
                     </div>
 
                     {/* HP Bar */}
-                    <div className="mt-1.5 flex items-center gap-1.5">
+                    <div className="mt-1 flex items-center gap-1.5">
                       <div className="flex-1 bg-stone-900 h-2.5 rounded-none border border-red-950 p-0.2">
                         <div 
                           className="h-full transition-all duration-300 bg-gradient-to-r from-red-700 to-amber-500"
@@ -323,6 +389,33 @@ export const CombatView: React.FC<CombatViewProps> = ({
                         {curEnemy.hp}/{curEnemy.maxHp}
                       </span>
                     </div>
+
+                    {/* Break Shield Gauge */}
+                    {curEnemy.maxBreak && !isDead && (
+                      <div className="mt-1 flex items-center gap-1.5">
+                        <div className="flex-1 bg-stone-950 h-2 rounded-none border border-cyan-950 p-0.2 relative overflow-hidden">
+                          <div
+                            className={`h-full transition-all duration-300 ${
+                              curEnemy.isBroken 
+                                ? 'bg-amber-400 animate-pulse' 
+                                : 'bg-gradient-to-r from-cyan-600 to-blue-400'
+                            }`}
+                            style={{
+                              width: `${curEnemy.isBroken ? 100 : Math.max(0, Math.min(100, Math.round(((curEnemy.breakMeter ?? curEnemy.maxBreak) / curEnemy.maxBreak) * 100)))}%`
+                            }}
+                          />
+                        </div>
+                        <span className={`font-mono text-[9px] font-bold shrink-0 flex items-center gap-0.5 ${
+                          curEnemy.isBroken ? 'text-amber-300 animate-pulse font-pixel' : 'text-cyan-300'
+                        }`}>
+                          {curEnemy.isBroken ? (
+                            <span>💥 BROKEN (+50% DMG)</span>
+                          ) : (
+                            <span>🛡️ {curEnemy.breakMeter ?? curEnemy.maxBreak}/{curEnemy.maxBreak}</span>
+                          )}
+                        </span>
+                      </div>
+                    )}
 
                     {/* Status Badges */}
                     {curEnemy.statusEffects.length > 0 && (
@@ -337,6 +430,31 @@ export const CombatView: React.FC<CombatViewProps> = ({
           })}
         </div>
       </div>
+
+      {/* Medieval Pixel Tactical Action Feedback Banner */}
+      {latestLog && (
+        <div className={`px-3 py-1.5 border-2 font-pixel text-xs flex items-center justify-between shadow-lg animate-fade-in ${
+          isCrit ? 'bg-amber-950/95 border-amber-400 text-amber-200' :
+          isBroken ? 'bg-cyan-950/95 border-cyan-400 text-cyan-200' :
+          isCombo ? 'bg-purple-950/95 border-purple-400 text-purple-200' :
+          isMiss ? 'bg-stone-900 border-stone-600 text-stone-300' :
+          isDowned ? 'bg-red-950/95 border-red-500 text-red-200 animate-pulse' :
+          isRevive ? 'bg-emerald-950/95 border-emerald-400 text-emerald-200' :
+          'bg-[#1a0f07] border-[#5c371d] text-amber-200'
+        }`}>
+          <div className="flex items-center gap-2">
+            <span className="text-sm">
+              {isCrit ? '💥' : isBroken ? '⚡' : isCombo ? '✨' : isMiss ? '💨' : isDowned ? '💀' : isRevive ? '🌟' : '⚔️'}
+            </span>
+            <span className="font-bold tracking-wide">
+              {language === 'th' ? latestLog.textTh : latestLog.textEn}
+            </span>
+          </div>
+          <span className="text-[10px] font-mono opacity-85 uppercase tracking-wider hidden sm:inline">
+            {isCrit ? '✦ CRITICAL HIT ✦' : isBroken ? '✦ BROKEN VULNERABLE ✦' : isCombo ? '✦ PARTY SYNERGY ✦' : isMiss ? '✦ EVADED ✦' : isDowned ? '✦ ALLY DOWNED ✦' : isRevive ? '✦ REVIVED ✦' : '✦ ACTION RESOLVED ✦'}
+          </span>
+        </div>
+      )}
 
       {/* Middle: Party Formation Cards Row with Pixel Avatars */}
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
@@ -460,7 +578,7 @@ export const CombatView: React.FC<CombatViewProps> = ({
       </div>
 
       {/* Combat Log - Dark Stone Panel with Iron Trim */}
-      <div className="pixel-panel-stone bg-[#0d1117] p-3 h-28 overflow-y-auto font-mono text-xs flex flex-col gap-1.5 shadow-inner relative border-2 border-[#1e293b]">
+      <div className="pixel-panel-stone bg-[#0d1117] p-3 h-28 overflow-y-auto min-h-0 touch-scroll font-mono text-xs flex flex-col gap-1.5 shadow-inner relative border-2 border-[#1e293b] overscroll-contain">
         <div className="pixel-rivet absolute top-1.5 left-1.5" />
         <div className="pixel-rivet absolute top-1.5 right-1.5" />
         <div className="pixel-rivet absolute bottom-1.5 left-1.5" />
@@ -650,29 +768,39 @@ export const CombatView: React.FC<CombatViewProps> = ({
 
         {/* Cooperative Synergy Banner (Active Co-op combos available) */}
         {availableCoopCombos && availableCoopCombos.length > 0 && isLocalPlayerTurn && isPlayerTurn && (
-          <div className="p-2.5 bg-gradient-to-r from-amber-950 via-purple-950 to-amber-950 border-2 border-amber-400 flex flex-col sm:flex-row items-center justify-between gap-2 shadow-xl animate-pulse">
+          <div className="p-2.5 bg-gradient-to-r from-amber-950 via-purple-950 to-amber-950 border-2 border-amber-400 flex flex-col sm:flex-row items-center justify-between gap-2 shadow-xl animate-fade-in">
             <div className="flex items-center gap-2 text-xs font-pixel text-amber-200">
-              <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
+              <Sparkles className="w-4 h-4 text-amber-300 shrink-0 animate-spin" />
               <div>
                 <strong className="text-amber-300">
-                  ⚡ {language === 'th' ? 'คอมโบปาร์ตี้ Co-op พร้อมใช้งาน!' : 'Co-op Synergy Available!'}
+                  ⚡ {language === 'th' ? 'คอมโบประสาน Co-op พร้อมใช้งาน!' : 'Co-op Synergies Ready!'}
                 </strong>
-                <span className="text-[10px] text-stone-300 ml-1">
-                  ({availableCoopCombos.map(c => language === 'th' ? c.nameTh : c.nameEn).join(', ')})
-                </span>
+                <div className="text-[10px] text-stone-300">
+                  {language === 'th' ? 'คลิกคอมโบเพื่อผสานพลังโจมตีร่วมกับปาร์ตี้' : 'Unleash combined party power against the target'}
+                </div>
               </div>
             </div>
             {onExecuteCoopCombo && (
-              <button
-                type="button"
-                onClick={() => {
-                  soundManager.playMagic();
-                  onExecuteCoopCombo(availableCoopCombos[0]);
-                }}
-                className="px-3 py-1 bg-amber-600 hover:bg-amber-500 text-stone-950 font-pixel text-xs font-bold border border-amber-300 shadow cursor-pointer shrink-0"
-              >
-                🔥 {language === 'th' ? 'ปลดปล่อยคอมโบ!' : 'Execute Combo!'}
-              </button>
+              <div className="flex items-center gap-2 flex-wrap">
+                {availableCoopCombos.map((combo) => (
+                  <button
+                    key={combo.id}
+                    type="button"
+                    onClick={() => {
+                      soundManager.playMagic();
+                      onExecuteCoopCombo(combo);
+                    }}
+                    className="px-3 py-1.5 bg-gradient-to-r from-amber-600 to-purple-600 hover:from-amber-500 hover:to-purple-500 text-stone-950 font-pixel text-xs font-bold border border-amber-300 shadow cursor-pointer flex items-center gap-1.5 active:scale-95 transition"
+                    title={language === 'th' ? combo.descriptionTh : combo.descriptionEn}
+                  >
+                    <span>🔥</span>
+                    <span>{language === 'th' ? combo.nameTh : combo.nameEn}</span>
+                    <span className="text-[9px] bg-black/60 text-amber-300 px-1 py-0.5 rounded">
+                      {combo.powerMultiplier}x
+                    </span>
+                  </button>
+                ))}
+              </div>
             )}
           </div>
         )}
@@ -931,16 +1059,17 @@ export const CombatView: React.FC<CombatViewProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 max-h-56 overflow-y-auto touch-scroll min-h-0">
               {combatItems.map((item) => (
-                <div key={item.id} className="p-2 bg-stone-950 border border-stone-800 flex items-center justify-between gap-2">
+                <div key={item.id} className="p-2 bg-stone-950 border border-stone-800 flex flex-col gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <div className="w-8 h-8 bg-black border border-stone-700 flex items-center justify-center shrink-0">
                       <PixelItemRenderer itemId={item.id} size={24} />
                     </div>
-                    <div className="min-w-0">
-                      <div className="font-pixel text-[11px] text-amber-200 truncate">
-                        {language === 'th' ? item.nameFallbackTh : item.nameFallbackEn} x{item.quantity || 1}
+                    <div className="min-w-0 flex-1">
+                      <div className="font-pixel text-[11px] text-amber-200 truncate flex items-center justify-between">
+                        <span>{language === 'th' ? item.nameFallbackTh : item.nameFallbackEn}</span>
+                        <span className="text-amber-400 font-mono">x{item.quantity || 1}</span>
                       </div>
                       <div className="text-[9px] text-stone-400 truncate">
                         {language === 'th' ? item.descFallbackTh : item.descFallbackEn}
@@ -948,29 +1077,34 @@ export const CombatView: React.FC<CombatViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-stone-900">
                     <button
                       onClick={() => {
                         soundManager.playClick();
                         onPlayerUseItem(item.id);
                         setShowItemPicker(false);
                       }}
-                      className="pixel-btn py-1 px-2 bg-emerald-700 hover:bg-emerald-600 text-white text-[10px] font-pixel border border-black"
+                      className="pixel-btn py-1 px-2 bg-emerald-700 hover:bg-emerald-600 text-white text-[10px] font-pixel border border-black cursor-pointer"
                     >
-                      {language === 'th' ? 'ใช้กับตัวเอง' : 'Self'}
+                      {language === 'th' ? 'ตัวเอง' : 'Self'}
                     </button>
-                    {downedAlly && (
+                    {party.map(comp => (
                       <button
+                        key={comp.id}
                         onClick={() => {
                           soundManager.playClick();
-                          onPlayerUseItem(item.id, downedAlly);
+                          onPlayerUseItem(item.id, comp);
                           setShowItemPicker(false);
                         }}
-                        className="pixel-btn py-1 px-2 bg-amber-600 hover:bg-amber-500 text-stone-950 text-[10px] font-pixel border border-black"
+                        className={`pixel-btn py-1 px-2 text-[10px] font-pixel border border-black cursor-pointer ${
+                          comp.isDowned 
+                            ? 'bg-amber-600 hover:bg-amber-500 text-stone-950 font-bold animate-pulse'
+                            : 'bg-slate-800 hover:bg-slate-700 text-cyan-200'
+                        }`}
                       >
-                        {language === 'th' ? 'ชุบสหาย' : 'Ally'}
+                        {comp.isDowned ? '🪶 ' : '🧪 '}{comp.name.split(' ')[0]}
                       </button>
-                    )}
+                    ))}
                   </div>
                 </div>
               ))}
@@ -988,7 +1122,7 @@ export const CombatView: React.FC<CombatViewProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto touch-scroll min-h-0">
               {availableSynergies.map((syn) => {
                 const canAfford = player.mp >= syn.costMp;
                 return (

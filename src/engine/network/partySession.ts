@@ -1,62 +1,49 @@
 /**
  * Chronicles of Aetheria - Real-Time Party Session & Networking Engine
- * Uses Web BroadcastChannel API for multi-tab real-time party synchronization
- * with zero external dependencies, robust disconnect fallbacks, and single-player compatibility.
+ * Connects to Authoritative Server (Node/Express API + SSE Streams)
+ * Supports Room Codes, Host/Client Roles, Server-Side Turn Validation,
+ * Story Voting, Disconnect/Reconnect Watchdog, and Single-Player Fallback.
  */
 
 import {
   OnlinePartySession,
   OnlinePlayer,
   StoryVoteSession,
-  BattleObjective,
-  BattlefieldHazard,
   SharedWorldState,
-  SecretInformation,
-  PersonalQuest,
-  PartyRelationshipRecord
+  PersonalQuest
 } from '../../types/multiplayer';
-import { PlayerStats, Enemy, Item } from '../../types/game';
+import { PlayerStats, ExpandedClassId, RaceId } from '../../types/game';
 import { CLASS_PERSONAL_QUEST_TEMPLATES } from '../../data/personalQuests';
 import { SECRET_INFORMATION_POOL } from '../../data/classPerceptions';
 
-export type PartyEventType =
-  | 'SESSION_INIT'
-  | 'PLAYER_JOIN'
-  | 'PLAYER_LEAVE'
-  | 'PLAYER_READY'
-  | 'COMBAT_TURN_CHANGE'
-  | 'COMBAT_ACTION_SYNC'
-  | 'STORY_VOTE_START'
-  | 'STORY_VOTE_CAST'
-  | 'STORY_VOTE_RESOLVE'
-  | 'SECRET_REVEAL'
-  | 'WORLD_STATE_SYNC'
-  | 'PARTY_PING';
-
-export interface PartyNetworkMessage {
-  type: PartyEventType;
-  partyCode: string;
-  senderId: string;
-  senderName: string;
-  payload: any;
-  timestamp: number;
-}
+export type BackendConnectionMode = 'authoritative_server' | 'offline_local';
 
 export class PartySessionManager {
   private static instance: PartySessionManager | null = null;
   private channel: BroadcastChannel | null = null;
+  private eventSource: EventSource | null = null;
+  private heartbeatInterval: any = null;
   private listeners: ((session: OnlinePartySession) => void)[] = [];
 
   public isOnline: boolean = false;
   public localPlayerId: string = '';
   public partyCode: string = '';
   public isHost: boolean = false;
+  public backendMode: BackendConnectionMode = 'authoritative_server';
+  public serverStatusText: string = 'Checking server connection...';
+
+  // Real-time synchronization event callbacks
+  public onStoryNodeSync?: (nodeId: string, actorPlayerId?: string) => void;
+  public onWorldStateSync?: (worldState: any) => void;
+  public onQuestSync?: (questId: string, questData: any) => void;
+  public onCombatStateSync?: (combatState: any) => void;
 
   public currentSession: OnlinePartySession;
 
   private constructor() {
     this.localPlayerId = 'p_' + Math.random().toString(36).substring(2, 9);
     this.currentSession = this.createDefaultSession();
+    this.probeServerHealth();
   }
 
   public static getInstance(): PartySessionManager {
@@ -66,16 +53,36 @@ export class PartySessionManager {
     return PartySessionManager.instance;
   }
 
+  /**
+   * Probe real backend status on initialization
+   */
+  public async probeServerHealth(): Promise<boolean> {
+    try {
+      const res = await fetch('/api/multiplayer/status');
+      if (res.ok) {
+        const data = await res.json();
+        this.backendMode = 'authoritative_server';
+        this.serverStatusText = `Authoritative Server Online (v${data.version || '2.5'}) - Active Rooms: ${data.activeRooms || 0}`;
+        return true;
+      }
+    } catch {
+      // Backend not running on same origin
+    }
+    this.backendMode = 'offline_local';
+    this.serverStatusText = 'Local Simulation Mode (Backend API not reachable)';
+    return false;
+  }
+
   private createDefaultSession(): OnlinePartySession {
     const defaultWorld: SharedWorldState = {
-      version: 1,
+      version: 2,
       villageReputation: { eldermoor: 50 },
-      factionReputation: { adventurers_guild: 25, aether_cult: -40 },
+      factionReputation: { adventurers_guild: 25, royal_guard: 10, aether_cult: -40 },
       villageStatuses: { eldermoor: 'thriving' },
-      importantNpcFates: { tomas: 'alive', oakhaven: 'alive', barnaby: 'alive' },
+      importantNpcFates: { tomas: 'alive', aldric: 'alive', saffron: 'alive', barnaby: 'alive' },
       monstersSlainTotal: 0,
       aetherCrystalsRecovered: 0,
-      unlockedExpeditionHubs: ['eldermoor'],
+      unlockedExpeditionHubs: ['eldermoor', 'aetherwood'],
       worldThreatLevel: 1,
       decisionsHistory: []
     };
@@ -109,12 +116,46 @@ export class PartySessionManager {
   }
 
   /**
-   * Initialize a new Online Party as Host
+   * Create a new Online Room (Host)
    */
-  public createParty(hostHero: PlayerStats, code?: string): OnlinePartySession {
+  public async createParty(hostHero: PlayerStats, code?: string): Promise<OnlinePartySession> {
     this.isOnline = true;
     this.isHost = true;
-    this.partyCode = code || 'AETH-' + Math.floor(1000 + Math.random() * 9000);
+    this.partyCode = (code || 'AETH-' + Math.floor(1000 + Math.random() * 9000)).toUpperCase();
+
+    // 1. Try real backend creation
+    try {
+      const res = await fetch('/api/multiplayer/rooms/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hostHero, requestedCode: this.partyCode })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        this.backendMode = 'authoritative_server';
+        this.serverStatusText = `Authoritative Room Created: ${data.room.roomCode}`;
+        this.partyCode = data.room.roomCode;
+        this.localPlayerId = data.playerId;
+        this.currentSession = {
+          ...this.currentSession,
+          ...data.room,
+          hostId: data.playerId,
+          hostName: hostHero.name
+        };
+
+        this.initSseStream(this.partyCode);
+        this.startHeartbeat();
+        this.notify();
+        return this.currentSession;
+      }
+    } catch (err) {
+      console.warn('Real server unavailable, falling back to local multi-tab sync:', err);
+    }
+
+    // 2. Graceful fallback (Local Multi-Tab via BroadcastChannel)
+    this.backendMode = 'offline_local';
+    this.serverStatusText = 'Local Simulation Mode (Multi-tab active)';
     this.initBroadcastChannel(this.partyCode);
 
     const personalQuestTpl = CLASS_PERSONAL_QUEST_TEMPLATES[hostHero.classId];
@@ -133,7 +174,7 @@ export class PartySessionManager {
       role: 'host',
       status: 'ready',
       character: hostHero,
-      ping: 15,
+      ping: 12,
       joinedAt: Date.now(),
       personalQuestId: personalQuest.id
     };
@@ -148,29 +189,58 @@ export class PartySessionManager {
       personalQuests: [personalQuest]
     };
 
-    this.broadcast('SESSION_INIT', this.currentSession);
+    this.broadcastLocal('SESSION_INIT', this.currentSession);
     this.notify();
     return this.currentSession;
   }
 
   /**
-   * Join an Existing Party with a Party Code
+   * Join an Existing Room with Room Code (Client)
    */
-  public joinParty(partyCode: string, hero: PlayerStats): boolean {
-    if (!partyCode) return false;
+  public async joinParty(partyCode: string, hero: PlayerStats): Promise<{ success: boolean; error?: string }> {
+    if (!partyCode) return { success: false, error: 'Please enter a party code' };
+    const cleanCode = partyCode.trim().toUpperCase();
+    this.partyCode = cleanCode;
+
+    // 1. Try real backend join
+    try {
+      const res = await fetch('/api/multiplayer/rooms/join', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          roomCode: cleanCode,
+          hero,
+          existingPlayerId: this.localPlayerId
+        })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        this.isOnline = true;
+        this.isHost = data.room.hostId === data.playerId;
+        this.localPlayerId = data.playerId;
+        this.backendMode = 'authoritative_server';
+        this.serverStatusText = `Authoritative Room Connected: ${cleanCode}`;
+        this.currentSession = { ...this.currentSession, ...data.room };
+
+        this.initSseStream(cleanCode);
+        this.startHeartbeat();
+        this.notify();
+        return { success: true };
+      } else {
+        const errorData = await res.json().catch(() => ({}));
+        return { success: false, error: errorData.error || 'Could not join room' };
+      }
+    } catch {
+      // Backend unreachable, attempt local BroadcastChannel join
+    }
+
+    // 2. Fallback to Local BroadcastChannel
     this.isOnline = true;
     this.isHost = false;
-    this.partyCode = partyCode.trim().toUpperCase();
-    this.initBroadcastChannel(this.partyCode);
-
-    const personalQuestTpl = CLASS_PERSONAL_QUEST_TEMPLATES[hero.classId];
-    const personalQuest: PersonalQuest = {
-      ...personalQuestTpl,
-      id: `pq_${this.localPlayerId}`,
-      ownerPlayerId: this.localPlayerId,
-      ownerName: hero.name,
-      isCompleted: false
-    };
+    this.backendMode = 'offline_local';
+    this.serverStatusText = 'Local Simulation Mode (Multi-tab active)';
+    this.initBroadcastChannel(cleanCode);
 
     const joiner: OnlinePlayer = {
       id: this.localPlayerId,
@@ -180,12 +250,10 @@ export class PartySessionManager {
       status: 'ready',
       character: hero,
       ping: 28,
-      joinedAt: Date.now(),
-      personalQuestId: personalQuest.id
+      joinedAt: Date.now()
     };
 
-    // Update local state and announce join to host
-    this.currentSession.partyCode = this.partyCode;
+    this.currentSession.partyCode = cleanCode;
     const existingIdx = this.currentSession.players.findIndex(p => p.id === this.localPlayerId);
     if (existingIdx !== -1) {
       this.currentSession.players[existingIdx] = joiner;
@@ -193,20 +261,37 @@ export class PartySessionManager {
       this.currentSession.players.push(joiner);
     }
 
-    this.broadcast('PLAYER_JOIN', { player: joiner, personalQuest });
+    this.broadcastLocal('PLAYER_JOIN', { player: joiner });
     this.notify();
-    return true;
+    return { success: true };
   }
 
   /**
-   * Leave current online party and revert to single-player session
+   * Leave Current Party and Revert Safely to Single-Player
    */
   public leaveParty() {
-    if (this.isOnline && this.channel) {
-      this.broadcast('PLAYER_LEAVE', { playerId: this.localPlayerId });
+    if (this.isOnline) {
+      if (this.backendMode === 'authoritative_server' && this.partyCode) {
+        fetch(`/api/multiplayer/rooms/${this.partyCode}/leave`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ playerId: this.localPlayerId })
+        }).catch(() => {});
+      } else if (this.channel) {
+        this.broadcastLocal('PLAYER_LEAVE', { playerId: this.localPlayerId });
+      }
+    }
+
+    this.stopHeartbeat();
+    if (this.eventSource) {
+      this.eventSource.close();
+      this.eventSource = null;
+    }
+    if (this.channel) {
       this.channel.close();
       this.channel = null;
     }
+
     this.isOnline = false;
     this.isHost = false;
     this.partyCode = '';
@@ -215,25 +300,531 @@ export class PartySessionManager {
   }
 
   /**
-   * Setup BroadcastChannel for Cross-Tab / Cross-Window Sync
+   * Real-Time Server-Sent Events (SSE) Stream Setup
    */
+  private initSseStream(roomCode: string) {
+    if (this.eventSource) {
+      this.eventSource.close();
+    }
+
+    try {
+      this.eventSource = new EventSource(`/api/multiplayer/rooms/${roomCode}/stream`);
+
+      this.eventSource.addEventListener('ROOM_INIT', (event: any) => {
+        try {
+          const room = JSON.parse(event.data);
+          this.currentSession = { ...this.currentSession, ...room };
+          this.notify();
+        } catch (e) {
+          console.error('Failed to parse ROOM_INIT:', e);
+        }
+      });
+
+      this.eventSource.addEventListener('ROOM_STATE_SYNC', (event: any) => {
+        try {
+          const room = JSON.parse(event.data);
+          this.currentSession = { ...this.currentSession, ...room };
+          this.notify();
+        } catch (e) {
+          console.error('Failed to parse ROOM_STATE_SYNC:', e);
+        }
+      });
+
+      this.eventSource.addEventListener('PLAYER_JOINED', (event: any) => {
+        try {
+          const { player, room } = JSON.parse(event.data);
+          if (room) {
+            this.currentSession = { ...this.currentSession, ...room };
+          } else if (!this.currentSession.players.some(p => p.id === player.id)) {
+            this.currentSession.players.push(player);
+          }
+          this.notify();
+        } catch (e) {
+          console.error('Failed to parse PLAYER_JOINED:', e);
+        }
+      });
+
+      this.eventSource.addEventListener('COMBAT_ACTION_SYNC', (event: any) => {
+        try {
+          const { nextTurnPlayerId, turnCountdown } = JSON.parse(event.data);
+          this.currentSession.currentTurnPlayerId = nextTurnPlayerId;
+          this.currentSession.turnCountdown = turnCountdown;
+          this.notify();
+        } catch (e) {
+          console.error('Failed to parse COMBAT_ACTION_SYNC:', e);
+        }
+      });
+
+      this.eventSource.addEventListener('VOTE_SYNC', (event: any) => {
+        try {
+          const { activeVote } = JSON.parse(event.data);
+          this.currentSession.activeVote = activeVote;
+          this.currentSession.phase = 'voting';
+          this.notify();
+        } catch (e) {
+          console.error('Failed to parse VOTE_SYNC:', e);
+        }
+      });
+
+      this.eventSource.addEventListener('PARTY_PING', (event: any) => {
+        try {
+          const ping = JSON.parse(event.data);
+          this.currentSession.recentPings = [ping, ...this.currentSession.recentPings.slice(0, 5)];
+          this.notify();
+        } catch (e) {
+          console.error('Failed to parse PARTY_PING:', e);
+        }
+      });
+
+      this.eventSource.addEventListener('STORY_VOTE_RESOLVE', (event: any) => {
+        try {
+          const { status, winningOptionId, tieEvent } = JSON.parse(event.data);
+          if (this.currentSession.activeVote) {
+            this.currentSession.activeVote.status = status;
+            this.currentSession.activeVote.winningOptionId = winningOptionId;
+            this.currentSession.activeVote.tieEvent = tieEvent;
+          }
+          this.currentSession.phase = 'adventuring';
+          this.notify();
+        } catch (e) {
+          console.error('Failed to parse STORY_VOTE_RESOLVE:', e);
+        }
+      });
+
+      this.eventSource.addEventListener('WORLD_STATE_SYNC', (event: any) => {
+        try {
+          const { worldState } = JSON.parse(event.data);
+          if (worldState) {
+            this.currentSession.worldState = worldState;
+            this.notify();
+            this.onWorldStateSync?.(worldState);
+          }
+        } catch (e) {
+          console.error('Failed to parse WORLD_STATE_SYNC:', e);
+        }
+      });
+
+      this.eventSource.addEventListener('STORY_NODE_SYNC', (event: any) => {
+        try {
+          const { nodeId, actorPlayerId } = JSON.parse(event.data);
+          if (nodeId) {
+            this.onStoryNodeSync?.(nodeId, actorPlayerId);
+          }
+        } catch (e) {
+          console.error('Failed to parse STORY_NODE_SYNC:', e);
+        }
+      });
+
+      this.eventSource.addEventListener('COMBAT_STATE_SYNC', (event: any) => {
+        try {
+          const { combatState } = JSON.parse(event.data);
+          if (combatState) {
+            this.onCombatStateSync?.(combatState);
+          }
+        } catch (e) {
+          console.error('Failed to parse COMBAT_STATE_SYNC:', e);
+        }
+      });
+
+      this.eventSource.addEventListener('QUEST_SYNC', (event: any) => {
+        try {
+          const { questId, questData } = JSON.parse(event.data);
+          if (questId) {
+            this.onQuestSync?.(questId, questData);
+          }
+        } catch (e) {
+          console.error('Failed to parse QUEST_SYNC:', e);
+        }
+      });
+
+      this.eventSource.onerror = () => {
+        // SSE disconnected, will auto-reconnect
+      };
+    } catch (err) {
+      console.warn('SSE stream error:', err);
+    }
+  }
+
+  /**
+   * Heartbeat to track presence and detect disconnects
+   */
+  private startHeartbeat() {
+    this.stopHeartbeat();
+    this.heartbeatInterval = setInterval(async () => {
+      if (!this.isOnline || !this.partyCode || this.backendMode !== 'authoritative_server') return;
+      try {
+        const start = performance.now();
+        const res = await fetch(`/api/multiplayer/rooms/${this.partyCode}/heartbeat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ playerId: this.localPlayerId, ping: Math.round(performance.now() - start) })
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.turnCountdown !== undefined) {
+            this.currentSession.turnCountdown = data.turnCountdown;
+          }
+          if (data.currentTurnPlayerId !== undefined) {
+            this.currentSession.currentTurnPlayerId = data.currentTurnPlayerId;
+          }
+        }
+      } catch {
+        // Heartbeat failed
+      }
+    }, 4000);
+  }
+
+  private stopHeartbeat() {
+    if (this.heartbeatInterval) {
+      clearInterval(this.heartbeatInterval);
+      this.heartbeatInterval = null;
+    }
+  }
+
+  // ===================== ACTION DISPATCHERS =====================
+
+  public async dispatchCombatAction(actionType: string, payload: any) {
+    if (!this.isOnline || !this.partyCode) return;
+
+    if (this.backendMode === 'authoritative_server') {
+      try {
+        await fetch(`/api/multiplayer/rooms/${this.partyCode}/action`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            playerId: this.localPlayerId,
+            actionType,
+            payload
+          })
+        });
+      } catch (err) {
+        console.error('Failed to dispatch combat action to server:', err);
+      }
+    } else {
+      // Local broadcast
+      this.broadcastLocal('COMBAT_ACTION_SYNC', { actionType, payload });
+    }
+  }
+
+  public async castVote(optionId: string, voterId?: string) {
+    if (!this.currentSession.activeVote) return;
+    const effectiveVoterId = voterId || this.localPlayerId;
+    this.currentSession.activeVote.votes[effectiveVoterId] = optionId;
+
+    if (this.backendMode === 'authoritative_server' && this.partyCode) {
+      try {
+        await fetch(`/api/multiplayer/rooms/${this.partyCode}/vote`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ playerId: effectiveVoterId, optionId })
+        });
+      } catch (err) {
+        console.error('Failed to post vote to server:', err);
+      }
+    } else {
+      this.broadcastLocal('STORY_VOTE_CAST', { playerId: effectiveVoterId, optionId });
+    }
+    this.notify();
+  }
+
+  public async startStoryVote(voteSession: StoryVoteSession) {
+    this.currentSession.activeVote = voteSession;
+    this.currentSession.phase = 'voting';
+
+    if (this.backendMode === 'authoritative_server' && this.partyCode) {
+      try {
+        await fetch(`/api/multiplayer/rooms/${this.partyCode}/vote`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ playerId: this.localPlayerId, voteSession })
+        });
+      } catch (err) {
+        console.error('Failed to post story vote start to server:', err);
+      }
+    } else {
+      this.broadcastLocal('STORY_VOTE_START', { voteSession });
+    }
+    this.notify();
+
+    // Trigger simulated players to cast votes with realistic delays
+    const simulatedPlayers = this.currentSession.players.filter(p => p.id.startsWith('sim_'));
+    simulatedPlayers.forEach((sim, idx) => {
+      setTimeout(() => {
+        if (!this.currentSession.activeVote || this.currentSession.activeVote.status !== 'voting') return;
+        // Pick an option based on class preference or randomized among valid options
+        const opts = voteSession.options;
+        if (opts.length === 0) return;
+        let chosenOpt = opts[idx % opts.length];
+        if (sim.character.classId === 'wizard' && opts.some(o => o.id.includes('search') || o.id.includes('arcane') || o.id.includes('2'))) {
+          chosenOpt = opts.find(o => o.id.includes('search') || o.id.includes('arcane') || o.id.includes('2')) || chosenOpt;
+        } else if (sim.character.classId === 'fighter' && opts.some(o => o.id.includes('force') || o.id.includes('attack') || o.id.includes('1'))) {
+          chosenOpt = opts.find(o => o.id.includes('force') || o.id.includes('attack') || o.id.includes('1')) || chosenOpt;
+        } else if (sim.character.classId === 'cleric' && opts.some(o => o.id.includes('negotiate') || o.id.includes('3'))) {
+          chosenOpt = opts.find(o => o.id.includes('negotiate') || o.id.includes('3')) || chosenOpt;
+        }
+        this.castVote(chosenOpt.id, sim.id);
+      }, 700 + idx * 800);
+    });
+  }
+
+  /**
+   * Add a simulated AI co-op companion player for rapid local testing
+   */
+  public addSimulatedPlayer(customClass?: ExpandedClassId): OnlinePlayer | null {
+    if (this.currentSession.players.length >= 5) return null;
+
+    const PRESET_SIMULATED: Array<{
+      name: string;
+      race: RaceId;
+      classId: ExpandedClassId;
+      tag: string;
+      hp: number;
+      mp: number;
+    }> = [
+      { name: 'Lyra Silverleaf', race: 'elf', classId: 'wizard', tag: 'Scholar of High Magic', hp: 28, mp: 40 },
+      { name: 'Theron Emberheart', race: 'human', classId: 'fighter', tag: 'Iron Vanguard', hp: 42, mp: 10 },
+      { name: 'Kaelen Shadowveil', race: 'elf', classId: 'rogue', tag: 'Shadow Infiltrator', hp: 32, mp: 20 },
+      { name: 'Valeria Dawnseeker', race: 'human', classId: 'cleric', tag: 'Hand of the Sun', hp: 36, mp: 35 },
+      { name: 'Torin Ironfist', race: 'dwarf', classId: 'barbarian', tag: 'Mountain Berserker', hp: 48, mp: 5 }
+    ];
+
+    const existingNames = new Set(this.currentSession.players.map(p => p.name));
+    const candidate = PRESET_SIMULATED.find(p => !existingNames.has(p.name)) || PRESET_SIMULATED[0];
+    const targetClass = customClass || candidate.classId;
+
+    const simId = `sim_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+    const personalQuestTpl = CLASS_PERSONAL_QUEST_TEMPLATES[targetClass];
+    const personalQuest: PersonalQuest = {
+      ...personalQuestTpl,
+      id: `pq_${simId}`,
+      ownerPlayerId: simId,
+      ownerName: candidate.name,
+      isCompleted: false
+    };
+
+    const simHero: PlayerStats = {
+      id: simId,
+      name: candidate.name,
+      raceId: candidate.race,
+      classId: targetClass,
+      backgroundId: 'soldier',
+      level: 2,
+      hp: candidate.hp,
+      maxHp: candidate.hp,
+      mp: candidate.mp,
+      maxMp: candidate.mp,
+      atk: 12,
+      def: 2,
+      ac: 14,
+      xp: 250,
+      nextXp: 500,
+      guarding: false,
+      isDowned: false,
+      statusEffects: [],
+      equipment: {},
+      formation: 'front',
+      portrait: targetClass === 'wizard' ? '🧙‍♀️' : targetClass === 'fighter' ? '🛡️' : targetClass === 'rogue' ? '🗡️' : targetClass === 'cleric' ? '✨' : '🪓',
+      gold: 50,
+      abilities: {
+        str: targetClass === 'fighter' || targetClass === 'barbarian' ? 16 : 10,
+        dex: targetClass === 'rogue' || targetClass === 'ranger' ? 16 : 12,
+        con: 14,
+        int: targetClass === 'wizard' ? 16 : 10,
+        wis: targetClass === 'cleric' ? 16 : 10,
+        cha: 12
+      }
+    };
+
+    const simPlayer: OnlinePlayer = {
+      id: simId,
+      name: candidate.name,
+      isHost: false,
+      role: 'client',
+      status: 'ready',
+      character: simHero,
+      ping: Math.floor(15 + Math.random() * 20),
+      joinedAt: Date.now(),
+      personalQuestId: personalQuest.id
+    };
+
+    this.currentSession.players.push(simPlayer);
+    this.currentSession.personalQuests.push(personalQuest);
+
+    this.broadcastLocal('PLAYER_JOIN', { player: simPlayer });
+    this.notify();
+    return simPlayer;
+  }
+
+  public removePlayer(playerId: string) {
+    this.currentSession.players = this.currentSession.players.filter(p => p.id !== playerId);
+    this.currentSession.personalQuests = this.currentSession.personalQuests.filter(q => q.ownerPlayerId !== playerId);
+    this.broadcastLocal('PLAYER_LEAVE', { playerId });
+    this.notify();
+  }
+
+  public async resolveVote(winningOptionId: string, tieEvent?: any) {
+    if (!this.currentSession.activeVote) return;
+    this.currentSession.activeVote.status = tieEvent ? 'tie' : 'concluded';
+    this.currentSession.activeVote.winningOptionId = winningOptionId;
+    this.currentSession.activeVote.tieEvent = tieEvent;
+    this.currentSession.phase = 'adventuring';
+
+    if (this.backendMode === 'authoritative_server' && this.partyCode) {
+      try {
+        await fetch(`/api/multiplayer/rooms/${this.partyCode}/vote-resolve`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ winningOptionId, tieEvent })
+        });
+      } catch (err) {
+        console.error('Failed to post vote resolve to server:', err);
+      }
+    } else {
+      this.broadcastLocal('STORY_VOTE_RESOLVE', {
+        status: this.currentSession.activeVote.status,
+        winningOptionId,
+        tieEvent
+      });
+    }
+    this.notify();
+  }
+
+  public async syncStoryNode(nodeId: string) {
+    if (!this.isOnline || !this.partyCode) return;
+    if (this.backendMode === 'authoritative_server') {
+      try {
+        await fetch(`/api/multiplayer/rooms/${this.partyCode}/story-sync`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ nodeId, actorPlayerId: this.localPlayerId })
+        });
+      } catch (err) {
+        console.error('Failed to sync story node with server:', err);
+      }
+    } else {
+      this.broadcastLocal('STORY_NODE_SYNC', { nodeId, actorPlayerId: this.localPlayerId });
+    }
+  }
+
+  public async syncCombatState(combatState: any) {
+    if (!this.isOnline || !this.partyCode) return;
+    if (this.backendMode === 'authoritative_server') {
+      try {
+        await fetch(`/api/multiplayer/rooms/${this.partyCode}/combat-sync`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ combatState })
+        });
+      } catch (err) {
+        console.error('Failed to sync combat state with server:', err);
+      }
+    } else {
+      this.broadcastLocal('COMBAT_STATE_SYNC', { combatState });
+    }
+  }
+
+  public async syncQuest(questId: string, questData: any) {
+    if (!this.isOnline || !this.partyCode) return;
+    if (this.backendMode === 'authoritative_server') {
+      try {
+        await fetch(`/api/multiplayer/rooms/${this.partyCode}/quest-sync`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ questId, questData })
+        });
+      } catch (err) {
+        console.error('Failed to sync quest with server:', err);
+      }
+    } else {
+      this.broadcastLocal('QUEST_SYNC', { questId, questData });
+    }
+  }
+
+  public async sendPartyPing(icon: string, messageEn: string, messageTh: string) {
+    const sender = this.currentSession.players.find(p => p.id === this.localPlayerId);
+    const ping = {
+      senderId: this.localPlayerId,
+      senderName: sender?.name || 'Party Member',
+      icon,
+      messageEn,
+      messageTh,
+      timestamp: Date.now()
+    };
+    this.currentSession.recentPings = [ping, ...this.currentSession.recentPings.slice(0, 5)];
+
+    if (this.backendMode === 'authoritative_server' && this.partyCode) {
+      try {
+        await fetch(`/api/multiplayer/rooms/${this.partyCode}/ping`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ playerId: this.localPlayerId, icon, messageEn, messageTh })
+        });
+      } catch {
+        // Ping failed
+      }
+    } else {
+      this.broadcastLocal('PARTY_PING', ping);
+    }
+    this.notify();
+  }
+
+  public revealSecretToParty(secretId: string) {
+    const s = this.currentSession.secretIntelPool.find(item => item.id === secretId);
+    if (s) {
+      s.isSharedWithParty = true;
+      s.sharedAt = Date.now();
+      this.broadcastLocal('SECRET_REVEAL', { secretId });
+      this.notify();
+    }
+  }
+
+  public updateWorldState(updater: (state: SharedWorldState) => SharedWorldState) {
+    this.currentSession.worldState = updater(this.currentSession.worldState);
+    if (this.backendMode === 'authoritative_server' && this.partyCode) {
+      fetch(`/api/multiplayer/rooms/${this.partyCode}/world-sync`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ worldState: this.currentSession.worldState })
+      }).catch(err => console.error('Failed to sync worldState to server:', err));
+    } else {
+      this.broadcastLocal('WORLD_STATE_SYNC', { worldState: this.currentSession.worldState });
+    }
+    this.notify();
+  }
+
+  public syncTurnOwnership(nextTurnPlayerId: string, countdown: number = 30) {
+    this.currentSession.currentTurnPlayerId = nextTurnPlayerId;
+    this.currentSession.turnCountdown = countdown;
+    if (this.backendMode === 'authoritative_server' && this.partyCode) {
+      this.dispatchCombatAction('TURN_PASS', { nextTurnPlayerId, countdown });
+    } else {
+      this.broadcastLocal('COMBAT_TURN_CHANGE', {
+        currentTurnPlayerId: nextTurnPlayerId,
+        turnCountdown: countdown
+      });
+    }
+    this.notify();
+  }
+
+  // ===================== LOCAL FALLBACK BROADCAST =====================
+
   private initBroadcastChannel(code: string) {
     if (this.channel) {
       this.channel.close();
     }
     try {
       this.channel = new BroadcastChannel(`aetheria_party_${code}`);
-      this.channel.onmessage = (event: MessageEvent<PartyNetworkMessage>) => {
-        this.handleNetworkMessage(event.data);
+      this.channel.onmessage = (event: MessageEvent<any>) => {
+        this.handleLocalNetworkMessage(event.data);
       };
     } catch (e) {
-      console.warn('BroadcastChannel not supported in this context, falling back to local simulation', e);
+      console.warn('BroadcastChannel not supported', e);
     }
   }
 
-  private broadcast(type: PartyEventType, payload: any) {
+  private broadcastLocal(type: string, payload: any) {
     if (!this.channel) return;
-    const msg: PartyNetworkMessage = {
+    const msg = {
       type,
       partyCode: this.partyCode,
       senderId: this.localPlayerId,
@@ -243,12 +834,10 @@ export class PartySessionManager {
     };
     try {
       this.channel.postMessage(msg);
-    } catch (err) {
-      console.error('Failed to broadcast network message:', err);
-    }
+    } catch {}
   }
 
-  private handleNetworkMessage(msg: PartyNetworkMessage) {
+  private handleLocalNetworkMessage(msg: any) {
     if (msg.partyCode !== this.partyCode || msg.senderId === this.localPlayerId) return;
 
     switch (msg.type) {
@@ -260,15 +849,11 @@ export class PartySessionManager {
         break;
 
       case 'PLAYER_JOIN': {
-        const { player, personalQuest } = msg.payload;
+        const { player } = msg.payload;
         if (!this.currentSession.players.some(p => p.id === player.id)) {
           this.currentSession.players.push(player);
-          if (personalQuest) {
-            this.currentSession.personalQuests.push(personalQuest);
-          }
           if (this.isHost) {
-            // Host responds with full authoritative session sync
-            this.broadcast('SESSION_INIT', this.currentSession);
+            this.broadcastLocal('SESSION_INIT', this.currentSession);
           }
           this.notify();
         }
@@ -316,16 +901,6 @@ export class PartySessionManager {
         break;
       }
 
-      case 'SECRET_REVEAL': {
-        const { secretId } = msg.payload;
-        const targetIntel = this.currentSession.secretIntelPool.find(s => s.id === secretId);
-        if (targetIntel) {
-          targetIntel.isSharedWithParty = true;
-          this.notify();
-        }
-        break;
-      }
-
       case 'PARTY_PING': {
         this.currentSession.recentPings = [msg.payload, ...this.currentSession.recentPings.slice(0, 5)];
         this.notify();
@@ -338,75 +913,5 @@ export class PartySessionManager {
         break;
       }
     }
-  }
-
-  // ===================== ACTION DISPATCHERS =====================
-
-  public castVote(optionId: string) {
-    if (!this.currentSession.activeVote) return;
-    this.currentSession.activeVote.votes[this.localPlayerId] = optionId;
-    this.broadcast('STORY_VOTE_CAST', { playerId: this.localPlayerId, optionId });
-    this.notify();
-  }
-
-  public resolveVote(winningOptionId: string, tieEvent?: any) {
-    if (!this.currentSession.activeVote) return;
-    this.currentSession.activeVote.status = tieEvent ? 'tie' : 'concluded';
-    this.currentSession.activeVote.winningOptionId = winningOptionId;
-    this.currentSession.activeVote.tieEvent = tieEvent;
-    this.broadcast('STORY_VOTE_RESOLVE', {
-      status: this.currentSession.activeVote.status,
-      winningOptionId,
-      tieEvent
-    });
-    this.notify();
-  }
-
-  public startStoryVote(voteSession: StoryVoteSession) {
-    this.currentSession.activeVote = voteSession;
-    this.currentSession.phase = 'voting';
-    this.broadcast('STORY_VOTE_START', { voteSession });
-    this.notify();
-  }
-
-  public revealSecretToParty(secretId: string) {
-    const s = this.currentSession.secretIntelPool.find(item => item.id === secretId);
-    if (s) {
-      s.isSharedWithParty = true;
-      s.sharedAt = Date.now();
-      this.broadcast('SECRET_REVEAL', { secretId });
-      this.notify();
-    }
-  }
-
-  public sendPartyPing(icon: string, messageEn: string, messageTh: string) {
-    const sender = this.currentSession.players.find(p => p.id === this.localPlayerId);
-    const ping = {
-      senderId: this.localPlayerId,
-      senderName: sender?.name || 'Party Member',
-      icon,
-      messageEn,
-      messageTh,
-      timestamp: Date.now()
-    };
-    this.currentSession.recentPings = [ping, ...this.currentSession.recentPings.slice(0, 5)];
-    this.broadcast('PARTY_PING', ping);
-    this.notify();
-  }
-
-  public updateWorldState(updater: (state: SharedWorldState) => SharedWorldState) {
-    this.currentSession.worldState = updater(this.currentSession.worldState);
-    this.broadcast('WORLD_STATE_SYNC', { worldState: this.currentSession.worldState });
-    this.notify();
-  }
-
-  public syncTurnOwnership(nextTurnPlayerId: string, countdown: number = 30) {
-    this.currentSession.currentTurnPlayerId = nextTurnPlayerId;
-    this.currentSession.turnCountdown = countdown;
-    this.broadcast('COMBAT_TURN_CHANGE', {
-      currentTurnPlayerId: nextTurnPlayerId,
-      turnCountdown: countdown
-    });
-    this.notify();
   }
 }

@@ -44,6 +44,9 @@ export const OnlinePartyModal: React.FC<OnlinePartyModalProps> = ({
   const [copiedCode, setCopiedCode] = useState(false);
   const [activeTab, setActiveTab] = useState<'roster' | 'synergy' | 'personal_quest'>('roster');
 
+  const [joinError, setJoinError] = useState<string | null>(null);
+  const [isJoining, setIsJoining] = useState(false);
+
   const isTh = language === 'th';
 
   useEffect(() => {
@@ -73,18 +76,25 @@ export const OnlinePartyModal: React.FC<OnlinePartyModalProps> = ({
   const partyIds = partyPlayers.map(p => p.id);
   const activeSynergies = findAvailableCoopCombos(partyClasses, partyIds);
 
-  const handleCreateNewParty = () => {
+  const handleCreateNewParty = async () => {
     soundManager.playClick();
-    const newSession = sessionManager.createParty(player);
+    setIsJoining(true);
+    const newSession = await sessionManager.createParty(player);
     setSession(newSession);
+    setIsJoining(false);
   };
 
-  const handleJoinParty = () => {
+  const handleJoinParty = async () => {
     if (!joinCodeInput.trim()) return;
     soundManager.playClick();
-    const success = sessionManager.joinParty(joinCodeInput, player);
-    if (success) {
+    setIsJoining(true);
+    setJoinError(null);
+    const res = await sessionManager.joinParty(joinCodeInput, player);
+    setIsJoining(false);
+    if (res.success) {
       setViewMode('lobby');
+    } else {
+      setJoinError(res.error || (isTh ? 'ไม่สามารถเชื่อมต่อห้องนี้ได้' : 'Failed to join room'));
     }
   };
 
@@ -174,15 +184,27 @@ export const OnlinePartyModal: React.FC<OnlinePartyModalProps> = ({
           </div>
 
           <div className="flex items-center gap-3 font-mono text-[11px]">
-            <div className="flex items-center gap-1.5 text-stone-400">
-              <Wifi className="w-3.5 h-3.5 text-emerald-400" />
-              <span>{isTh ? 'เซสชันออนไลน์: เชื่อมต่อแล้ว' : 'Co-op Mesh: Connected'}</span>
+            <div className="flex items-center gap-1.5 text-stone-300">
+              <span className={`w-2 h-2 rounded-full ${sessionManager.backendMode === 'authoritative_server' ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`} />
+              <span className="font-pixel text-[10px]">
+                {sessionManager.backendMode === 'authoritative_server'
+                  ? (isTh ? 'เซิร์ฟเวอร์หลัก (Authoritative Server): ทำงาน' : 'Authoritative Server: Online')
+                  : (isTh ? 'โหมดจำลองในเครื่อง (Local Multi-Tab)' : 'Local Simulation (Multi-Tab)')}
+              </span>
             </div>
             <div className="text-amber-400 font-pixel">
               {partyPlayers.length} / 5 {isTh ? 'ผู้เล่น' : 'Heroes'}
             </div>
           </div>
         </div>
+
+        {/* Join Error Banner */}
+        {joinError && (
+          <div className="mx-5 my-2 p-2 bg-red-950/90 border border-red-500 text-red-200 text-xs font-pixel flex items-center justify-between">
+            <span>⚠️ {joinError}</span>
+            <button onClick={() => setJoinError(null)} className="text-red-400 hover:text-white text-xs ml-2">✕</button>
+          </div>
+        )}
 
         {/* Tab Navigation */}
         <div className="flex border-b-2 border-[#3a1d0d] bg-[#120703]">
@@ -321,7 +343,21 @@ export const OnlinePartyModal: React.FC<OnlinePartyModalProps> = ({
                             <UserCheck className="w-3 h-3" />
                             {isTh ? 'พร้อมแล้ว' : 'Ready'}
                           </span>
-                          <span className="text-stone-500">{p.ping}ms</span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-stone-500">{p.ping}ms</span>
+                            {p.id.startsWith('sim_') && isHost && (
+                              <button
+                                onClick={() => {
+                                  soundManager.playClick();
+                                  sessionManager.removePlayer(p.id);
+                                }}
+                                className="text-red-400 hover:text-red-200 font-bold px-1"
+                                title={isTh ? 'นำฮีโร่จำลองออก' : 'Remove test hero'}
+                              >
+                                ✕
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     );
@@ -338,6 +374,18 @@ export const OnlinePartyModal: React.FC<OnlinePartyModalProps> = ({
                         <span className="text-[9px] text-stone-600 font-serif">
                           {isTh ? 'รอสหายเข้าร่วม' : 'Waiting for hero'}
                         </span>
+                        {isHost && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              soundManager.playClick();
+                              sessionManager.addSimulatedPlayer();
+                            }}
+                            className="mt-1 px-2 py-1 bg-amber-950/80 hover:bg-amber-900 border border-amber-600/80 text-[10px] font-pixel text-amber-300 cursor-pointer active:scale-95 transition"
+                          >
+                            + {isTh ? 'เพิ่มฮีโร่จำลอง (ทดสอบ)' : 'Add Test Hero'}
+                          </button>
+                        )}
                       </div>
                     );
                   }

@@ -10,13 +10,15 @@ interface SettingsModalProps {
   onSetLanguage: (lang: Language) => void;
   onClose: () => void;
   onResetGame: () => void;
+  onReturnToMainMenu?: () => void;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   language,
   onSetLanguage,
   onClose,
-  onResetGame
+  onResetGame,
+  onReturnToMainMenu
 }) => {
   const isTh = language === 'th';
   const t = translations[language];
@@ -85,8 +87,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const hasSave = SaveSystem.hasSaveGame();
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-sm animate-fade-in select-none">
-      <div className="w-full max-w-xl pixel-box-wood p-5 sm:p-7 relative flex flex-col gap-4 border-4 border-[#120803] shadow-2xl overflow-hidden max-h-[92vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-6 bg-black/85 backdrop-blur-sm animate-fade-in">
+      <div className="w-full max-w-xl pixel-box-wood p-4 sm:p-7 relative flex flex-col gap-3 sm:gap-4 border-4 border-[#120803] shadow-2xl overflow-hidden max-h-[92vh]">
         {/* Metal Rivets */}
         <div className="pixel-rivet absolute top-2 left-2" />
         <div className="pixel-rivet absolute top-2 right-2" />
@@ -94,7 +96,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="pixel-rivet absolute bottom-2 right-2" />
 
         {/* Header */}
-        <div className="flex items-center justify-between border-b-2 border-[#452814] pb-3">
+        <div className="flex items-center justify-between border-b-2 border-[#452814] pb-3 shrink-0">
           <div className="flex items-center gap-2">
             <span className="text-2xl">⚙️</span>
             <div>
@@ -115,7 +117,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* 5 Distinct Settings Tabs */}
-        <div className="grid grid-cols-5 gap-1.5 border-b border-[#3b200e] pb-2 text-[10px] font-pixel font-bold">
+        <div className="grid grid-cols-5 gap-1.5 border-b border-[#3b200e] pb-2 text-[10px] font-pixel font-bold shrink-0 touch-scroll">
           <button
             onClick={() => { soundManager.playClick(); setActiveTab('audio'); }}
             className={`py-2 px-1 text-center border transition ${
@@ -170,7 +172,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         {/* Tab 1: AUDIO */}
         {activeTab === 'audio' && (
-          <div className="flex flex-col gap-4 py-2 overflow-y-auto">
+          <div className="flex-1 min-h-0 flex flex-col gap-4 py-2 overflow-y-auto touch-scroll overscroll-contain">
             <div className="flex items-center justify-between font-pixel text-xs text-amber-300">
               <span>{isTh ? 'ระบบเสียงรอบทิศทาง' : 'Sound Atmosphere'}</span>
               <button
@@ -252,7 +254,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         {/* Tab 2: GRAPHICS */}
         {activeTab === 'graphics' && (
-          <div className="flex flex-col gap-4 py-2 font-pixel text-xs">
+          <div className="flex-1 min-h-0 flex flex-col gap-4 py-2 font-pixel text-xs overflow-y-auto touch-scroll overscroll-contain">
             <div className="pixel-box-parchment p-3 text-[#2b180d] leading-relaxed">
               {isTh
                 ? 'ปรับแต่งบรรยากาศภาพย้อนยุค 16-Bit / 32-Bit Medieval Pixel Art'
@@ -301,7 +303,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         {/* Tab 3: CONTROLS */}
         {activeTab === 'controls' && (
-          <div className="flex flex-col gap-3 py-2 font-pixel text-xs overflow-y-auto max-h-[300px]">
+          <div className="flex-1 min-h-0 flex flex-col gap-3 py-2 font-pixel text-xs overflow-y-auto touch-scroll overscroll-contain">
             <div className="text-amber-300 font-bold uppercase mb-1">
               ✦ {isTh ? 'ปุ่มควบคุมและคีย์ลัดบนคีย์บอร์ด' : 'Keyboard Shortcuts & Bindings'}:
             </div>
@@ -337,7 +339,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         {/* Tab 4: SAVE MANAGEMENT */}
         {activeTab === 'save' && (
-          <div className="flex flex-col gap-4 py-2 font-pixel text-xs">
+          <div className="flex-1 min-h-0 flex flex-col gap-4 py-2 font-pixel text-xs overflow-y-auto touch-scroll overscroll-contain">
             <div className="p-3 bg-[#180e07] border border-[#452814] flex flex-col gap-2">
               <div className="flex items-center justify-between">
                 <span className="text-amber-300 font-bold">{isTh ? 'สถานะไฟล์เซฟปัจจุบัน:' : 'Current Save State:'}</span>
@@ -423,7 +425,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         {/* Tab 5: EXIT GAME */}
         {activeTab === 'exit' && (
-          <div className="flex flex-col gap-4 py-2 font-pixel text-xs text-center">
+          <div className="flex-1 min-h-0 flex flex-col gap-4 py-2 font-pixel text-xs text-center overflow-y-auto touch-scroll overscroll-contain">
             <div className="pixel-box-parchment p-4 text-[#2b180d] leading-relaxed text-center">
               <span className="font-bold text-base block mb-1">
                 {isTh ? 'ต้องการออกจากเกมหรือไม่?' : 'Quit Chronicles of Aetheria?'}
@@ -444,19 +446,54 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="flex flex-col sm:flex-row gap-3 justify-center mt-2">
               <button
                 onClick={() => { soundManager.playClick(); onClose(); }}
-                className="pixel-btn-wood py-3 px-6 text-xs uppercase tracking-wider"
+                className="pixel-btn-wood py-3 px-5 text-xs uppercase tracking-wider"
               >
                 {isTh ? 'กลับเข้าสู่เกม' : 'RETURN TO GAME'}
               </button>
 
+              {onReturnToMainMenu && (
+                <button
+                  onClick={() => {
+                    soundManager.playClick();
+                    onClose();
+                    onReturnToMainMenu();
+                  }}
+                  className="pixel-btn-gold py-3 px-5 text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2"
+                >
+                  <span>🏠</span>
+                  <span>{isTh ? 'บันทึก & กลับสู่หน้าจอหลัก' : 'SAVE & MAIN MENU'}</span>
+                </button>
+              )}
+
               <button
                 onClick={handleExitGame}
-                className="pixel-btn py-3 px-6 bg-red-900 hover:bg-red-800 border-2 border-red-500 text-red-100 font-bold flex items-center justify-center gap-2 uppercase tracking-wider"
+                className="pixel-btn py-3 px-5 bg-red-900 hover:bg-red-800 border-2 border-red-500 text-red-100 font-bold flex items-center justify-center gap-2 uppercase tracking-wider"
               >
                 <LogOut className="w-4 h-4" />
-                <span>{isTh ? 'ปิดหน้าต่างเกม (EXIT)' : 'CLOSE GAME (EXIT)'}</span>
+                <span>{isTh ? 'ปิดเกม (EXIT)' : 'CLOSE (EXIT)'}</span>
               </button>
             </div>
+          </div>
+        )}
+
+        {/* Universal Footer Action Bar */}
+        {onReturnToMainMenu && activeTab !== 'exit' && (
+          <div className="pt-2 border-t border-[#3b200e] flex items-center justify-between shrink-0 font-pixel text-xs">
+            <span className="text-stone-400 text-[10px]">
+              {isTh ? 'ต้องการพักการผจญภัย?' : 'Want to pause adventure?'}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                soundManager.playClick();
+                onClose();
+                onReturnToMainMenu();
+              }}
+              className="pixel-btn-gold py-1.5 px-3 text-[10px] font-bold flex items-center gap-1.5 shadow"
+            >
+              <span>🏠</span>
+              <span>{isTh ? 'กลับเมนูหลัก' : 'Main Menu'}</span>
+            </button>
           </div>
         )}
       </div>

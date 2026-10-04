@@ -8,6 +8,7 @@ export type Language = 'th' | 'en';
 export type GameMode = 
   | 'title'
   | 'story'
+  | 'stage'
   | 'village'
   | 'combat'
   | 'dice_roll'
@@ -44,7 +45,26 @@ export type BackgroundId =
   | 'outlander' 
   | 'acolyte' 
   | 'merchant' 
-  | 'hunter';
+  | 'hunter'
+  | 'farmer'
+  | 'forest_guardian'
+  | 'arcane_scholar'
+  | 'ancient_noble'
+  | 'clan_smith'
+  | 'miner'
+  | 'clan_warrior'
+  | 'exile'
+  | 'traveler'
+  | 'scout'
+  | 'warband'
+  | 'mercenary'
+  | 'outcast'
+  | 'occult_scholar'
+  | 'cult_escapee'
+  | 'wanderer'
+  | 'guardian'
+  | 'draconic_scholar'
+  | 'noble_bloodline';
 
 export interface AbilityScores {
   str: number; // Strength
@@ -150,6 +170,9 @@ export interface PlayerStats extends CharacterBase {
   learnedSkillIds?: string[];
   skillRanks?: Record<string, number>;
   trainingCompleted?: string[];
+  aetherResonance?: number;
+  backgroundPassiveId?: string;
+  uniqueKnowledge?: string[];
 }
 
 export type RelationshipStatus = 'hostile' | 'distrustful' | 'neutral' | 'friendly' | 'close' | 'loyal';
@@ -250,6 +273,15 @@ export interface SynergySkill {
   type: 'damage' | 'heal' | 'buff';
 }
 
+export interface EnemyIntent {
+  actionType: 'attack' | 'heavy_attack' | 'guard' | 'cast' | 'special' | 'reinforce' | 'flank';
+  targetName?: string;
+  telegraphEn: string;
+  telegraphTh: string;
+  icon: string;
+  dangerLevel: 'normal' | 'high' | 'critical';
+}
+
 export interface Enemy {
   id: string;
   nameKey: string;
@@ -276,6 +308,11 @@ export interface Enemy {
   maxPhases?: number;
   guarding?: boolean;
   statusEffects: StatusEffect[];
+  breakMeter?: number;
+  maxBreak?: number;
+  isBroken?: boolean;
+  breakRecoveryTurns?: number;
+  currentIntent?: EnemyIntent;
 }
 
 export interface DiceRollRequest {
@@ -318,14 +355,17 @@ export interface StoryChoice {
   id: string;
   textEn: string;
   textTh: string;
-  type: 'narrative' | 'roll' | 'combat' | 'shop' | 'quest' | 'companion_recruit' | 'camp' | 'companion_swap' | 'tavern_menu' | 'potion_shop' | 'skill_trainer' | 'skill_tree' | 'equipment_shop';
+  type: 'narrative' | 'roll' | 'combat' | 'shop' | 'quest' | 'companion_recruit' | 'camp' | 'companion_swap' | 'tavern_menu' | 'potion_shop' | 'skill_trainer' | 'skill_tree' | 'equipment_shop' | 'world_map' | 'stage';
   nextNodeId?: string;
+  stageId?: string;
   rollRequest?: DiceRollRequest;
   combatEnemyId?: string;
   combatEnemyIds?: string[];
   companionRecruitId?: string;
   requiredCondition?: (state: GameSaveData) => boolean;
   hideIfConsumed?: boolean;
+  once?: boolean;
+  isOneTime?: boolean;
   tag?: string;
   relationshipEffects?: { companionId: string; change: number; textEn?: string; textTh?: string }[];
   reputationEffects?: { factionId: string; change: number }[];
@@ -362,7 +402,33 @@ export interface StoryNode {
   isChapterEnd?: boolean;
 }
 
+export * from './worldState';
+
 export type QuestStatus = 'not_started' | 'active' | 'completed' | 'failed';
+
+export interface QuestApproach {
+  id: string;
+  nameEn: string;
+  nameTh: string;
+  tag?: string; // e.g. '[Wizard Arcane]', '[Rogue Smuggle]', '[Cleric Purify]', '[Fighter Vanguard]', '[Syndicate Favor]'
+  descriptionEn: string;
+  descriptionTh: string;
+  requiredClass?: ExpandedClassId;
+  requiredFaction?: { factionId: string; minRep: number };
+  failForwardCostEn?: string;
+  failForwardCostTh?: string;
+}
+
+export interface QuestStage {
+  stageNumber: number;
+  titleEn: string;
+  titleTh: string;
+  descriptionEn: string;
+  descriptionTh: string;
+  approaches?: QuestApproach[];
+  chosenApproachId?: string;
+  isCompleted: boolean;
+}
 
 export interface Quest {
   id: string;
@@ -380,6 +446,14 @@ export interface Quest {
   isMainQuest: boolean;
   isCompanionQuest?: boolean;
   companionId?: string;
+  currentStage?: number;
+  maxStages?: number;
+  stages?: QuestStage[];
+  chosenBranch?: string;
+  outcome?: 'triumph' | 'partial_success' | 'compromised' | 'failed';
+  consequenceEn?: string;
+  consequenceTh?: string;
+  factionAlignments?: { factionId: string; change: number }[];
 }
 
 export interface CombatLogEntry {
@@ -424,6 +498,8 @@ export interface GameSaveData {
   unlockedCodexIds: string[];
   campConversationIndex: number;
   worldTimeOfDay?: 'morning' | 'afternoon' | 'evening' | 'night';
+  aetherResonance?: number;
+  worldState?: import('./worldState').WorldState;
   combatState?: {
     enemy: Enemy;
     isPlayerTurn: boolean;

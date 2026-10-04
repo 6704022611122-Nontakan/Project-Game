@@ -20,35 +20,44 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   const t = translations[language];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/95 backdrop-blur-md animate-fade-in select-none">
-      <div className="w-full max-w-md bg-gradient-to-b from-red-950 via-slate-950 to-black rounded-2xl border-2 border-red-700/60 p-7 shadow-[0_0_60px_rgba(220,38,38,0.4)] flex flex-col items-center gap-5 text-center">
-        <div className="w-20 h-20 rounded-full bg-red-950/80 border-2 border-red-500 flex items-center justify-center text-4xl shadow-inner animate-pulse">
-          <Skull className="w-10 h-10 text-red-500" />
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-sm animate-fade-in select-none">
+      <div className="w-full max-w-md pixel-box-wood border-4 border-[#120803] p-6 sm:p-7 shadow-[0_0_60px_rgba(0,0,0,0.95)] flex flex-col items-center gap-5 text-center relative overflow-hidden">
+        {/* Metal Rivets */}
+        <div className="pixel-rivet absolute top-2 left-2" />
+        <div className="pixel-rivet absolute top-2 right-2" />
+        <div className="pixel-rivet absolute bottom-2 left-2" />
+        <div className="pixel-rivet absolute bottom-2 right-2" />
+
+        <div className="w-16 h-16 bg-[#1a0808] border-2 border-red-700 flex items-center justify-center text-4xl shadow-inner animate-pulse">
+          <Skull className="w-8 h-8 text-red-500" />
         </div>
 
         <div>
-          <h2 className="text-2xl sm:text-3xl font-black text-red-400 font-['Cinzel',serif] tracking-wider">
+          <span className="font-pixel text-[10px] text-red-500 font-bold uppercase tracking-widest block mb-1">
+            ✦ DEFEATED IN COMBAT ✦
+          </span>
+          <h2 className="text-xl sm:text-2xl font-black text-red-400 font-['Cinzel',serif] tracking-wider drop-shadow-[0_2px_0_#000]">
             {t.fallenTitle}
           </h2>
-          <p className="text-xs sm:text-sm text-slate-400 mt-2 leading-relaxed font-['Noto_Sans_Thai',sans-serif]">
+          <p className="text-xs sm:text-sm text-stone-300 mt-2 leading-relaxed font-sans">
             {t.fallenDesc}
           </p>
         </div>
 
-        <div className="w-full flex flex-col gap-2.5 pt-3">
+        <div className="w-full flex flex-col gap-2.5 pt-2">
           {hasSave && (
             <button
               onClick={() => { soundManager.playClick(); onRetry(); }}
-              className="w-full py-3 px-5 rounded-xl bg-gradient-to-r from-red-700 to-red-900 hover:from-red-600 hover:to-red-800 text-white font-bold text-sm shadow-lg transition flex items-center justify-center gap-2 font-['Cinzel',serif]"
+              className="w-full py-2.5 px-4 pixel-btn-red text-red-100 font-bold text-xs shadow-lg transition flex items-center justify-center gap-2 font-pixel"
             >
-              <FolderOpen className="w-4 h-4" />
+              <FolderOpen className="w-4 h-4 text-red-300" />
               <span>{t.tryAgainSave}</span>
             </button>
           )}
 
           <button
             onClick={() => { soundManager.playClick(); onRestart(); }}
-            className="w-full py-2.5 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 font-semibold text-xs transition flex items-center justify-center gap-2"
+            className="w-full py-2 px-4 pixel-btn-stone text-stone-300 font-bold text-xs transition flex items-center justify-center gap-2 font-pixel"
           >
             <RotateCcw className="w-4 h-4" />
             <span>{t.restartGame}</span>

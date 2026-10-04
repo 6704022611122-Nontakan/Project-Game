@@ -25,7 +25,8 @@ import {
   Flame,
   CheckCircle2,
   BookOpen,
-  Dices
+  Dices,
+  LogOut
 } from 'lucide-react';
 
 interface TitleScreenProps {
@@ -55,6 +56,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   // Character Creation States
   const [isCreatingHero, setIsCreatingHero] = useState(false);
   const [showNewGameModal, setShowNewGameModal] = useState(false);
+  const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [creationStep, setCreationStep] = useState<'race' | 'class' | 'background' | 'visuals' | 'summary'>('race');
   const [selectedRace, setSelectedRace] = useState<RaceId>('human');
   const [selectedClass, setSelectedClass] = useState<ExpandedClassId>('fighter');
@@ -128,6 +130,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     const startingWeapon = GAME_ITEMS[classDef.startingWeaponId] || GAME_ITEMS.iron_sword;
     const startingArmor = GAME_ITEMS[classDef.startingArmorId] || GAME_ITEMS.leather_armor;
 
+    const startingAetherResonance = selectedRace === 'elf' ? 25 
+      : (selectedRace === 'dragonborn' ? 20 
+      : (selectedRace === 'tiefling' ? 18 : 10));
+
     const hero: PlayerStats = {
       id: 'player',
       name,
@@ -157,7 +163,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       equippedArmor: startingArmor,
       formation: classDef.preferredFormation,
       portrait: raceDef.icon,
-      pixelConfig: pixelConfig
+      pixelConfig: pixelConfig,
+      aetherResonance: startingAetherResonance,
+      backgroundPassiveId: selectedBackground,
+      uniqueKnowledge: [
+        isTh ? (bgDef.uniqueKnowledgeTh || '') : (bgDef.uniqueKnowledgeEn || '')
+      ]
     };
 
     onStartGame(hero);
@@ -507,6 +518,58 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 <span>{isTh ? 'ตั้งค่า' : 'SETTINGS'}</span>
               </button>
             </div>
+
+            {/* Exit Game Button */}
+            <button
+              onClick={() => {
+                soundManager.playClick();
+                setShowExitConfirm(true);
+              }}
+              className="pixel-btn py-2.5 px-4 bg-stone-950/70 hover:bg-stone-900 border border-stone-800 text-stone-400 hover:text-red-300 text-xs font-pixel flex items-center justify-center gap-2 transition"
+            >
+              <LogOut className="w-3.5 h-3.5 text-stone-500" />
+              <span>{isTh ? 'ออกจากเกม (EXIT GAME)' : 'EXIT GAME'}</span>
+            </button>
+
+            {/* Safe In-Game Exit Notice Modal */}
+            {showExitConfirm && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-fade-in select-none">
+                <div className="w-full max-w-md pixel-box-wood p-6 relative flex flex-col items-center gap-4 text-center border-4 border-[#120803] shadow-2xl">
+                  <div className="pixel-rivet absolute top-2 left-2" />
+                  <div className="pixel-rivet absolute top-2 right-2" />
+                  <div className="pixel-rivet absolute bottom-2 left-2" />
+                  <div className="pixel-rivet absolute bottom-2 right-2" />
+
+                  <div className="w-12 h-12 bg-stone-900 border-2 border-amber-600 flex items-center justify-center text-2xl shadow">
+                    <LogOut className="w-6 h-6 text-amber-400" />
+                  </div>
+
+                  <div>
+                    <h3 className="font-pixel text-base sm:text-lg text-amber-200 font-bold mb-1">
+                      {isTh ? 'ปิดเกม / ออกจากเกม' : 'EXIT CHRONICLES OF AETHERIA'}
+                    </h3>
+                    <p className="text-xs text-stone-300 font-['Noto_Sans_Thai',sans-serif] leading-relaxed">
+                      {isTh
+                        ? 'ข้อมูลความคืบหน้าของท่านปลอดภัยแล้ว หากต้องการออกจากเกม กรุณาปิดแท็บหรือหน้าต่างเบราว์เซอร์นี้'
+                        : 'Your progress is safely stored. To exit the game completely, please close this browser tab or window.'}
+                    </p>
+                  </div>
+
+                  <button
+                    onClick={() => {
+                      soundManager.playClick();
+                      setShowExitConfirm(false);
+                      try {
+                        window.close();
+                      } catch {}
+                    }}
+                    className="pixel-btn-gold py-2.5 px-6 text-xs font-bold uppercase tracking-wider"
+                  >
+                    {isTh ? 'รับทราบ / ปิดหน้าต่างนี้' : 'UNDERSTOOD / CLOSE'}
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* 9 PIXEL CHARACTERS GUILD ROSTER PLAQUE */}
             <div className="mt-4 p-4 pixel-box-wood relative">
