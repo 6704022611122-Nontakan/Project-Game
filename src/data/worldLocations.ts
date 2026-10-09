@@ -537,3 +537,45 @@ export function isRegionUnlocked(regionId: string, gameState: GameSaveData): boo
 
   return false;
 }
+
+/**
+ * Checks if a sub-location within a region is accessible to explore.
+ */
+export function isSubLocationUnlocked(
+  loc: WorldSubLocation,
+  gameState: GameSaveData,
+  worldState?: WorldState
+): boolean {
+  const ws = worldState || gameState.worldState;
+
+  // Secret location check
+  if (loc.isSecret) {
+    const reqShortcut = loc.unlockPrerequisites?.requiredShortcutId || `shortcut_${loc.id}`;
+    const hasShortcut = ws?.unlockedShortcuts?.includes(reqShortcut) ||
+      ws?.unlockedShortcuts?.includes(loc.id);
+    if (!hasShortcut && !loc.unlockPrerequisites?.minFactionRep) {
+      return false;
+    }
+  }
+
+  if (loc.unlockPrerequisites) {
+    const p = loc.unlockPrerequisites;
+    if (p.requiredFlags && p.requiredFlags.length > 0) {
+      const hasAllFlags = p.requiredFlags.every(f => Boolean(gameState.storyFlags?.[f]));
+      if (!hasAllFlags) return false;
+    }
+    if (p.requiredQuestId) {
+      const q = gameState.quests?.[p.requiredQuestId];
+      if (!q || q.status !== 'completed') return false;
+    }
+    if (p.requiredShortcutId) {
+      if (!ws?.unlockedShortcuts?.includes(p.requiredShortcutId)) return false;
+    }
+    if (p.minFactionRep) {
+      const rep = gameState.reputation?.[p.minFactionRep.factionId] ?? 0;
+      if (rep < p.minFactionRep.minRep) return false;
+    }
+  }
+
+  return true;
+}

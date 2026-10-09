@@ -746,5 +746,53 @@ export const GAME_ITEMS: Record<string, Item> = {
     defBonus: 3,
     acBonus: 3,
     price: 50
+  },
+
+  torch: {
+    id: 'torch',
+    nameKey: 'item_torch',
+    nameFallbackEn: 'Pitch Pine Torch',
+    nameFallbackTh: 'คบเพลิงไม้สน (Torch)',
+    descriptionKey: 'desc_torch',
+    descFallbackEn: 'Illuminates pitch-black caves and dungeons, removing Disadvantage for races without Darkvision.',
+    descFallbackTh: 'ส่องสว่างในถ้ำมืดและดันเจี้ยน ช่วยลบล้างข้อเสียเปรียบ (Disadvantage) ให้เผ่าพันธุ์ที่ไม่มี Darkvision',
+    loreEn: 'Treated with dry resin and animal fat to burn steadfastly even through subterranean drafts.',
+    loreTh: 'ชุบด้วยยางสนแห้งและไขสัตว์ เผาไหม้ได้ยาวนานแม้ในอุโมงค์ใต้ดินที่มีลมกรรโชก',
+    type: 'quest',
+    rarity: 'common',
+    icon: '🔥',
+    price: 5
+  },
+
+  adventurers_lantern: {
+    id: 'adventurers_lantern',
+    nameKey: 'item_lantern',
+    nameFallbackEn: "Guild Scout's Bullseye Lantern",
+    nameFallbackTh: 'โคมไฟส่องสว่างนักสำรวจ (Scout Lantern)',
+    descriptionKey: 'desc_lantern',
+    descFallbackEn: 'Projects a sharp beam of light into darkness, revealing hidden traps and hazards in dungeons.',
+    descFallbackTh: 'ฉายลำแสงส่องทางในความมืด ช่วยเปิดเผยกับดักและสิ่งเร้นลับในดันเจี้ยน',
+    loreEn: 'Crafted with polished silver reflectors and tempered brass by Eldermoor tinkerers.',
+    loreTh: 'หลอมจากทองเหลืองอบชุบและแผ่นสะท้อนเงินขัดเงาโดยช่างประดิษฐ์แห่งเอลเดอร์มัวร์',
+    type: 'quest',
+    rarity: 'uncommon',
+    icon: '🏮',
+    price: 35
+  },
+
+  everburning_crystal: {
+    id: 'everburning_crystal',
+    nameKey: 'item_everburning_crystal',
+    nameFallbackEn: 'Everburning Aether Crystal',
+    nameFallbackTh: 'ผลึกเอเธอร์แสงนิรันดร์ (Everburning Crystal)',
+    descriptionKey: 'desc_everburning_crystal',
+    descFallbackEn: 'Radiates gentle celestial luminescence without heat or smoke. Permanently lights your party.',
+    descFallbackTh: 'เปล่งแสงเอเธอร์สว่างนวลตาโดยไม่มีความร้อนหรือควัน ส่องสว่างให้ปาร์ตี้อย่างถาวร',
+    loreEn: 'An enchanted shard harvested from the ancient spires before the Cataclysm.',
+    loreTh: 'เศษผลึกมนตราที่เก็บกู้มาจากยอดหอคอยโบราณตั้งแต่ยุคก่อนมหันตภัย',
+    type: 'quest',
+    rarity: 'rare',
+    icon: '💎',
+    price: 120
   }
 };

@@ -12,7 +12,7 @@ import {
   SharedWorldState,
   PersonalQuest
 } from '../../types/multiplayer';
-import { PlayerStats, ExpandedClassId, RaceId } from '../../types/game';
+import { PlayerStats, ExpandedClassId, RaceId, Companion } from '../../types/game';
 import { CLASS_PERSONAL_QUEST_TEMPLATES } from '../../data/personalQuests';
 import { SECRET_INFORMATION_POOL } from '../../data/classPerceptions';
 
@@ -37,6 +37,7 @@ export class PartySessionManager {
   public onWorldStateSync?: (worldState: any) => void;
   public onQuestSync?: (questId: string, questData: any) => void;
   public onCombatStateSync?: (combatState: any) => void;
+  public onCompanionStateSync?: (partyCompanions: Companion[]) => void;
 
   public currentSession: OnlinePartySession;
 
@@ -437,6 +438,17 @@ export class PartySessionManager {
         }
       });
 
+      this.eventSource.addEventListener('COMPANION_STATE_SYNC', (event: any) => {
+        try {
+          const { partyCompanions } = JSON.parse(event.data);
+          if (partyCompanions) {
+            this.onCompanionStateSync?.(partyCompanions);
+          }
+        } catch (e) {
+          console.error('Failed to parse COMPANION_STATE_SYNC:', e);
+        }
+      });
+
       this.eventSource.onerror = () => {
         // SSE disconnected, will auto-reconnect
       };
@@ -740,6 +752,40 @@ export class PartySessionManager {
     }
   }
 
+  public async syncWorldState(worldState: any, decisionNote?: any) {
+    if (!this.isOnline || !this.partyCode) return;
+    if (this.backendMode === 'authoritative_server') {
+      try {
+        await fetch(`/api/multiplayer/rooms/${this.partyCode}/world-sync`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ worldState, decisionNote })
+        });
+      } catch (err) {
+        console.error('Failed to sync world state with server:', err);
+      }
+    } else {
+      this.broadcastLocal('WORLD_STATE_SYNC', { worldState });
+    }
+  }
+
+  public async syncCompanionState(partyCompanions: Companion[]) {
+    if (!this.isOnline || !this.partyCode) return;
+    if (this.backendMode === 'authoritative_server') {
+      try {
+        await fetch(`/api/multiplayer/rooms/${this.partyCode}/companion-sync`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ partyCompanions })
+        });
+      } catch (err) {
+        console.error('Failed to sync companion state with server:', err);
+      }
+    } else {
+      this.broadcastLocal('COMPANION_STATE_SYNC', { partyCompanions });
+    }
+  }
+
   public async sendPartyPing(icon: string, messageEn: string, messageTh: string) {
     const sender = this.currentSession.players.find(p => p.id === this.localPlayerId);
     const ping = {
@@ -910,6 +956,13 @@ export class PartySessionManager {
       case 'WORLD_STATE_SYNC': {
         this.currentSession.worldState = msg.payload.worldState;
         this.notify();
+        break;
+      }
+
+      case 'COMPANION_STATE_SYNC': {
+        if (msg.payload.partyCompanions) {
+          this.onCompanionStateSync?.(msg.payload.partyCompanions);
+        }
         break;
       }
     }

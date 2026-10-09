@@ -19,6 +19,9 @@ import {
 import { GAME_ITEMS } from '../data/items';
 import { ENEMY_TEMPLATES } from '../data/enemies';
 import { CompanionAIEngine } from './companionAI';
+import { StatusEffectEngine } from './statusEffectEngine';
+
+export { StatusEffectEngine };
 
 export interface CombatActionResolution {
   playerDamageDealt?: number;
@@ -268,11 +271,6 @@ export class CombatEngine {
           });
         }
       });
-
-      // Decrement duration
-      player.statusEffects = player.statusEffects
-        .map(s => ({ ...s, duration: s.duration - 1 }))
-        .filter(s => s.duration > 0);
     }
 
     // 2. Tick party status effects
@@ -299,8 +297,8 @@ export class CombatEngine {
       return { logEntries: logs, isTurnSkipped: true, reason: 'downed' };
     }
 
-    // Check Frozen
-    const isFrozen = player.statusEffects.some(s => s.type === 'frozen');
+    // 3. Check Incapacitated conditions BEFORE decrementing, so 1-turn status takes full effect!
+    const isFrozen = player.statusEffects && player.statusEffects.some(s => s.type === 'frozen');
     if (isFrozen) {
       logs.push({
         id: Math.random().toString(),
@@ -309,11 +307,14 @@ export class CombatEngine {
         textTh: `❄️ [แช่แข็ง] น้ำแข็งเกาะกุมร่างจนขยับไม่ได้ คุณเสียเทิร์นนี้!`,
         timestamp: Date.now()
       });
+      // Decrement duration as turn was consumed
+      player.statusEffects = player.statusEffects!
+        .map(s => ({ ...s, duration: s.duration - 1 }))
+        .filter(s => s.duration > 0);
       return { logEntries: logs, isTurnSkipped: true, reason: 'frozen' };
     }
 
-    // Check Stunned
-    const isStunned = player.statusEffects.some(s => s.type === 'stunned');
+    const isStunned = player.statusEffects && player.statusEffects.some(s => s.type === 'stunned');
     if (isStunned) {
       logs.push({
         id: Math.random().toString(),
@@ -322,7 +323,18 @@ export class CombatEngine {
         textTh: `💫 [มึนงง] ศีรษะกระแทกอย่างแรงจนสายตาพร่ามัว ข้ามเทิร์นนี้!`,
         timestamp: Date.now()
       });
+      // Decrement duration as turn was consumed
+      player.statusEffects = player.statusEffects!
+        .map(s => ({ ...s, duration: s.duration - 1 }))
+        .filter(s => s.duration > 0);
       return { logEntries: logs, isTurnSkipped: true, reason: 'stunned' };
+    }
+
+    // 4. Decrement duration for active player statuses on normal turn
+    if (player.statusEffects && player.statusEffects.length > 0) {
+      player.statusEffects = player.statusEffects
+        .map(s => ({ ...s, duration: s.duration - 1 }))
+        .filter(s => s.duration > 0);
     }
 
     return { logEntries: logs, isTurnSkipped: false };
@@ -840,7 +852,7 @@ export class CombatEngine {
         if (statusType === 'frozen') {
           // 50% chance for full Freeze (turn loss), 50% for Slow (sluggish)
           if (Math.random() < 0.5) {
-            enemy.statusEffects.push({ type: 'frozen', duration: 1, power: 3 });
+            StatusEffectEngine.addStatusEffect(enemy, { type: 'frozen', duration: 1, power: 3 });
             logs.push({
               id: Math.random().toString(),
               type: 'status',
@@ -849,7 +861,7 @@ export class CombatEngine {
               timestamp: Date.now()
             });
           } else {
-            enemy.statusEffects.push({ type: 'slowed', duration: 2, power: 0 });
+            StatusEffectEngine.addStatusEffect(enemy, { type: 'slowed', duration: 2, power: 0 });
             logs.push({
               id: Math.random().toString(),
               type: 'status',
@@ -859,7 +871,7 @@ export class CombatEngine {
             });
           }
         } else if (statusType === 'stunned') {
-          enemy.statusEffects.push({ type: 'stunned', duration: 1, power: 0 });
+          StatusEffectEngine.addStatusEffect(enemy, { type: 'stunned', duration: 1, power: 0 });
           logs.push({
             id: Math.random().toString(),
             type: 'status',
@@ -868,7 +880,7 @@ export class CombatEngine {
             timestamp: Date.now()
           });
         } else if (statusType === 'burning') {
-          enemy.statusEffects.push({ type: 'burning', duration: 2, power: 5 });
+          StatusEffectEngine.addStatusEffect(enemy, { type: 'burning', duration: 2, power: 5 });
           logs.push({
             id: Math.random().toString(),
             type: 'status',
@@ -877,7 +889,7 @@ export class CombatEngine {
             timestamp: Date.now()
           });
         } else if (statusType === 'poison') {
-          enemy.statusEffects.push({ type: 'poison', duration: 3, power: 4 });
+          StatusEffectEngine.addStatusEffect(enemy, { type: 'poison', duration: 3, power: 4 });
           logs.push({
             id: Math.random().toString(),
             type: 'status',
@@ -886,7 +898,7 @@ export class CombatEngine {
             timestamp: Date.now()
           });
         } else {
-          enemy.statusEffects.push({ type: statusType, duration, power: 3 });
+          StatusEffectEngine.addStatusEffect(enemy, { type: statusType, duration, power: 3 });
         }
       }
     }
@@ -1006,7 +1018,7 @@ export class CombatEngine {
 
       // Status Infliction
       if (skill.inflictsStatus && Math.random() <= (skill.statusChance || 0.75)) {
-        curEnemy.statusEffects.push({
+        StatusEffectEngine.addStatusEffect(curEnemy, {
           type: skill.inflictsStatus,
           duration: skill.statusDuration || 2,
           power: 4
@@ -1478,10 +1490,10 @@ export class CombatEngine {
 
       target.hp = Math.max(0, target.hp - finalDmg);
 
-      // Enemy Status Infliction on Target
+      // Enemy Status Infliction on Target (Normalized through StatusEffectEngine)
       if (enemy.id.includes('frost_drake') || enemy.id.includes('malakor')) {
-        if (Math.random() < 0.60 && !target.statusEffects.some(s => s.type === 'slowed')) {
-          target.statusEffects.push({ type: 'slowed', duration: 2, power: 0 });
+        if (Math.random() < 0.60) {
+          StatusEffectEngine.addStatusEffect(target, { type: 'slowed', duration: 2, power: 0 });
           logs.push({
             id: Math.random().toString(),
             type: 'status',
@@ -1490,8 +1502,8 @@ export class CombatEngine {
             timestamp: Date.now()
           });
         }
-        if (enemy.id.includes('malakor') && Math.random() < 0.35 && !target.statusEffects.some(s => s.type === 'frozen')) {
-          target.statusEffects.push({ type: 'frozen', duration: 1, power: 0 });
+        if (enemy.id.includes('malakor') && Math.random() < 0.35) {
+          StatusEffectEngine.addStatusEffect(target, { type: 'frozen', duration: 1, power: 0 });
           logs.push({
             id: Math.random().toString(),
             type: 'status',
@@ -1501,8 +1513,8 @@ export class CombatEngine {
           });
         }
       } else if (enemy.id.includes('goblin') || enemy.id.includes('cavern_slime')) {
-        if (Math.random() < 0.60 && !target.statusEffects.some(s => s.type === 'poison')) {
-          target.statusEffects.push({ type: 'poison', duration: 3, power: 3 });
+        if (Math.random() < 0.60) {
+          StatusEffectEngine.addStatusEffect(target, { type: 'poison', duration: 3, power: 3 });
           logs.push({
             id: Math.random().toString(),
             type: 'status',
@@ -1511,8 +1523,8 @@ export class CombatEngine {
             timestamp: Date.now()
           });
         }
-        if (enemy.id.includes('cavern_slime') && Math.random() < 0.50 && !target.statusEffects.some(s => s.type === 'slowed')) {
-          target.statusEffects.push({ type: 'slowed', duration: 2, power: 0 });
+        if (enemy.id.includes('cavern_slime') && Math.random() < 0.50) {
+          StatusEffectEngine.addStatusEffect(target, { type: 'slowed', duration: 2, power: 0 });
           logs.push({
             id: Math.random().toString(),
             type: 'status',
@@ -1522,8 +1534,8 @@ export class CombatEngine {
           });
         }
       } else if (enemy.id.includes('wolf') || enemy.id.includes('bone_archer')) {
-        if (Math.random() < 0.55 && !target.statusEffects.some(s => s.type === 'bleeding')) {
-          target.statusEffects.push({ type: 'bleeding', duration: 2, power: 3 });
+        if (Math.random() < 0.55) {
+          StatusEffectEngine.addStatusEffect(target, { type: 'bleeding', duration: 2, power: 3 });
           logs.push({
             id: Math.random().toString(),
             type: 'status',
@@ -1533,8 +1545,8 @@ export class CombatEngine {
           });
         }
       } else if (enemy.id.includes('troll') || enemy.id.includes('harpy') || enemy.id.includes('hollow_warden')) {
-        if (Math.random() < 0.50 && !target.statusEffects.some(s => s.type === 'stunned')) {
-          target.statusEffects.push({ type: 'stunned', duration: 1, power: 0 });
+        if (Math.random() < 0.50) {
+          StatusEffectEngine.addStatusEffect(target, { type: 'stunned', duration: 1, power: 0 });
           logs.push({
             id: Math.random().toString(),
             type: 'status',
@@ -1544,8 +1556,8 @@ export class CombatEngine {
           });
         }
       } else if (enemy.id.includes('lich') || enemy.id.includes('cultist')) {
-        if (Math.random() < 0.45 && !target.statusEffects.some(s => s.type === 'cursed')) {
-          target.statusEffects.push({ type: 'cursed', duration: 2, power: 0 });
+        if (Math.random() < 0.45) {
+          StatusEffectEngine.addStatusEffect(target, { type: 'cursed', duration: 2, power: 0 });
           logs.push({
             id: Math.random().toString(),
             type: 'status',
@@ -1555,8 +1567,8 @@ export class CombatEngine {
           });
         }
       } else if (enemy.id.includes('basilisk')) {
-        if (Math.random() < 0.65 && !target.statusEffects.some(s => s.type === 'slowed')) {
-          target.statusEffects.push({ type: 'slowed', duration: 3, power: 0 });
+        if (Math.random() < 0.65) {
+          StatusEffectEngine.addStatusEffect(target, { type: 'slowed', duration: 3, power: 0 });
           logs.push({
             id: Math.random().toString(),
             type: 'status',

@@ -8,6 +8,9 @@ import React from 'react';
 import { GameSaveData, Language } from '../types/game';
 import { StageDefinition, StageChoice, StageType } from '../types/stage';
 import { DETAILED_WORLD_REGIONS } from '../data/worldLocations';
+import { RacialAbilityEngine } from '../engine/racialAbilityEngine';
+import { CompanionIntelligenceEngine } from '../engine/companionIntelligenceEngine';
+import { COMPANION_TEMPLATES } from '../data/companions';
 import { soundManager } from '../audio/audioManager';
 import { handleModalWheel } from '../utils/scrollHelper';
 import { 
@@ -33,6 +36,7 @@ interface StageViewProps {
   onSelectChoice: (stage: StageDefinition, choice: StageChoice) => void;
   onOpenMap: () => void;
   isProcessing: boolean;
+  onTriggerDynamicDMEvent?: () => void;
 }
 
 export const StageView: React.FC<StageViewProps> = ({
@@ -41,7 +45,8 @@ export const StageView: React.FC<StageViewProps> = ({
   language,
   onSelectChoice,
   onOpenMap,
-  isProcessing
+  isProcessing,
+  onTriggerDynamicDMEvent
 }) => {
   const isTh = language === 'th';
   const regionDef = DETAILED_WORLD_REGIONS[stage.regionId];
@@ -114,6 +119,25 @@ export const StageView: React.FC<StageViewProps> = ({
     ? gameState.party.find(c => c.id === activeCompanionComment.companionId) 
     : null;
 
+  // Environmental lighting evaluation
+  const isDarkEnv = RacialAbilityEngine.isDarkEnvironment(stage);
+  const hasDarkvision = RacialAbilityEngine.hasDarkvision(gameState.player, gameState.party);
+  const hasLightSource = RacialAbilityEngine.hasLightSource(gameState.inventory);
+
+  // Contextual Party Banter
+  const partyKey = gameState.party.map(c => c.id).sort().join(',');
+  const ambientBanter = React.useMemo(() => {
+    if (gameState.party.length < 2) return null;
+    return CompanionIntelligenceEngine.getPartyBanter(
+      gameState.party,
+      { locationId: stage.locationId, regionId: stage.regionId, stageId: stage.id },
+      language
+    );
+  }, [stage.id, partyKey, language]);
+
+  const speaker1 = ambientBanter ? (COMPANION_TEMPLATES[ambientBanter.speaker1Id] || gameState.party.find(c => c.id === ambientBanter.speaker1Id)) : null;
+  const speaker2 = ambientBanter ? (COMPANION_TEMPLATES[ambientBanter.speaker2Id] || gameState.party.find(c => c.id === ambientBanter.speaker2Id)) : null;
+
   return (
     <div 
       onWheel={handleModalWheel}
@@ -147,6 +171,40 @@ export const StageView: React.FC<StageViewProps> = ({
           <span>{isTh ? 'เปิดแผนที่โลก' : 'World Map'}</span>
         </button>
       </div>
+
+      {/* Environmental Lighting Banner (if dark underground environment) */}
+      {isDarkEnv && (
+        <div className={`p-2.5 border-2 text-xs flex items-center justify-between gap-2 shadow-md ${
+          hasDarkvision
+            ? 'bg-purple-950/80 border-purple-500 text-purple-200'
+            : hasLightSource
+              ? 'bg-amber-950/80 border-amber-500 text-amber-200'
+              : 'bg-red-950/80 border-red-600 text-red-200 animate-pulse'
+        }`}>
+          <div className="flex items-center gap-2">
+            <span className="text-lg">{hasDarkvision ? '👁️' : hasLightSource ? '🔥' : '🌑'}</span>
+            <div>
+              <span className="font-pixel text-[11px] font-bold block uppercase">
+                {hasDarkvision
+                  ? (isTh ? 'ความสามารถเผ่าพันธุ์: สายตามองในความมืด (Darkvision Active)' : 'Racial Trait: Darkvision Active')
+                  : hasLightSource
+                    ? (isTh ? 'อุปกรณ์ส่องสว่าง: เปลวไฟคบเพลิงขับไล่ความมืด (Light Active)' : 'Equipment: Light Source Active')
+                    : (isTh ? 'สภาพแวดล้อม: ดันเจี้ยน/ถ้ำมืดสนิท (Pitch Darkness - Disadvantage)' : 'Environment: Pitch Darkness (Disadvantage without Darkvision or Torch)')}
+              </span>
+              <span className="text-[11px] opacity-90">
+                {hasDarkvision
+                  ? (isTh ? 'คุณหรือเพื่อนร่วมทีมมีสายตาพราย/ปีศาจ/คนแคระ ไม่เสียเปรียบในความมืด' : 'Your or companion racial eyesight pierces gloom without penalty.')
+                  : hasLightSource
+                    ? (isTh ? 'คบเพลิงหรือโคมไฟส่องทางช่วยลบล้างข้อเสียเปรียบในการทดสอบ' : 'Carried torch or lantern safely dispels darkness disadvantage.')
+                    : (isTh ? 'ไม่มี Darkvision หรือคบเพลิง การตรวจการณ์และทอยเต๋าจะติด Disadvantage' : 'Lack of darkvision or torches imposes Disadvantage on perception and physical checks.')}
+              </span>
+            </div>
+          </div>
+          <span className="font-pixel text-[10px] px-2 py-0.5 border uppercase font-bold shrink-0">
+            {hasDarkvision ? 'CLEAR SIGHT' : hasLightSource ? 'ILLUMINATED' : 'DISADVANTAGE'}
+          </span>
+        </div>
+      )}
 
       {/* 2. Main Narrative & Speaker Parchment Box */}
       <div className="pixel-box-parchment p-5 sm:p-7 relative border-4 border-[#3d1d0c] shadow-2xl flex flex-col gap-4">
@@ -199,17 +257,72 @@ export const StageView: React.FC<StageViewProps> = ({
             </div>
           </div>
         )}
+
+        {/* Ambient Contextual Party Banter */}
+        {ambientBanter && speaker1 && speaker2 && (
+          <div className="bg-[#100803] border-2 border-indigo-700/60 p-3 rounded-lg flex flex-col gap-2 shadow-lg animate-fade-in">
+            <div className="flex items-center justify-between border-b border-[#2b170c] pb-1">
+              <span className="text-[10px] font-pixel text-indigo-300 font-bold uppercase flex items-center gap-1.5">
+                <span>💬</span>
+                <span>{isTh ? 'บทสนทนาระหว่างสหายร่วมรบ (Party Banter)' : 'Party Banter'}</span>
+              </span>
+              <span className="text-[9px] font-pixel text-stone-500 uppercase">Aetheria Campfire Echo</span>
+            </div>
+            <div className="flex flex-col gap-2 text-xs">
+              <div className="flex items-start gap-2">
+                <span className="font-pixel text-[11px] font-bold text-amber-300 shrink-0 flex items-center gap-1">
+                  <span>{speaker1.portrait}</span>
+                  <span>{speaker1.name.split(' ')[0]}:</span>
+                </span>
+                <span className="text-stone-200 italic font-['Noto_Sans_Thai',sans-serif]">
+                  "{isTh ? ambientBanter.speaker1TextTh : ambientBanter.speaker1TextEn}"
+                </span>
+              </div>
+              <div className="flex items-start gap-2 pl-3">
+                <span className="font-pixel text-[11px] font-bold text-cyan-300 shrink-0 flex items-center gap-1">
+                  <span>{speaker2.portrait}</span>
+                  <span>{speaker2.name.split(' ')[0]}:</span>
+                </span>
+                <span className="text-stone-300 italic font-['Noto_Sans_Thai',sans-serif]">
+                  "{isTh ? ambientBanter.speaker2TextTh : ambientBanter.speaker2TextEn}"
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 3. Action Choices Section */}
       <div className="flex flex-col gap-2.5 pt-1">
-        <span className="font-pixel text-xs text-amber-300 uppercase tracking-widest font-bold px-1 flex items-center gap-1.5">
-          <span>⚔️</span>
-          <span>{isTh ? 'เลือกการกระทำ / ตัดสินใจเชิงยุทธวิธี:' : 'CHOOSE YOUR ACTION / TACTICAL DECISION:'}</span>
-        </span>
+        <div className="flex items-center justify-between px-1 flex-wrap gap-2">
+          <span className="font-pixel text-xs text-amber-300 uppercase tracking-widest font-bold flex items-center gap-1.5">
+            <span>⚔️</span>
+            <span>{isTh ? 'เลือกการกระทำ / ตัดสินใจเชิงยุทธวิธี:' : 'CHOOSE YOUR ACTION / TACTICAL DECISION:'}</span>
+          </span>
+          {onTriggerDynamicDMEvent && (
+            <button
+              type="button"
+              disabled={isProcessing}
+              onClick={() => {
+                soundManager.playClick();
+                onTriggerDynamicDMEvent();
+              }}
+              className="pixel-btn px-2.5 py-1 bg-gradient-to-r from-purple-950 to-indigo-950 hover:from-purple-900 hover:to-indigo-900 border border-purple-400 text-purple-200 text-[10px] font-pixel flex items-center gap-1.5 shadow"
+              title={isTh ? 'ทอยเหตุการณ์แบบสุ่มจากผู้คุมเกม (Dynamic DM)' : 'Encounter Dynamic Dungeon Master Event'}
+            >
+              <span>🎲</span>
+              <span>{isTh ? 'เหตุการณ์ Dynamic DM' : 'Dynamic DM Event'}</span>
+            </button>
+          )}
+        </div>
 
         <div className="grid grid-cols-1 gap-2.5">
           {stage.availableChoices.map((choice) => {
+            // Check if choice was already consumed
+            if (choice.hideIfConsumed && gameState.consumedChoiceIds?.includes(choice.id)) {
+              return null;
+            }
+
             // Check condition restrictions
             const isConditionMet = !choice.requiredConditions || choice.requiredConditions(gameState);
             const isCompanionMet = !choice.requiredCompanionId || gameState.party.some(c => c.id === choice.requiredCompanionId);
@@ -218,6 +331,8 @@ export const StageView: React.FC<StageViewProps> = ({
             const isItemMet = !choice.requiredItem || gameState.inventory.some(i => i.id === choice.requiredItem && (i.quantity ?? 1) > 0);
 
             const isAllowed = isConditionMet && isCompanionMet && isClassMet && isFactionMet && isItemMet;
+            const checkEval = choice.diceCheck ? RacialAbilityEngine.evaluateCheckModifiers(stage, choice.diceCheck, gameState) : null;
+            const hasFailForward = Boolean(choice.failForward || choice.failureOutcome?.failForward);
 
             // If not met, gray out or show lock badge
             return (
@@ -236,7 +351,7 @@ export const StageView: React.FC<StageViewProps> = ({
               >
                 {/* Header line of choice: Icon + Tag badges */}
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-lg">{choice.icon || (choice.diceCheck ? '🎲' : '▸')}</span>
                     {choice.tag && (
                       <span className={`px-2 py-0.5 text-[10px] font-pixel font-bold uppercase border ${
@@ -247,20 +362,53 @@ export const StageView: React.FC<StageViewProps> = ({
                         {choice.tag}
                       </span>
                     )}
+                    {checkEval?.advantage && (
+                      <span className="px-2 py-0.5 bg-emerald-950 border border-emerald-500 text-emerald-300 font-pixel text-[10px] uppercase font-bold animate-pulse">
+                        ⚖️ {isTh ? 'ได้เปรียบ (Advantage)' : 'Advantage'}
+                      </span>
+                    )}
+                    {checkEval?.disadvantage && (
+                      <span className="px-2 py-0.5 bg-red-950 border border-red-500 text-red-300 font-pixel text-[10px] uppercase font-bold animate-pulse">
+                        ⚠️ {isTh ? 'เสียเปรียบ (Disadvantage)' : 'Disadvantage'}
+                      </span>
+                    )}
                     {choice.requiredCompanionId && (
                       <span className="px-2 py-0.5 bg-indigo-950 border border-indigo-500 text-indigo-300 font-pixel text-[10px]">
                         COMPANION
                       </span>
                     )}
+                    {choice.companionDisagreement && gameState.party.some(c => c.id === choice.companionDisagreement!.companionId) && (
+                      <span className="px-2 py-0.5 bg-rose-950 border border-rose-500 text-rose-300 font-pixel text-[10px] uppercase font-bold flex items-center gap-1">
+                        <span>⚠️</span>
+                        <span>
+                          {COMPANION_TEMPLATES[choice.companionDisagreement.companionId]?.name || choice.companionDisagreement.companionId}{' '}
+                          {isTh ? 'ไม่เห็นพ้อง' : 'Objects'}
+                        </span>
+                      </span>
+                    )}
                   </div>
 
-                  {choice.failForward && (
+                  {hasFailForward && (
                     <span className="text-[10px] text-emerald-400 font-pixel flex items-center gap-1">
                       <span>✓</span>
                       <span>{isTh ? 'มีทางไปต่อเสมอ (Fail-Forward)' : 'Fail-Forward'}</span>
                     </span>
                   )}
                 </div>
+
+                {/* Racial trait contextual cue if active on this check */}
+                {checkEval && (checkEval.racialTraitNoteTh || checkEval.environmentalNoteTh) && (
+                  <div className="text-[11px] text-amber-300/90 font-serif italic">
+                    ✦ {isTh ? (checkEval.racialTraitNoteTh || checkEval.environmentalNoteTh) : (checkEval.racialTraitNoteEn || checkEval.environmentalNoteEn)}
+                  </div>
+                )}
+
+                {/* Companion Disagreement Objection Quote */}
+                {choice.companionDisagreement && gameState.party.some(c => c.id === choice.companionDisagreement!.companionId) && (
+                  <div className="text-[11px] text-rose-300/90 font-serif italic border-l-2 border-rose-500/80 pl-2 bg-rose-950/30 py-0.5 rounded-r">
+                    ⚠️ {COMPANION_TEMPLATES[choice.companionDisagreement.companionId]?.name || choice.companionDisagreement.companionId}: "{isTh ? choice.companionDisagreement.dialogTh : choice.companionDisagreement.dialogEn}"
+                  </div>
+                )}
 
                 {/* Choice Text */}
                 <span className="text-xs sm:text-sm font-bold text-amber-100 font-pixel group-hover:text-amber-300">

@@ -10,6 +10,8 @@ import { StageDefinition, StageChoice, StageOutcome } from '../types/stage';
 import { STAGE_REGISTRY } from '../data/stages';
 import { WorldStateEngine } from './worldStateEngine';
 import { GAME_ITEMS } from '../data/items';
+import { COMPREHENSIVE_QUESTS } from '../data/quests';
+import { CompanionIntelligenceEngine } from './companionIntelligenceEngine';
 
 export class StageEngine {
   /**
@@ -154,7 +156,18 @@ export class StageEngine {
     storyNodeId?: string;
   } {
     let nextState = { ...gameState };
-    let ws = WorldStateEngine.ensureWorldState(nextState);
+    const baseWs = WorldStateEngine.ensureWorldState(nextState);
+    let ws = {
+      ...baseWs,
+      npcRoster: { ...baseWs.npcRoster },
+      factionControl: { ...baseWs.factionControl },
+      factionInfluence: { ...baseWs.factionInfluence },
+      majorEnemiesDefeated: [...baseWs.majorEnemiesDefeated],
+      activeEvents: [...baseWs.activeEvents],
+      unlockedShortcuts: [...baseWs.unlockedShortcuts],
+      completedQuestOutcomes: { ...baseWs.completedQuestOutcomes },
+      playerDecisions: [...baseWs.playerDecisions]
+    };
     const toasts: string[] = [];
 
     // 1. REWARDS
@@ -195,7 +208,7 @@ export class StageEngine {
 
     // 2. PENALTIES
     if (outcome.penalties) {
-      const { hpLoss, mpLoss, goldLoss } = outcome.penalties;
+      const { hpLoss, mpLoss, goldLoss, inflictStatus } = outcome.penalties;
       if (goldLoss && goldLoss > 0) {
         nextState.player = {
           ...nextState.player,
@@ -218,6 +231,16 @@ export class StageEngine {
           ...nextState.player,
           mp: Math.max(0, nextState.player.mp - mpLoss)
         };
+        toasts.push(`-${mpLoss} MP`);
+      }
+      if (inflictStatus) {
+        const statusType = inflictStatus as any;
+        const currentEffects = nextState.player.statusEffects || [];
+        nextState.player = {
+          ...nextState.player,
+          statusEffects: [...currentEffects.filter(s => s.type !== statusType), { type: statusType, duration: 3, power: 10 }]
+        };
+        toasts.push(language === 'th' ? `⚠️ ติดสถานะ ${statusType}` : `⚠️ Inflicted with ${statusType}`);
       }
     }
 
@@ -244,13 +267,23 @@ export class StageEngine {
       const updatedParty = nextState.party.map(c => {
         const eff = outcome.companionEffects!.find(e => e.companionId === c.id);
         if (eff) {
-          const nextRel = Math.max(-100, Math.min(100, c.relationship + eff.relationshipChange));
+          const updatedComp = CompanionIntelligenceEngine.recordMemory(c, {
+            type: eff.relationshipChange >= 0 ? 'quest_outcome' : 'disagreement',
+            titleEn: eff.relationshipChange >= 0 ? 'Favored Choice' : 'Moral Disagreement',
+            titleTh: eff.relationshipChange >= 0 ? 'การตัดสินใจที่เห็นพ้อง' : 'ความขัดแย้งทางอุดมการณ์',
+            descriptionEn: eff.dialogueEn || (eff.relationshipChange >= 0 ? `${c.name} approved of your leadership decision.` : `${c.name} questioned your actions.`),
+            descriptionTh: eff.dialogueTh || (eff.relationshipChange >= 0 ? `${c.name} เห็นชอบกับการตัดสินใจของคุณ` : `${c.name} เคลือบแคลงในการกระทำของคุณ`),
+            approvalDelta: eff.relationshipChange
+          });
           toasts.push(
             eff.relationshipChange > 0
               ? `✨ ${c.name} (+${eff.relationshipChange})`
               : `⚠️ ${c.name} (${eff.relationshipChange})`
           );
-          return { ...c, relationship: nextRel };
+          if (eff.dialogueEn) {
+            toasts.push(language === 'th' && eff.dialogueTh ? `"${eff.dialogueTh}"` : `"${eff.dialogueEn}"`);
+          }
+          return updatedComp;
         }
         return c;
       });
@@ -288,8 +321,9 @@ export class StageEngine {
         }
       }
       if (wse.legacyDecision) {
+        nextState.worldState = ws;
         nextState = WorldStateEngine.recordLegacyDecision(nextState, wse.legacyDecision);
-        ws = nextState.worldState;
+        ws = WorldStateEngine.ensureWorldState(nextState);
       }
       if (wse.unlockedLocationId) {
         if (!nextState.unlockedLocations.includes(wse.unlockedLocationId)) {
@@ -314,15 +348,22 @@ export class StageEngine {
     // 6. QUEST PROGRESS
     if (outcome.questProgress) {
       const qp = outcome.questProgress;
+      const currentQuest = nextState.quests?.[qp.questId];
+      const targetStageNum = currentQuest
+        ? (currentQuest.currentStage ?? 1) + (qp.advanceStage ?? 1)
+        : (qp.advanceStage || 2);
+
+      nextState.worldState = ws;
       nextState = WorldStateEngine.advanceQuestStage(
         nextState,
         qp.questId,
-        qp.advanceStage || 1,
+        targetStageNum,
         undefined,
         qp.outcome || 'triumph',
         qp.consequenceEn || '',
         qp.consequenceTh || ''
       );
+      ws = WorldStateEngine.ensureWorldState(nextState);
       toasts.push(language === 'th' ? '📜 ภารกิจมีความคืบหน้า!' : '📜 Quest Progress updated!');
     }
 
@@ -332,7 +373,17 @@ export class StageEngine {
         outcome.unlocks.locations.forEach(loc => {
           if (!nextState.unlockedLocations.includes(loc)) {
             nextState.unlockedLocations = [...nextState.unlockedLocations, loc];
+            toasts.push(language === 'th' ? '🗺️ ปลดล็อกดินแดนใหม่บนแผนที่โลก!' : '🗺️ New Region unlocked on World Map!');
           }
+        });
+      }
+      if (outcome.unlocks.stages) {
+        outcome.unlocks.stages.forEach(stg => {
+          nextState.storyFlags = {
+            ...nextState.storyFlags,
+            [`stage_unlocked_${stg}`]: true
+          };
+          toasts.push(language === 'th' ? '🔓 ปลดล็อกด่านการผจญภัยใหม่!' : '🔓 New Adventure Stage unlocked!');
         });
       }
       if (outcome.unlocks.codex) {
@@ -343,6 +394,26 @@ export class StageEngine {
           }
         });
       }
+      if (outcome.unlocks.quests) {
+        outcome.unlocks.quests.forEach(qid => {
+          if (!nextState.quests[qid] && COMPREHENSIVE_QUESTS[qid]) {
+            nextState.quests = {
+              ...nextState.quests,
+              [qid]: { ...COMPREHENSIVE_QUESTS[qid], status: 'active' }
+            };
+            toasts.push(language === 'th' ? `📜 ปลดล็อกภารกิจใหม่: ${COMPREHENSIVE_QUESTS[qid].titleTh}` : `📜 New Quest Discovered: ${COMPREHENSIVE_QUESTS[qid].titleEn}`);
+          }
+        });
+      }
+    }
+
+    // 8. FAIL-FORWARD NARRATIVE
+    if (outcome.failForward) {
+      toasts.push(
+        typeof outcome.failForward === 'string'
+          ? outcome.failForward
+          : (language === 'th' ? '✓ มีทางไปต่อแม้ล้มเหลว (Fail-Forward)' : '✓ Fail-Forward: Progress continues')
+      );
     }
 
     nextState.worldState = ws;

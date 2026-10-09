@@ -2,9 +2,12 @@ import React, { useState } from 'react';
 import { PlayerStats, Companion, Language, Item } from '../types/game';
 import { translations } from '../localization/translations';
 import { soundManager } from '../audio/audioManager';
-import { Flame, X, MessageSquare, Moon, Sparkles, HeartHandshake, Utensils, Heart, Droplet } from 'lucide-react';
+import { Flame, X, MessageSquare, Moon, Sparkles, HeartHandshake, Utensils, Heart, Droplet, Shield, BookOpen, BrainCircuit } from 'lucide-react';
 import { PixelItemRenderer } from './PixelItemRenderer';
 import { handleModalWheel } from '../utils/scrollHelper';
+import { CompanionIntelligenceEngine } from '../engine/companionIntelligenceEngine';
+import { COMPANION_TEMPLATES } from '../data/companions';
+import { CLASS_PERSONAL_QUEST_TEMPLATES } from '../data/personalQuests';
 
 interface CampModalProps {
   player: PlayerStats;
@@ -33,8 +36,15 @@ export const CampModal: React.FC<CampModalProps> = ({
   const [selectedCompanionId, setSelectedCompanionId] = useState<string | null>(party[0]?.id || null);
   const [hasRested, setHasRested] = useState(false);
   const [sharedFoodToast, setSharedFoodToast] = useState<string | null>(null);
+  const [companionReply, setCompanionReply] = useState<{ textEn: string; textTh: string; type: string } | null>(null);
 
   const activeCompanion = party.find(c => c.id === selectedCompanionId) || party[0];
+
+  const handleSelectCompanion = (id: string) => {
+    soundManager.playClick();
+    setSelectedCompanionId(id);
+    setCompanionReply(null);
+  };
 
   const handleRest = () => {
     soundManager.playHeal();
@@ -60,7 +70,89 @@ export const CampModal: React.FC<CampModalProps> = ({
       ? `🍖 แบ่งปัน ${item.nameFallbackTh} ให้กับ ${activeCompanion.name} เรียบร้อย! (+ความสัมพันธ์ & ฟื้นฟูพลัง)`
       : `🍖 Shared ${item.nameFallbackEn} with ${activeCompanion.name}! (+Morale & Vitals)`;
     setSharedFoodToast(msg);
-    setTimeout(() => setSharedFoodToast(null), 3000);
+    setTimeout(() => setSharedFoodToast(null), 3500);
+  };
+
+  const handleChat = (replyType: 'supportive' | 'curious' | 'stern') => {
+    if (!activeCompanion) return;
+    soundManager.playClick();
+    onCompanionChat(activeCompanion.id, replyType);
+    const bondingResult = CompanionIntelligenceEngine.recordCampBonding(activeCompanion, replyType, player.name);
+    setCompanionReply({
+      textEn: bondingResult.responseEn,
+      textTh: bondingResult.responseTh,
+      type: replyType
+    });
+  };
+
+  // Default campfire idle dialogue for all 9 companions, reflecting on recent memories if present
+  const getIdleCampfireDialogue = (comp: Companion) => {
+    const keyMemory = comp.memories && comp.memories.length > 0 ? comp.memories[0] : null;
+    if (keyMemory) {
+      if (keyMemory.type === 'saved_companion') {
+        return language === 'th'
+          ? '"ข้ายังจำได้ดีตอนที่ท่านฝ่าดงคมดาบเข้ามาช่วยชีวิตข้าไว้... หากไม่มีท่าน ข้าคงไม่ได้มานั่งผิงไฟอยู่ตรงนี้"'
+          : '"I still remember when you pulled me back from the brink of death in combat... I wouldn\'t be sitting by this hearth without you."';
+      }
+      if (keyMemory.type === 'boss_defeated') {
+        return language === 'th'
+          ? `"ชัยชนะเหนือ ${keyMemory.titleTh} ยังคงก้องกังวานอยู่ในจิตใจ พวกเราผ่านศึกนั้นมาด้วยกันอย่างภาคภูมิ"`
+          : `"Our triumph over ${keyMemory.titleEn} still echoes in my mind. We stood our ground as one."`;
+      }
+      if (keyMemory.type === 'disagreement') {
+        return language === 'th'
+          ? `"เกี่ยวกับเรื่อง ${keyMemory.titleTh}... ข้ายังคงรู้สึกขัดใจอยู่บ้าง แต่การเดินทางร่วมกันทำให้ข้าเข้าใจมุมมองของท่านมากขึ้น"`
+          : `"Regarding ${keyMemory.titleEn}... I still hold reservations, but traveling together has helped me see your burden."`;
+      }
+      if (keyMemory.type === 'signature_moment' || keyMemory.type === 'helped_innocent') {
+        return language === 'th'
+          ? '"การที่ท่านยื่นมือเข้าช่วยผู้บริสุทธิ์ในครั้งนั้น พิสูจน์ให้เห็นชัดเจนว่าท่านคือผู้นำที่ข้าภาคภูมิใจที่ได้ติดตาม"'
+          : '"Standing up for the innocent back then proved without doubt that you are a leader I am proud to follow."';
+      }
+    }
+
+    switch (comp.id) {
+      case 'aria':
+        return language === 'th'
+          ? '"กองไฟคืนนี้ชวนให้นึกถึงค่ำคืนก่อนศึกใหญ่... ขอบคุณที่เปิดโอกาสให้ข้าต่อสู้เคียงข้างท่าน ข้าจะไม่ทำให้ปาร์ตี้ของเราต้องผิดหวัง"'
+          : '"The fire tonight reminds me of the eve of battle... Thank you for allowing me to hold the shield at your side. I will not fail our party."';
+      case 'kael':
+        return language === 'th'
+          ? '"เปลวไฟนี้มีกระแสเอเธอร์สีครามเจือปนจางๆ ผลึกคริสตัลในป่าเอเธอร์วู้ดกำลังสื่อสารกับบางสิ่งลึกขึ้นไปทางเหนือ ข้ากำลังถอดรหัสบันทึกโบราณอยู่"'
+          : '"This hearthfire carries a faint cerulean harmonic. The crystal in Aetherwood resonates with something further north. I am currently deciphering the ancient grimoire."';
+      case 'mira':
+        return language === 'th'
+          ? '"ฮ่า! ย่างเนื้อกระต่ายได้อร่อยดีนี่นา หัวหน้า! เดินทางกับท่านสนุกกว่าวิ่งหนียามในเมืองหลวงเยอะเลย คืนนี้ข้าจะช่วยเฝ้ายามรอบค่ายให้เอง!"'
+          : '"Ha! Roast rabbit turns out mighty fine, boss! Traveling with you is far better than dodging watchmen in the south. I\'ll take the midnight watch around camp!"';
+      case 'tomas':
+        return language === 'th'
+          ? '"ถ้าท่านไม่มาช่วยข้าไว้จากซากเกวียน ป่านนี้ข้าคงกลายเป็นอาหารหมาป่าเงาไปแล้ว... ข้าสาบานว่าจะใช้คันธนูนี้ปกป้องท่านจนสุดลมหายใจ"'
+          : '"Had you not pried that broken wagon beam off me, I would be wolf feed by now... I pledge my bow to protect our banner to my dying breath."';
+      case 'boran':
+        return language === 'th'
+          ? '"อ่า ความอบอุ่นของกองไฟชวนให้นึกถึงเตาหลอมใหญ่แห่งไอรอนสไปร์ เบียร์ดีๆ สักแก้วกับสหายที่ไว้ใจได้ ไม่มีสิ่งใดในโลกเทียบได้เลย!"'
+          : '"Ah, the warmth of fire reminds me of the great mountain hearth of Ironspire. A sturdy pint and faithful comrades—nothing beats it in this world!"';
+      case 'lyra':
+        return language === 'th'
+          ? '"เงามืดร่ายรำอย่างนุ่มนวลรอบกองไฟของท่าน... อย่าได้กลัวพวกมันเลย ในราตรีที่มืดมิด เขตอาคมสีเลือดของข้าจะคอยคุ้มครองนิทราของท่านเอง"'
+          : '"The shadows dance so delicately around your fire. Do not fear them; in the pitch black, my scarlet wards will watch over your dreams."';
+      case 'eldor':
+        return language === 'th'
+          ? '"พักผ่อนเถิดนักเดินทางหนุ่ม แม้แต่พายุที่โหดร้ายที่สุดในประวัติศาสตร์ก็ยังต้องสงบลงเมื่อรุ่งอรุณมาถึง ขอให้ไออุ่นช่วยฟื้นฟูจิตวิญญาณของท่าน"'
+          : '"Rest easy, young traveler. Even the fiercest storms in the annals of history subsided when morning broke. Let the soothing heat replenish your spirit."';
+      case 'grok':
+        return language === 'th'
+          ? '"ไฟอุ่น! อาหารอร่อย! กร็อกลับขวานกับหินริมน้ำเสร็จแล้ว พรุ่งนี้ถ้ามีตัวร้ายหน้าไหนโผล่มา กร็อกจะทุบให้เละเลย!"'
+          : '"Fire warm! Food good! Grok sharpen axe on river stone. Tomorrow, Grok smash any evil thing that steps into our path!"';
+      case 'roland':
+        return language === 'th'
+          ? '"ผมเช็ดเขม่าคบเพลิงและเติมน้ำมันสนเตรียมไว้แล้วครับ ตราบใดที่ผมยังอยู่ จะไม่มีอสูรตัวใดลอบเข้ามาทำร้ายแคมป์ของเราในความมืดแน่นอน!"'
+          : '"I cleaned the soot from our torches and replenished the pitch oil. As long as I draw breath, no beast will ambush our camp from the shadows!"';
+      default:
+        return language === 'th'
+          ? '"เปลวไฟนี้ช่วยให้จิตใจสงบลง ร่วมเดินทางกับคุณทำให้ข้ามีความหวัง"'
+          : '"The hearthfire brings peace to my weary soul. Traveling with you gives me hope."';
+    }
   };
 
   return (
@@ -246,75 +338,169 @@ export const CampModal: React.FC<CampModalProps> = ({
                 </div>
 
                 {/* Companion Selector Tabs */}
-                <div className="flex items-center gap-1.5 overflow-x-auto">
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
                   {party.map(comp => (
                     <button
                       key={comp.id}
-                      onClick={() => { soundManager.playClick(); setSelectedCompanionId(comp.id); }}
-                      className={`px-3 py-1 rounded-lg border text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 ${
+                      onClick={() => handleSelectCompanion(comp.id)}
+                      className={`px-3 py-1.5 rounded-lg border text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 font-pixel ${
                         activeCompanion.id === comp.id
-                          ? 'bg-amber-950 border-amber-500 text-amber-200'
+                          ? 'bg-amber-950 border-amber-500 text-amber-200 shadow-md'
                           : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
                       }`}
                     >
-                      <span>{comp.portrait}</span>
+                      <span className="text-base">{comp.portrait}</span>
                       <span>{comp.name.split(' ')[0]}</span>
                     </button>
                   ))}
                 </div>
               </div>
 
-              {/* Companion Dialogue Box */}
-              <div className="flex items-start gap-3.5 bg-slate-900/60 p-4 rounded-xl border border-slate-800">
-                <div className="w-12 h-12 rounded-xl bg-slate-950 border border-amber-600/40 flex items-center justify-center text-2xl shrink-0">
-                  {activeCompanion.portrait}
-                </div>
-                <div className="flex-1">
-                  <div className="text-xs font-bold text-amber-300 font-['Cinzel',serif]">
-                    {activeCompanion.name}
-                  </div>
-                  <p className="text-xs sm:text-sm text-slate-200 leading-relaxed mt-1 italic font-['Noto_Sans_Thai',sans-serif]">
-                    {activeCompanion.id === 'aria' && (
-                      language === 'th'
-                        ? '"กองไฟคืนนี้ชวนให้นึกถึงค่ำคืนก่อนศึกใหญ่... ขอบคุณที่เปิดโอกาสให้ข้าต่อสู้เคียงข้างท่าน ข้าจะไม่ทำให้ปาร์ตี้ของเราต้องผิดหวัง"'
-                        : '"The fire tonight reminds me of the eve of battle... Thank you for allowing me to hold the shield at your side. I will not fail our party."'
-                    )}
-                    {activeCompanion.id === 'kael' && (
-                      language === 'th'
-                        ? '"เปลวไฟนี้มีกระแสเอเธอร์สีครามเจือปนจางๆ ผลึกคริสตัลในป่าเอเธอร์วู้ดกำลังสื่อสารกับบางสิ่งลึกขึ้นไปทางเหนือ ข้ากำลังถอดรหัสบันทึกโบราณอยู่"'
-                        : '"This hearthfire carries a faint cerulean harmonic. The crystal in Aetherwood resonates with something further north. I am currently deciphering the ancient grimoire."'
-                    )}
-                    {activeCompanion.id === 'mira' && (
-                      language === 'th'
-                        ? '"ฮ่า! ย่างเนื้อกระต่ายได้อร่อยดีนี่นา หัวหน้า! เดินทางกับท่านสนุกกว่าวิ่งหนียามในเมืองหลวงเยอะเลย คืนนี้ข้าจะช่วยเฝ้ายามรอบค่ายให้เอง!"'
-                        : '"Ha! Roast rabbit turns out mighty fine, boss! Traveling with you is far better than dodging watchmen in the south. I\'ll take the midnight watch around camp!"'
-                    )}
-                    {activeCompanion.id === 'tomas' && (
-                      language === 'th'
-                        ? '"ถ้าท่านไม่มาช่วยข้าไว้จากซากเกวียน ป่านนี้ข้าคงกลายเป็นอาหารหมาป่าเงาไปแล้ว... ข้าสาบานว่าจะใช้คันธนูนี้ปกป้องท่านจนสุดลมหายใจ"'
-                        : '"Had you not pried that broken wagon beam off me, I would be wolf feed by now... I pledge my bow to protect our banner to my dying breath."'
-                    )}
-                  </p>
-                </div>
-              </div>
+              {/* Active Companion Status & Identity Plaque */}
+              {(() => {
+                const compTemplate = COMPANION_TEMPLATES[activeCompanion.id];
+                const relBadge = CompanionIntelligenceEngine.getRelationshipBadge(activeCompanion.relationship || 0, language);
+                const role = language === 'th'
+                  ? (activeCompanion.narrativeRoleTh || compTemplate?.narrativeRoleTh)
+                  : (activeCompanion.narrativeRoleEn || compTemplate?.narrativeRoleEn);
+                const motivation = language === 'th'
+                  ? (activeCompanion.motivationTh || compTemplate?.motivationTh)
+                  : (activeCompanion.motivationEn || compTemplate?.motivationEn);
+                const classQuest = CLASS_PERSONAL_QUEST_TEMPLATES[activeCompanion.classId as keyof typeof CLASS_PERSONAL_QUEST_TEMPLATES];
 
-              {/* Player Reply Choices to Companion */}
-              <div className="flex flex-col sm:flex-row gap-2 pt-1">
-                <button
-                  onClick={() => { soundManager.playClick(); onCompanionChat(activeCompanion.id, 'supportive'); }}
-                  className="flex-1 py-2 px-3 rounded-xl bg-slate-900 hover:bg-amber-950/80 border border-slate-700 hover:border-amber-500 text-slate-200 text-xs text-left transition flex items-center gap-1.5 cursor-pointer"
-                >
-                  <HeartHandshake className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span>{language === 'th' ? '"เราคือสหายร่วมเป็นร่วมตาย ข้าไว้ใจเจ้า"' : '"We are comrades through blood and fire. I trust you."'}</span>
-                </button>
-                <button
-                  onClick={() => { soundManager.playClick(); onCompanionChat(activeCompanion.id, 'curious'); }}
-                  className="flex-1 py-2 px-3 rounded-xl bg-slate-900 hover:bg-indigo-950/80 border border-slate-700 hover:border-indigo-500 text-slate-200 text-xs text-left transition flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                  <span>{language === 'th' ? '"เล่าเรื่องราวอดีตของเจ้าให้ข้าฟังเพิ่มเติมหน่อย"' : '"Tell me more of your past and what drives you."'}</span>
-                </button>
-              </div>
+                return (
+                  <div className="flex flex-col gap-3">
+                    {/* Header line with badge and role */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 bg-[#140b06] p-2.5 rounded-xl border border-amber-900/40 text-xs">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-amber-300 font-pixel">{activeCompanion.name}</span>
+                        <span className="text-stone-400 font-pixel text-[10px] uppercase">
+                          ({activeCompanion.raceId} • {activeCompanion.classId} • Lv.{activeCompanion.level})
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {/* Mood Indicator */}
+                        <span className="text-[10px] px-2 py-0.5 border border-amber-700/60 bg-black/60 text-amber-300 font-pixel flex items-center gap-1">
+                          <span>{activeCompanion.currentMood === 'devoted' ? '🛡️' : activeCompanion.currentMood === 'inspired' ? '✨' : activeCompanion.currentMood === 'frustrated' ? '💢' : activeCompanion.currentMood === 'tense' ? '⚡' : activeCompanion.currentMood === 'thoughtful' ? '📜' : '😊'}</span>
+                          <span>{activeCompanion.currentMood ? (language === 'th' ? (activeCompanion.currentMood === 'devoted' ? 'ภักดี' : activeCompanion.currentMood === 'inspired' ? 'ฮึกเหิม' : activeCompanion.currentMood === 'frustrated' ? 'หงุดหงิด' : activeCompanion.currentMood === 'tense' ? 'ตึงเครียด' : activeCompanion.currentMood === 'thoughtful' ? 'ครุ่นคิด' : 'สบายใจ') : activeCompanion.currentMood) : (language === 'th' ? 'สบายใจ' : 'Content')}</span>
+                        </span>
+                        {/* Relationship status badge */}
+                        <span className={`text-[10px] px-2 py-0.5 border font-pixel font-bold ${relBadge.color}`}>
+                          {relBadge.label} ({activeCompanion.relationship > 0 ? `+${activeCompanion.relationship}` : activeCompanion.relationship})
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Companion Dialogue Box */}
+                    <div className="flex items-start gap-3.5 bg-slate-900/80 p-4 rounded-xl border border-amber-900/50 shadow-inner">
+                      <div className="w-12 h-12 rounded-xl bg-slate-950 border border-amber-600/40 flex items-center justify-center text-3xl shrink-0">
+                        {activeCompanion.portrait}
+                      </div>
+                      <div className="flex-1">
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="text-xs font-bold text-amber-300 font-['Cinzel',serif]">
+                            {activeCompanion.name}
+                          </span>
+                          {companionReply && (
+                            <span className="text-[9px] font-pixel text-emerald-400 bg-emerald-950/80 border border-emerald-600 px-1.5 py-0.5 uppercase tracking-wider">
+                              {language === 'th' ? '✦ ตอบกลับการสนทนา ✦' : '✦ Response ✦'}
+                            </span>
+                          )}
+                        </div>
+
+                        {companionReply ? (
+                          <div className="p-2.5 bg-amber-950/40 border border-amber-700/60 rounded-lg animate-fade-in">
+                            <p className="text-xs sm:text-sm text-amber-100 leading-relaxed italic font-['Noto_Sans_Thai',sans-serif]">
+                              "{language === 'th' ? companionReply.textTh : companionReply.textEn}"
+                            </p>
+                          </div>
+                        ) : (
+                          <p className="text-xs sm:text-sm text-slate-200 leading-relaxed italic font-['Noto_Sans_Thai',sans-serif]">
+                            {getIdleCampfireDialogue(activeCompanion)}
+                          </p>
+                        )}
+
+                        {role && (
+                          <div className="mt-2 pt-2 border-t border-slate-800 text-[11px] text-stone-400 flex flex-wrap gap-2">
+                            <span><strong className="text-amber-400 font-pixel">{language === 'th' ? 'บทบาท:' : 'Role:'}</strong> {role}</span>
+                            {motivation && (
+                              <span>• <strong className="text-amber-400 font-pixel">{language === 'th' ? 'เป้าหมาย:' : 'Goal:'}</strong> {motivation}</span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Personal Quest / Calling Teaser */}
+                    {classQuest && (
+                      <div className="p-3 bg-[#110904] rounded-xl border border-[#3d200e] text-xs flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2">
+                          <BookOpen className="w-4 h-4 text-amber-400 shrink-0" />
+                          <div>
+                            <span className="font-pixel text-[10px] text-amber-400 uppercase font-bold block">
+                              ✦ {language === 'th' ? 'ภารกิจและเป้าหมายส่วนตัว (Personal Calling):' : 'Personal Calling & Quest:'}
+                            </span>
+                            <span className="text-stone-300 font-medium font-['Noto_Sans_Thai',sans-serif]">
+                              {language === 'th' ? classQuest.titleTh : classQuest.titleEn}
+                            </span>
+                          </div>
+                        </div>
+                        <span className="text-[10px] font-pixel text-amber-300 bg-amber-950/60 px-2 py-0.5 border border-amber-700/60 shrink-0">
+                          {language === 'th' ? `ขั้นที่ ${classQuest.currentStage}/${classQuest.maxStages}` : `Stage ${classQuest.currentStage}/${classQuest.maxStages}`}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Interactive Player Reply Choices */}
+                    <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                      <button
+                        onClick={() => handleChat('supportive')}
+                        className="flex-1 py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-amber-950/80 border border-slate-700 hover:border-amber-500 text-slate-200 text-xs text-left transition flex items-center gap-2 cursor-pointer group shadow"
+                      >
+                        <HeartHandshake className="w-4 h-4 text-emerald-400 shrink-0 group-hover:scale-110 transition-transform" />
+                        <div>
+                          <span className="font-bold block text-stone-100 font-pixel text-[11px]">
+                            {language === 'th' ? '1. มิตรภาพอันแน่นแฟ้น (+ความผูกพัน)' : '1. Comradeship (+Approval)'}
+                          </span>
+                          <span className="text-[10px] text-stone-400 font-['Noto_Sans_Thai',sans-serif]">
+                            {language === 'th' ? '"เราคือสหายร่วมเป็นร่วมตาย ข้าไว้ใจเจ้า"' : '"We are comrades through blood and fire. I trust you."'}
+                          </span>
+                        </div>
+                      </button>
+
+                      <button
+                        onClick={() => handleChat('curious')}
+                        className="flex-1 py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-indigo-950/80 border border-slate-700 hover:border-indigo-500 text-slate-200 text-xs text-left transition flex items-center gap-2 cursor-pointer group shadow"
+                      >
+                        <Sparkles className="w-4 h-4 text-cyan-400 shrink-0 group-hover:scale-110 transition-transform" />
+                        <div>
+                          <span className="font-bold block text-stone-100 font-pixel text-[11px]">
+                            {language === 'th' ? '2. เปิดใจถามถึงอดีต (ค้นหาตำนาน)' : '2. Inquire Past (Lore & Calling)'}
+                          </span>
+                          <span className="text-[10px] text-stone-400 font-['Noto_Sans_Thai',sans-serif]">
+                            {language === 'th' ? '"เล่าเรื่องราวอดีตของเจ้าให้ข้าฟังเพิ่มเติมหน่อย"' : '"Tell me more of your past and what drives you."'}
+                          </span>
+                        </div>
+                      </button>
+
+                      <button
+                        onClick={() => handleChat('stern')}
+                        className="flex-1 py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-red-950/80 border border-slate-700 hover:border-red-500 text-slate-200 text-xs text-left transition flex items-center gap-2 cursor-pointer group shadow"
+                      >
+                        <Shield className="w-4 h-4 text-orange-400 shrink-0 group-hover:scale-110 transition-transform" />
+                        <div>
+                          <span className="font-bold block text-stone-100 font-pixel text-[11px]">
+                            {language === 'th' ? '3. เตือนสติเชิงยุทธวิธี (เตรียมพร้อมรบ)' : '3. Tactical Vigilance (Stern)'}
+                          </span>
+                          <span className="text-[10px] text-stone-400 font-['Noto_Sans_Thai',sans-serif]">
+                            {language === 'th' ? '"อันตรายอยู่รอบตัว อย่าให้ความลังเลทำลายเรา"' : '"Danger surrounds us. Keep your blade ready."'}
+                          </span>
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           )}
         </div>

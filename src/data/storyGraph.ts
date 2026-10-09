@@ -358,6 +358,12 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
         nextNodeId: 'toxic_cavern_entrance'
       },
       {
+        id: 'c_open_realm_atlas',
+        textEn: '🗺️ Open Aetherian Realm Map & Stage Expeditions',
+        textTh: '🗺️ เปิดแผนที่ทวีปเอเธอร์เรีย & เลือกสำรวจดินแดนต่างๆ (World Map & Stages)',
+        type: 'world_map'
+      },
+      {
         id: 'c_visit_equipment_shop',
         textEn: '⚒️ Visit Master Aldric\'s Forge & Armory (Weapons, Armor & Upgrades)',
         textTh: '⚒️ แวะโรงตีเหล็กและคลังแสงอัลดริก (ซื้อดาบ เกราะ โล่ และหลอมตีบวก)',

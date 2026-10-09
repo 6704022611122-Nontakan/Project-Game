@@ -6,7 +6,7 @@
 
 import React, { useState } from 'react';
 import { Language, GuildRank, GameSaveData } from '../types/game';
-import { DETAILED_WORLD_REGIONS, DetailedWorldRegion, getDynamicRegionStatus, isRegionUnlocked } from '../data/worldLocations';
+import { DETAILED_WORLD_REGIONS, DetailedWorldRegion, getDynamicRegionStatus, isRegionUnlocked, isSubLocationUnlocked } from '../data/worldLocations';
 import { FACTIONS } from '../data/factions';
 import { translations } from '../localization/translations';
 import { soundManager } from '../audio/audioManager';
@@ -271,18 +271,29 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                     </span>
                     <div className="flex flex-col gap-1.5 max-h-48 overflow-y-auto pr-1">
                       {selectedRegion.locations.map(loc => {
-                        const isSecretUnlocked = !loc.isSecret || ws.unlockedShortcuts?.includes(loc.unlockPrerequisites?.requiredShortcutId || '');
+                        const isLocUnlocked = isSubLocationUnlocked(loc, gameState, ws);
                         return (
                           <div 
                             key={loc.id}
-                            className="p-2 bg-[#120803] border border-[#452814] flex items-center justify-between gap-2"
+                            className={`p-2 border flex items-center justify-between gap-2 ${
+                              isLocUnlocked
+                                ? 'bg-[#120803] border-[#452814]'
+                                : 'bg-[#0d0602] border-stone-850 opacity-60'
+                            }`}
                           >
                             <div className="flex items-center gap-2 min-w-0">
                               <span className="text-lg shrink-0">{loc.icon}</span>
                               <div className="min-w-0">
-                                <span className="font-pixel text-xs text-stone-200 block truncate">
-                                  {isTh ? loc.nameTh : loc.nameEn}
-                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-pixel text-xs text-stone-200 block truncate">
+                                    {isTh ? loc.nameTh : loc.nameEn}
+                                  </span>
+                                  {!isLocUnlocked && (
+                                    <span className="px-1 py-0.2 bg-stone-900 border border-stone-700 text-stone-400 font-pixel text-[9px] uppercase">
+                                      🔒 {isTh ? 'ปิดล็อค' : 'Locked'}
+                                    </span>
+                                  )}
+                                </div>
                                 <span className="text-[10px] text-stone-400 truncate block">
                                   {isTh ? loc.descTh : loc.descEn}
                                 </span>
@@ -290,16 +301,22 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                             </div>
 
                             {onSelectStage && loc.stageIds.length > 0 && regionUnlocked && (
-                              <button
-                                onClick={() => {
-                                  soundManager.playClick();
-                                  onSelectStage(loc.stageIds[0]);
-                                  onClose();
-                                }}
-                                className="px-2 py-1 pixel-btn-wood text-[10px] text-amber-300 border border-amber-600 font-pixel shrink-0 hover:text-white"
-                              >
-                                {isTh ? 'สำรวจ' : 'Enter'}
-                              </button>
+                              isLocUnlocked ? (
+                                <button
+                                  onClick={() => {
+                                    soundManager.playClick();
+                                    onSelectStage(loc.stageIds[0]);
+                                    onClose();
+                                  }}
+                                  className="px-2 py-1 pixel-btn-wood text-[10px] text-amber-300 border border-amber-600 font-pixel shrink-0 hover:text-white cursor-pointer"
+                                >
+                                  {isTh ? 'สำรวจ' : 'Enter'}
+                                </button>
+                              ) : (
+                                <div className="px-1.5 py-0.5 bg-stone-900 border border-stone-800 text-stone-500 font-pixel text-[9px] shrink-0">
+                                  {loc.isSecret ? (isTh ? 'ทางลับ' : 'Secret') : (isTh ? 'เงื่อนไข' : 'Locked')}
+                                </div>
+                              )
                             )}
                           </div>
                         );

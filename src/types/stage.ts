@@ -63,6 +63,7 @@ export interface StageCombatConfig {
 export interface StageOutcome {
   narrativeEn: string;
   narrativeTh: string;
+  failForward?: boolean | string;
   nextStageId?: string;
   storyNodeId?: string; // Bridge to classic story graph if needed
   rewards?: {

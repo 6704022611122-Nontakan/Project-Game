@@ -7,6 +7,10 @@
 import { Companion, Enemy, PlayerStats, CombatLogEntry } from '../types/game';
 import { DiceEngine } from './diceEngine';
 import { soundManager } from '../audio/audioManager';
+import { CompanionIntelligenceEngine } from './companionIntelligenceEngine';
+import { StatusEffectEngine } from './statusEffectEngine';
+import { CombatRoleEngine } from './combatRoleEngine';
+import { CombatRole, RoleSynergyBonus } from '../types/combatRole';
 
 export interface CompanionActionResult {
   companion: Companion;
@@ -21,10 +25,25 @@ export interface CompanionActionResult {
 export class CompanionAIEngine {
   public static executeCompanionTurn(
     companion: Companion,
-    enemy: Enemy,
-    allPartyMembers: (PlayerStats | Companion)[]
+    enemyOrEnemies: Enemy | Enemy[],
+    allPartyMembers: (PlayerStats | Companion)[],
+    activeRoleSynergies?: RoleSynergyBonus[]
   ): CompanionActionResult {
     const logs: CombatLogEntry[] = [];
+
+    // Resolve effective combat role deterministically
+    const effectiveRole = CombatRoleEngine.resolveCharacterRole(companion);
+
+    // Target Selection: If an array of enemies was provided, select target deterministically based on role
+    let enemy: Enemy;
+    if (Array.isArray(enemyOrEnemies)) {
+      const aliveEnemies = enemyOrEnemies.filter(e => e.hp > 0);
+      enemy = aliveEnemies.length > 0
+        ? CombatRoleEngine.selectTargetEnemyByRole(effectiveRole, aliveEnemies, companion)
+        : enemyOrEnemies[0];
+    } else {
+      enemy = enemyOrEnemies;
+    }
 
     // If companion is downed, they cannot act
     if (companion.isDowned) {
@@ -39,6 +58,10 @@ export class CompanionAIEngine {
     // ==========================================
     // 0. STATUS EFFECT CHECKS & PENALTIES (D&D)
     // ==========================================
+
+    if (!companion.statusEffects) {
+      companion.statusEffects = [];
+    }
 
     // Tick Damage over Time: Burning & Poison
     companion.statusEffects.forEach(st => {
@@ -84,12 +107,7 @@ export class CompanionAIEngine {
       };
     }
 
-    // Decrement status turns
-    companion.statusEffects = companion.statusEffects
-      .map(s => ({ ...s, duration: s.duration - 1 }))
-      .filter(s => s.duration > 0);
-
-    // Turn Skips: FROZEN or STUNNED
+    // Turn Skips: FROZEN or STUNNED (checked BEFORE decrementing so 1-turn effects take effect)
     const isFrozen = companion.statusEffects.some(s => s.type === 'frozen');
     if (isFrozen) {
       logs.push({
@@ -99,6 +117,10 @@ export class CompanionAIEngine {
         textTh: `❄️ [แช่แข็ง] ร่างของ ${companion.name} ถูกหุ้มด้วยผลึกน้ำแข็งหนาทึบ ข้ามเทิร์นนี้!`,
         timestamp: Date.now()
       });
+      // Decrement duration as turn was lost
+      companion.statusEffects = companion.statusEffects
+        .map(s => ({ ...s, duration: s.duration - 1 }))
+        .filter(s => s.duration > 0);
       return {
         companion,
         actionNameEn: 'Frozen (Turn Lost)',
@@ -116,6 +138,10 @@ export class CompanionAIEngine {
         textTh: `💫 [มึนงง] ${companion.name} ยังคงมึนงงชะงัก ไม่สามารถขยับตัวได้ในเทิร์นนี้!`,
         timestamp: Date.now()
       });
+      // Decrement duration as turn was lost
+      companion.statusEffects = companion.statusEffects
+        .map(s => ({ ...s, duration: s.duration - 1 }))
+        .filter(s => s.duration > 0);
       return {
         companion,
         actionNameEn: 'Stunned (Turn Lost)',
@@ -123,6 +149,11 @@ export class CompanionAIEngine {
         logEntries: logs
       };
     }
+
+    // Decrement status turns on valid acting turn
+    companion.statusEffects = companion.statusEffects
+      .map(s => ({ ...s, duration: s.duration - 1 }))
+      .filter(s => s.duration > 0);
 
     // SLOWED: D&D viscous lethargy -> 50% chance to lose action
     const isSlowed = companion.statusEffects.some(s => s.type === 'slowed');
@@ -143,13 +174,61 @@ export class CompanionAIEngine {
     }
 
     // ==========================================
-    // 1. TACTICAL HEALING / REVIVAL CHECK (Clerics, Paladins, or Support AI)
+    // RELATIONSHIP & SYNERGY MODIFIERS (Phase 5)
     // ==========================================
-    const downedAlly = allPartyMembers.find(m => m.isDowned);
-    const criticallyInjuredAlly = allPartyMembers.find(m => !m.isDowned && m.hp < m.maxHp * 0.4);
+    const combatMods = CompanionIntelligenceEngine.getCombatModifiers(companion);
+    const companionsOnly = allPartyMembers.filter(m => m.id !== 'player') as Companion[];
+    const activeSynergies = CompanionIntelligenceEngine.getActiveSynergies(companionsOnly);
 
-    if (downedAlly && (companion.classId === 'cleric' || companion.classId === 'paladin' || companion.aiMode === 'support')) {
-      if (companion.mp >= 3) {
+    // Contextual tactical bark based on relationship
+    if (combatMods.tacticalBarkEn && Math.random() < 0.25) {
+      logs.push({
+        id: Math.random().toString(),
+        type: 'companion',
+        textEn: `💬 ${combatMods.tacticalBarkEn}`,
+        textTh: `💬 ${combatMods.tacticalBarkTh || combatMods.tacticalBarkEn}`,
+        timestamp: Date.now()
+      });
+    }
+
+    // Guardian Bond: Trusted/Loyal companions intercept to protect the player if player is low HP
+    const playerMember = allPartyMembers.find(m => m.id === 'player');
+    if (playerMember && !playerMember.isDowned && playerMember.hp < playerMember.maxHp * 0.4 && Math.random() < combatMods.protectAllyChance) {
+      companion.guarding = true;
+      playerMember.def = (playerMember.def || 0) + 2;
+      soundManager.playDefend();
+      logs.push({
+        id: Math.random().toString(),
+        type: 'companion',
+        textEn: `🛡️ [GUARDIAN BOND] ${companion.name} steps into the breach to shield you! (+2 DEF)`,
+        textTh: `🛡️ [สายสัมพันธ์ผู้พิทักษ์] ${companion.name} ก้าวเข้ามาขวางการโจมตีเพื่อปกป้องคุณ! (+2 DEF)`,
+        timestamp: Date.now()
+      });
+      return {
+        companion,
+        actionNameEn: 'Guardian Interception',
+        actionNameTh: 'เข้าสกัดกั้นพิทักษ์สหาย',
+        logEntries: logs
+      };
+    }
+
+    // ==========================================
+    // COMBAT ROLE SYSTEM & SYNERGIES (Phase 6)
+    // ==========================================
+    const partyRoleComp = CombatRoleEngine.evaluatePartyRoleComposition(allPartyMembers);
+    const synergies = activeRoleSynergies || partyRoleComp.activeSynergies;
+    const hasTankDpsSynergy = synergies.some(s => s.id === 'synergy_tank_dps');
+    const hasControlDpsSynergy = synergies.some(s => s.id === 'synergy_control_dps');
+    const hasSupportDpsSynergy = synergies.some(s => s.id === 'synergy_support_dps');
+    const hasAssassinControlSynergy = synergies.some(s => s.id === 'synergy_assassin_control');
+    const hasTankHealerSynergy = synergies.some(s => s.id === 'synergy_tank_healer');
+
+    // ==========================================
+    // 1. HEALER ROLE: EMERGENCY TRIAGE & REVIVAL
+    // ==========================================
+    if (effectiveRole === 'healer' || companion.classId === 'cleric') {
+      const downedAlly = allPartyMembers.find(m => m.isDowned);
+      if (downedAlly && companion.mp >= 3) {
         companion.mp -= 3;
         downedAlly.isDowned = false;
         downedAlly.hp = 14;
@@ -158,8 +237,8 @@ export class CompanionAIEngine {
         logs.push({
           id: Math.random().toString(),
           type: 'heal',
-          textEn: `✨ ${companion.name} rushes to ${downedAlly.name}'s side with celestial grace, reviving them back to their feet! (+14 HP)`,
-          textTh: `✨ ${companion.name} ปรี่เข้าไปร่ายมนตร์แสงสวรรค์ฟื้นคืนสติให้ ${downedAlly.name}! (+14 HP)`,
+          textEn: `✨ [💚 HEALER REVIVAL] ${companion.name} rushes to ${downedAlly.name}'s side with celestial grace, reviving them back to their feet! (+14 HP)`,
+          textTh: `✨ [💚 ผู้เยียวยา] ${companion.name} ปรี่เข้าไปร่ายมนตร์แสงสวรรค์ฟื้นคืนสติให้ ${downedAlly.name}! (+14 HP)`,
           timestamp: Date.now()
         });
 
@@ -172,10 +251,9 @@ export class CompanionAIEngine {
           logEntries: logs
         };
       }
-    }
 
-    if (criticallyInjuredAlly && (companion.classId === 'cleric' || companion.classId === 'paladin' || companion.aiMode === 'support')) {
-      if (companion.mp >= 3) {
+      const criticallyInjuredAlly = allPartyMembers.find(m => !m.isDowned && m.hp < m.maxHp * 0.4);
+      if (criticallyInjuredAlly && companion.mp >= 3) {
         companion.mp -= 3;
         const healAmt = 16;
         criticallyInjuredAlly.hp = Math.min(criticallyInjuredAlly.maxHp, criticallyInjuredAlly.hp + healAmt);
@@ -184,15 +262,39 @@ export class CompanionAIEngine {
         logs.push({
           id: Math.random().toString(),
           type: 'heal',
-          textEn: `💚 ${companion.name} casts Celestial Word upon ${criticallyInjuredAlly.name}, restoring ${healAmt} HP!`,
-          textTh: `💚 ${companion.name} ร่ายเวทเยียวยาใส่ ${criticallyInjuredAlly.name} ฟื้นฟู ${healAmt} HP!`,
+          textEn: `💚 [💚 HEALER EMERGENCY] ${companion.name} casts Celestial Word upon ${criticallyInjuredAlly.name}, restoring ${healAmt} HP!`,
+          textTh: `💚 [💚 ผู้เยียวยา] ${companion.name} ร่ายเวทเยียวยาฉุกเฉินใส่ ${criticallyInjuredAlly.name} ฟื้นฟู ${healAmt} HP!`,
           timestamp: Date.now()
         });
 
         return {
           companion,
-          actionNameEn: 'Heal Ally',
-          actionNameTh: 'เยียวยาสหาย',
+          actionNameEn: 'Emergency Heal',
+          actionNameTh: 'รักษาฉุกเฉิน',
+          healedAmount: healAmt,
+          logEntries: logs
+        };
+      }
+
+      const moderatelyInjuredAlly = allPartyMembers.find(m => !m.isDowned && m.hp < m.maxHp * 0.75);
+      if (moderatelyInjuredAlly && companion.mp >= 2) {
+        companion.mp -= 2;
+        const healAmt = 12;
+        moderatelyInjuredAlly.hp = Math.min(moderatelyInjuredAlly.maxHp, moderatelyInjuredAlly.hp + healAmt);
+        soundManager.playHeal();
+
+        logs.push({
+          id: Math.random().toString(),
+          type: 'heal',
+          textEn: `💚 [💚 HEALER SUSTAIN] ${companion.name} channels Holy Mend upon ${moderatelyInjuredAlly.name}, restoring ${healAmt} HP!`,
+          textTh: `💚 [💚 ผู้เยียวยา] ${companion.name} ร่ายเวทฟื้นฟูใส่ ${moderatelyInjuredAlly.name} ฟื้นฟู ${healAmt} HP!`,
+          timestamp: Date.now()
+        });
+
+        return {
+          companion,
+          actionNameEn: 'Holy Mend',
+          actionNameTh: 'ฟื้นฟูพลังชีวิต',
           healedAmount: healAmt,
           logEntries: logs
         };
@@ -200,61 +302,121 @@ export class CompanionAIEngine {
     }
 
     // ==========================================
-    // 2. DEFENSIVE TANK ACTION (Fighter / Paladin with defensive stance)
+    // 2. SUPPORT ROLE: CLEANSE & EMPOWER BUFFS
     // ==========================================
-    if (companion.aiMode === 'defensive' && companion.hp < companion.maxHp * 0.5 && !companion.guarding) {
-      companion.guarding = true;
-      soundManager.playDefend();
+    if (effectiveRole === 'support' || companion.aiMode === 'support' || companion.classId === 'bard') {
+      const afflictedAlly = allPartyMembers.find(m => !m.isDowned && (m.statusEffects || []).some(s => s.type === 'poison' || s.type === 'burning' || s.type === 'slowed'));
+      if (afflictedAlly && companion.mp >= 2) {
+        companion.mp -= 2;
+        afflictedAlly.statusEffects = (afflictedAlly.statusEffects || []).filter(s => s.type !== 'poison' && s.type !== 'burning' && s.type !== 'slowed');
+        soundManager.playHeal();
 
-      logs.push({
-        id: Math.random().toString(),
-        type: 'companion',
-        textEn: `🛡️ ${companion.name} interposes her iron shield in front of the party, locking into Guard stance!`,
-        textTh: `🛡️ ${companion.name} ยกโล่เหล็กกล้าขึ้นคุ้มกันเพื่อนร่วมทีม เข้าสู่สถานะตั้งการ์ด!`,
-        timestamp: Date.now()
-      });
+        logs.push({
+          id: Math.random().toString(),
+          type: 'status',
+          textEn: `✨ [✨ SUPPORT CLEANSE] ${companion.name} chants a Purifying Hymn over ${afflictedAlly.name}, dispelling debilitating status afflictions!`,
+          textTh: `✨ [✨ ผู้สนับสนุน] ${companion.name} ร่ายบทสวดชำระล้างใส่ ${afflictedAlly.name} ลบล้างสถานะผิดปกติทั้งหมด!`,
+          timestamp: Date.now()
+        });
 
-      return {
-        companion,
-        actionNameEn: 'Guard Stance',
-        actionNameTh: 'ตั้งการ์ดป้องกัน',
-        logEntries: logs
-      };
+        return {
+          companion,
+          actionNameEn: 'Purifying Hymn',
+          actionNameTh: 'บทสวดชำระล้าง',
+          logEntries: logs
+        };
+      }
+
+      const unbuffedAlly = allPartyMembers.find(m => !m.isDowned && !(m.statusEffects || []).some(s => s.type === 'inspired'));
+      if (unbuffedAlly && companion.mp >= 2) {
+        companion.mp -= 2;
+        StatusEffectEngine.addStatusEffect(unbuffedAlly, { type: 'inspired', duration: 2, power: 2 });
+        soundManager.playLevelUp();
+
+        logs.push({
+          id: Math.random().toString(),
+          type: 'companion',
+          textEn: `✨ [✨ SUPPORT EMPOWER] ${companion.name} intones an Inspiring Battle Hymn for ${unbuffedAlly.name} (+2 ATK, Inspired for 2 turns)!`,
+          textTh: `✨ [✨ ผู้สนับสนุน] ${companion.name} ขับขานบทเพลงศึกเพิ่มพลังให้ ${unbuffedAlly.name} (+2 โจมตี ได้รับสถานะฮึกเหิม 2 เทิร์น)!`,
+          timestamp: Date.now()
+        });
+
+        return {
+          companion,
+          actionNameEn: 'Inspiring Battle Hymn',
+          actionNameTh: 'บทเพลงศึกเสริมพลัง',
+          logEntries: logs
+        };
+      }
     }
 
     // ==========================================
-    // 3. WIZARD & SAGE & WITCH: FROST NOVA / SLOW / HEX (STATUS CONDITIONS)
+    // 3. TANK ROLE: BULWARK INTERCEPTION, GUARD, & STUN
     // ==========================================
-    if ((companion.classId === 'wizard' || companion.classId === 'warlock') && companion.mp >= 4) {
-      companion.mp -= 4;
-      soundManager.playFireBurst();
+    if (effectiveRole === 'tank' || companion.aiMode === 'defensive') {
+      const endangeredAlly = allPartyMembers.find(m => m.id !== companion.id && !m.isDowned && m.hp < m.maxHp * 0.5);
+      if (endangeredAlly && !companion.guarding) {
+        companion.guarding = true;
+        endangeredAlly.def = (endangeredAlly.def || 0) + 2;
+        soundManager.playDefend();
 
-      const roll = DiceEngine.rollDie(20) + DiceEngine.getAbilityModifier(companion.abilities.int);
-      if (roll >= enemy.ac) {
-        const isFrost = Math.random() < 0.65;
-        if (isFrost) {
-          // Frost Nova: Deals Cold damage and applies FROZEN or SLOWED
-          const dmg = DiceEngine.rollDie(6) + DiceEngine.rollDie(6) + 3;
+        logs.push({
+          id: Math.random().toString(),
+          type: 'companion',
+          textEn: `🛡️ [🛡️ TANK BULWARK] ${companion.name} locks iron shields in front of ${endangeredAlly.name}, drawing threat and shielding them! (+2 DEF)`,
+          textTh: `🛡️ [🛡️ ผู้พิทักษ์] ${companion.name} ก้าวเข้าขวางหน้า ${endangeredAlly.name} ตรึงความสนใจศัตรูและเพิ่มเกราะป้องกัน! (+2 DEF)`,
+          timestamp: Date.now()
+        });
+
+        return {
+          companion,
+          actionNameEn: 'Bulwark Interception',
+          actionNameTh: 'ปราการสกัดกั้น',
+          logEntries: logs
+        };
+      }
+
+      if (companion.hp < companion.maxHp * 0.6 && !companion.guarding) {
+        companion.guarding = true;
+        soundManager.playDefend();
+
+        const wardBonus = hasTankHealerSynergy ? ' (Sacred Sanctuary: -2 Guard Damage)' : '';
+        logs.push({
+          id: Math.random().toString(),
+          type: 'companion',
+          textEn: `🛡️ [🛡️ TANK GUARD] ${companion.name} interposes her heavy tower shield into an impenetrable vanguard stance!${wardBonus}`,
+          textTh: `🛡️ [🛡️ ผู้พิทักษ์] ${companion.name} ตั้งการ์ดโล่ทาวเวอร์ชิลด์แน่นหนาเตรียมรับการปะทะ!`,
+          timestamp: Date.now()
+        });
+
+        return {
+          companion,
+          actionNameEn: 'Guard Stance',
+          actionNameTh: 'ตั้งการ์ดป้องกัน',
+          logEntries: logs
+        };
+      }
+
+      if (companion.mp >= 2) {
+        companion.mp -= 2;
+        soundManager.playAttack();
+
+        const attackRoll = DiceEngine.rollDie(20) + DiceEngine.getAbilityModifier(companion.abilities?.str ?? 10) + 2;
+        if (attackRoll >= enemy.ac) {
+          const dmg = DiceEngine.rollDie(10) + companion.atk;
           enemy.hp = Math.max(0, enemy.hp - dmg);
+          if (enemy.breakMeter !== undefined) {
+            enemy.breakMeter = Math.max(0, enemy.breakMeter - 6);
+            if (enemy.breakMeter <= 0) enemy.isBroken = true;
+          }
 
-          // 75% Chance to inflict Frozen or Slowed
-          const rngStatus = Math.random();
-          if (rngStatus < 0.40) {
-            enemy.statusEffects.push({ type: 'frozen', duration: 1, power: 2 });
+          if (Math.random() < 0.70) {
+            StatusEffectEngine.addStatusEffect(enemy, { type: 'stunned', duration: 1, power: 0 });
             logs.push({
               id: Math.random().toString(),
               type: 'status',
-              textEn: `❄️ ICE BIND! ${companion.name}'s glacial blast freezes ${enemy.nameEn} SOLID! (Enemy loses next turn!)`,
-              textTh: `❄️ ไอเหมันต์ผนึกร่าง! เวทน้ำแข็งของ ${companion.name} แช่แข็ง ${enemy.nameTh} จนเป็นน้ำแข็ง (ศัตรูจะเสียเทิร์นถัดไป!)`,
-              timestamp: Date.now()
-            });
-          } else {
-            enemy.statusEffects.push({ type: 'slowed', duration: 2, power: 0 });
-            logs.push({
-              id: Math.random().toString(),
-              type: 'status',
-              textEn: `🐌 SLOW AFFLICTION! Bitter frost chills ${enemy.nameEn}'s veins! (Slowed status for 2 turns!)`,
-              textTh: `🐌 ติดสถานะหนืด! ความเย็นยะเยือกของ ${companion.name} ทำให้ ${enemy.nameTh} ติดสถานะหนืด (ลดเทิร์นและความเร็ว 2 เทิร์น!)`,
+              textEn: `💫 [🛡️ TANK STUN] Concussive Slam dazes ${enemy.nameEn}! (Enemy Stunned for 1 turn!)`,
+              textTh: `💫 [🛡️ ผู้พิทักษ์] การกระแทกโล่ทำให้ ${enemy.nameTh} ติดสถานะมึนงง (ข้ามเทิร์นถัดไป!)`,
               timestamp: Date.now()
             });
           }
@@ -262,36 +424,152 @@ export class CompanionAIEngine {
           logs.push({
             id: Math.random().toString(),
             type: 'companion',
-            textEn: `❄️ ${companion.name} unleashes Frost Nova upon ${enemy.nameEn} for ${dmg} cold damage! (${enemy.hp}/${enemy.maxHp} HP)`,
-            textTh: `❄️ ${companion.name} ร่ายคลื่นไอเหมันต์ระเบิดใส่ ${enemy.nameTh} เสียหาย ${dmg} หน่วย! (เหลือ ${enemy.hp}/${enemy.maxHp} HP)`,
+            textEn: `🛡️ [🛡️ TANK SLAM] ${companion.name} lands Concussive Shield Slam on ${enemy.nameEn} for ${dmg} damage! (${enemy.hp}/${enemy.maxHp} HP)`,
+            textTh: `🛡️ [🛡️ ผู้พิทักษ์] ${companion.name} กระแทกโล่ใส่ ${enemy.nameTh} เสียหาย ${dmg} หน่วย!`,
             timestamp: Date.now()
           });
 
           return {
             companion,
-            actionNameEn: 'Frost Nova',
-            actionNameTh: 'ไอเหมันต์แช่แข็ง',
+            actionNameEn: 'Concussive Shield Slam',
+            actionNameTh: 'กระแทกโล่มึนงง',
             damageDealt: dmg,
             logEntries: logs
           };
-        } else {
-          // Flame Burst: Deals Fire damage and applies Burning
-          const dmg = DiceEngine.rollDie(8) + DiceEngine.rollDie(6) + 4;
+        }
+      }
+    }
+
+    // ==========================================
+    // 4. CONTROL ROLE: CROWD CONTROL & ACTION DENIAL
+    // ==========================================
+    if (effectiveRole === 'control' || companion.classId === 'wizard' || companion.classId === 'warlock') {
+      const hasHardCc = (enemy.statusEffects || []).some(s => s.type === 'frozen' || s.type === 'stunned');
+      if (!hasHardCc && !enemy.isBroken && companion.mp >= 3) {
+        companion.mp -= 3;
+        soundManager.playFireBurst();
+
+        const roll = DiceEngine.rollDie(20) + DiceEngine.getAbilityModifier(companion.abilities?.int ?? 10);
+        if (roll >= enemy.ac) {
+          const dmg = DiceEngine.rollDie(6) + DiceEngine.rollDie(6) + 3;
           enemy.hp = Math.max(0, enemy.hp - dmg);
-          enemy.statusEffects.push({ type: 'burning', duration: 2, power: 4 });
+
+          const rngStatus = Math.random();
+          if (rngStatus < 0.50) {
+            StatusEffectEngine.addStatusEffect(enemy, { type: 'frozen', duration: 1, power: 2 });
+            logs.push({
+              id: Math.random().toString(),
+              type: 'status',
+              textEn: `❄️ [🌀 CONTROL FREEZE] Glacial Nova freezes ${enemy.nameEn} SOLID! (Enemy loses next turn!)`,
+              textTh: `❄️ [🌀 ผู้ควบคุม] คลื่นไอเหมันต์แช่แข็ง ${enemy.nameTh} จนเป็นน้ำแข็ง (ข้ามเทิร์นถัดไป!)`,
+              timestamp: Date.now()
+            });
+          } else {
+            StatusEffectEngine.addStatusEffect(enemy, { type: 'slowed', duration: 2, power: 0 });
+            logs.push({
+              id: Math.random().toString(),
+              type: 'status',
+              textEn: `🐌 [🌀 CONTROL SLOW] Bitter frost chills ${enemy.nameEn}'s veins! (Slowed status for 2 turns!)`,
+              textTh: `🐌 [🌀 ผู้ควบคุม] ความเย็นยะเยือกทำให้ ${enemy.nameTh} ติดสถานะหนืด 2 เทิร์น!`,
+              timestamp: Date.now()
+            });
+          }
 
           logs.push({
             id: Math.random().toString(),
             type: 'companion',
-            textEn: `🔥 ${companion.name} chants an incantation of fire! Starlight flames strike ${enemy.nameEn} for ${dmg} damage! (Burning applied)`,
-            textTh: `🔥 ${companion.name} ร่ายมนตร์เพลิงดารา! ระเบิดใส่ ${enemy.nameTh} ${dmg} หน่วย! (ศัตรูติดสถานะเผาไหม้)`,
+            textEn: `🌀 [🌀 CONTROL DISRUPT] ${companion.name} casts Glacial Nova upon ${enemy.nameEn} for ${dmg} cold damage! (${enemy.hp}/${enemy.maxHp} HP)`,
+            textTh: `🌀 [🌀 ผู้ควบคุม] ${companion.name} ร่ายเวทไอเหมันต์ใส่ ${enemy.nameTh} เสียหาย ${dmg} หน่วย!`,
             timestamp: Date.now()
           });
 
           return {
             companion,
-            actionNameEn: 'Arcane Fire',
-            actionNameTh: 'เพลิงเวทมนตร์',
+            actionNameEn: 'Glacial Nova',
+            actionNameTh: 'ไอเหมันต์แช่แข็ง',
+            damageDealt: dmg,
+            logEntries: logs
+          };
+        }
+      }
+
+      if (companion.mp >= 3) {
+        companion.mp -= 3;
+        soundManager.playFireBurst();
+        const dmg = DiceEngine.rollDie(8) + DiceEngine.rollDie(6) + 4;
+        enemy.hp = Math.max(0, enemy.hp - dmg);
+        StatusEffectEngine.addStatusEffect(enemy, { type: 'burning', duration: 2, power: 4 });
+
+        logs.push({
+          id: Math.random().toString(),
+          type: 'companion',
+          textEn: `🌀 [🌀 CONTROL HEX] ${companion.name} hurls Arcane Fire inflicting Burning on ${enemy.nameEn} for ${dmg} damage!`,
+          textTh: `🌀 [🌀 ผู้ควบคุม] ${companion.name} ร่ายเพลิงเวทมนตร์ใส่ ${enemy.nameTh} เสียหาย ${dmg} หน่วย!`,
+          timestamp: Date.now()
+        });
+
+        return {
+          companion,
+          actionNameEn: 'Arcane Fire',
+          actionNameTh: 'เพลิงเวทมนตร์',
+          damageDealt: dmg,
+          logEntries: logs
+        };
+      }
+    }
+
+    // ==========================================
+    // 5. ASSASSIN ROLE: COUP DE GRÂCE & SNEAK EXECUTE
+    // ==========================================
+    if (effectiveRole === 'assassin' || companion.classId === 'rogue') {
+      const isExecutionTarget = enemy.isBroken || enemy.hp <= enemy.maxHp * 0.35;
+      if (isExecutionTarget) {
+        soundManager.playCriticalHit();
+        const bonusSynergy = hasAssassinControlSynergy ? 4 : 0;
+        const baseBurst = DiceEngine.rollDie(8) + DiceEngine.rollDie(8) + companion.atk + 4 + bonusSynergy;
+        const dmg = Math.max(4, baseBurst - Math.floor(enemy.def / 2));
+        enemy.hp = Math.max(0, enemy.hp - dmg);
+
+        logs.push({
+          id: Math.random().toString(),
+          type: 'crit',
+          textEn: `🗡️ [🗡️ ASSASSIN EXECUTE] ${companion.name} strikes the vital opening! Coup de Grâce deals ${dmg} lethal burst damage to ${enemy.nameEn}!${hasAssassinControlSynergy ? ' (Coup de Grâce Synergy: +4 lethal DMG!)' : ''} (${enemy.hp}/${enemy.maxHp} HP)`,
+          textTh: `🗡️ [🗡️ นักลอบสังหาร] ${companion.name} ลอบแทงจุดตายฉับพลัน! Coup de Grâce สร้างความเสียหาย ${dmg} หน่วยใส่ ${enemy.nameTh}! (${enemy.hp}/${enemy.maxHp} HP)`,
+          timestamp: Date.now()
+        });
+
+        return {
+          companion,
+          actionNameEn: 'Coup de Grâce',
+          actionNameTh: 'ปลิดชีพจุดตาย',
+          damageDealt: dmg,
+          logEntries: logs
+        };
+      }
+
+      if (companion.mp >= 2) {
+        companion.mp -= 2;
+        soundManager.playAttack();
+
+        const attackRoll = DiceEngine.rollDie(20) + DiceEngine.getAbilityModifier(companion.abilities?.dex ?? 10) + 2;
+        if (attackRoll >= enemy.ac) {
+          const dmg = DiceEngine.rollDie(8) + companion.atk;
+          enemy.hp = Math.max(0, enemy.hp - dmg);
+          StatusEffectEngine.addStatusEffect(enemy, { type: 'poison', duration: 3, power: 4 });
+          StatusEffectEngine.addStatusEffect(enemy, { type: 'slowed', duration: 2, power: 0 });
+
+          logs.push({
+            id: Math.random().toString(),
+            type: 'companion',
+            textEn: `🗡️ [🗡️ ASSASSIN SNEAK] ${companion.name} sinks an envenomed blade into ${enemy.nameEn} for ${dmg} damage! (Poisoned & Slowed)`,
+            textTh: `🗡️ [🗡️ นักลอบสังหาร] ${companion.name} ลอบแทงอาบพิษใส่ ${enemy.nameTh} เสียหาย ${dmg} หน่วย! (ติดพิษและสถานะหนืด)`,
+            timestamp: Date.now()
+          });
+
+          return {
+            companion,
+            actionNameEn: 'Poison Hamstring',
+            actionNameTh: 'แทงพิษตัดเส้นเอ็น',
             damageDealt: dmg,
             logEntries: logs
           };
@@ -300,157 +578,49 @@ export class CompanionAIEngine {
     }
 
     // ==========================================
-    // 4. ROGUE: SNEAK ATTACK & POISON / SLOWING HAMSTRING
+    // 6. DPS ROLE & STANDARD MARTIAL STRIKE
     // ==========================================
-    if (companion.classId === 'rogue' && companion.mp >= 2) {
-      companion.mp -= 2;
-      soundManager.playAttack();
-
-      const attackRoll = DiceEngine.rollDie(20) + DiceEngine.getAbilityModifier(companion.abilities.dex) + 2;
-      if (attackRoll >= enemy.ac) {
-        const dmg = DiceEngine.rollDie(8) + companion.atk;
-        enemy.hp = Math.max(0, enemy.hp - dmg);
-
-        // Apply Poison and Slow
-        if (!enemy.statusEffects.some(s => s.type === 'poison')) {
-          enemy.statusEffects.push({ type: 'poison', duration: 3, power: 4 });
-        }
-        if (Math.random() < 0.60 && !enemy.statusEffects.some(s => s.type === 'slowed')) {
-          enemy.statusEffects.push({ type: 'slowed', duration: 2, power: 0 });
-        }
-
-        logs.push({
-          id: Math.random().toString(),
-          type: 'companion',
-          textEn: `🗡️ ${companion.name} slips through the shadows, sinking a venomous blade into ${enemy.nameEn} for ${dmg} damage! (Poisoned & Slowed)`,
-          textTh: `🗡️ ${companion.name} ลอบแทงเส้นเอ็นจากเงามืด สร้างความเสียหาย ${dmg} หน่วย! (ศัตรูติดพิษและสถานะหนืด!)`,
-          timestamp: Date.now()
-        });
-
-        return {
-          companion,
-          actionNameEn: 'Poison Hamstring',
-          actionNameTh: 'แทงพิษตัดเส้นเอ็น',
-          damageDealt: dmg,
-          logEntries: logs
-        };
-      }
-    }
-
-    // ==========================================
-    // 5. FIGHTER & BARBARIAN: SHIELD SLAM / GROUND STUN
-    // ==========================================
-    if ((companion.classId === 'fighter' || companion.classId === 'barbarian') && companion.mp >= 3) {
-      companion.mp -= 3;
-      soundManager.playAttack();
-
-      const attackRoll = DiceEngine.rollDie(20) + DiceEngine.getAbilityModifier(companion.abilities.str) + 2;
-      if (attackRoll >= enemy.ac) {
-        const dmg = DiceEngine.rollDie(10) + companion.atk;
-        enemy.hp = Math.max(0, enemy.hp - dmg);
-
-        // 70% Chance to Stun
-        if (Math.random() < 0.70) {
-          enemy.statusEffects.push({ type: 'stunned', duration: 1, power: 0 });
-          logs.push({
-            id: Math.random().toString(),
-            type: 'status',
-            textEn: `💫 SHIELD SLAM! ${companion.name}'s heavy strike dazes ${enemy.nameEn}! (Enemy Stunned for 1 turn!)`,
-            textTh: `💫 กระแทกโล่สนั่น! การโจมตีของ ${companion.name} ทำให้ ${enemy.nameTh} ติดสถานะมึนงง (ข้ามเทิร์นถัดไป!)`,
-            timestamp: Date.now()
-          });
-        }
-
-        logs.push({
-          id: Math.random().toString(),
-          type: 'companion',
-          textEn: `💥 ${companion.name} lands a crushing blow for ${dmg} damage! (${enemy.hp}/${enemy.maxHp} HP)`,
-          textTh: `💥 ${companion.name} ฟาดอาวุธเต็มแรงสร้างความเสียหาย ${dmg} หน่วย! (เหลือ ${enemy.hp}/${enemy.maxHp} HP)`,
-          timestamp: Date.now()
-        });
-
-        return {
-          companion,
-          actionNameEn: 'Concussive Slam',
-          actionNameTh: 'กระแทกมึนงง',
-          damageDealt: dmg,
-          logEntries: logs
-        };
-      }
-    }
-
-    // ==========================================
-    // 6. RANGER: PINNING FROST ARROW
-    // ==========================================
-    if (companion.classId === 'ranger' && companion.mp >= 2) {
-      companion.mp -= 2;
-      soundManager.playAttack();
-
-      const attackRoll = DiceEngine.rollDie(20) + DiceEngine.getAbilityModifier(companion.abilities.dex) + 2;
-      if (attackRoll >= enemy.ac) {
-        const dmg = DiceEngine.rollDie(8) + companion.atk;
-        enemy.hp = Math.max(0, enemy.hp - dmg);
-
-        // 75% Chance to Slow
-        if (Math.random() < 0.75) {
-          enemy.statusEffects.push({ type: 'slowed', duration: 2, power: 0 });
-          logs.push({
-            id: Math.random().toString(),
-            type: 'status',
-            textEn: `🐌 PINNING SHOT! ${companion.name}'s frost arrow pins ${enemy.nameEn}, slowing their movement!`,
-            textTh: `🐌 ศรปักตรึง! ลูกศรอาบไอเย็นของ ${companion.name} ตรึงเท้า ${enemy.nameTh} ทำให้ติดสถานะหนืด!`,
-            timestamp: Date.now()
-          });
-        }
-
-        logs.push({
-          id: Math.random().toString(),
-          type: 'companion',
-          textEn: `🏹 ${companion.name} looses an arrow straight through ${enemy.nameEn}'s defenses for ${dmg} damage!`,
-          textTh: `🏹 ${companion.name} ยิงธนูเข้าจุดตายสร้างความเสียหาย ${dmg} หน่วย!`,
-          timestamp: Date.now()
-        });
-
-        return {
-          companion,
-          actionNameEn: 'Pinning Shot',
-          actionNameTh: 'ศรปักตรึงลดความเร็ว',
-          damageDealt: dmg,
-          logEntries: logs
-        };
-      }
-    }
-
-    // ==========================================
-    // 7. STANDARD MARTIAL STRIKE
-    // ==========================================
+    const strScore = companion.abilities?.str ?? 10;
+    const dexScore = companion.abilities?.dex ?? 10;
     const statMod = companion.classId === 'rogue' || companion.classId === 'ranger'
-      ? DiceEngine.getAbilityModifier(companion.abilities.dex)
-      : DiceEngine.getAbilityModifier(companion.abilities.str);
+      ? DiceEngine.getAbilityModifier(dexScore)
+      : DiceEngine.getAbilityModifier(strScore);
 
-    // If companion is poisoned, apply D&D disadvantage
     const isPoisoned = companion.statusEffects.some(s => s.type === 'poison');
     const poisonPenalty = isPoisoned ? -3 : 0;
+    const synergyAtkBonus = (hasTankDpsSynergy ? 2 : 0) + (hasSupportDpsSynergy ? 1 : 0);
 
-    const attackRoll = DiceEngine.rollDie(20) + statMod + 2 + poisonPenalty;
+    const attackRoll = DiceEngine.rollDie(20) + statMod + 2 + poisonPenalty + synergyAtkBonus;
 
     if (attackRoll >= enemy.ac) {
       soundManager.playAttack();
-      const dmg = Math.max(2, DiceEngine.rollDie(8) + companion.atk - enemy.def);
+      let dmg = Math.max(2, DiceEngine.rollDie(8) + companion.atk - enemy.def);
+
+      const hasAffliction = (enemy.statusEffects || []).length > 0 || enemy.isBroken;
+      if (hasControlDpsSynergy && hasAffliction) {
+        dmg = Math.floor(dmg * 1.2); // +20% Shatterstrike damage
+      }
+
       enemy.hp = Math.max(0, enemy.hp - dmg);
+
+      const synergyNotes: string[] = [];
+      if (hasTankDpsSynergy) synergyNotes.push('Bulwark & Blade (+2 ATK)');
+      if (hasSupportDpsSynergy) synergyNotes.push('War Anthem (+1 ATK)');
+      if (hasControlDpsSynergy && hasAffliction) synergyNotes.push('Shatterstrike (+20% DMG)');
+      const noteStr = synergyNotes.length > 0 ? ` [${synergyNotes.join(', ')}]` : '';
 
       logs.push({
         id: Math.random().toString(),
         type: 'companion',
-        textEn: `⚔️ ${companion.name} strikes ${enemy.nameEn} with precision, dealing ${dmg} damage! (${enemy.hp}/${enemy.maxHp} HP)`,
-        textTh: `⚔️ ${companion.name} ตวัดอาวุธฟาดฟัน ${enemy.nameTh} สร้างความเสียหาย ${dmg} หน่วย! (เหลือ ${enemy.hp}/${enemy.maxHp} HP)`,
+        textEn: `⚔️ [${effectiveRole.toUpperCase()}] ${companion.name} strikes ${enemy.nameEn} with lethal efficiency, dealing ${dmg} damage!${noteStr} (${enemy.hp}/${enemy.maxHp} HP)`,
+        textTh: `⚔️ [${effectiveRole}] ${companion.name} โจมตีใส่ ${enemy.nameTh} สร้างความเสียหาย ${dmg} หน่วย! (${enemy.hp}/${enemy.maxHp} HP)`,
         timestamp: Date.now()
       });
 
       return {
         companion,
-        actionNameEn: 'Martial Strike',
-        actionNameTh: 'โจมตีปกติ',
+        actionNameEn: effectiveRole === 'dps' ? 'Focused DPS Strike' : 'Martial Strike',
+        actionNameTh: 'โจมตีเป้าหมาย',
         damageDealt: dmg,
         logEntries: logs
       };

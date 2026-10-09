@@ -11,6 +11,7 @@ interface StoryViewProps {
   onSelectChoice: (choice: StoryChoice) => void;
   isProcessing: boolean;
   onInitiatePartyVote?: () => void;
+  onTriggerDynamicDMEvent?: () => void;
   isOnlineParty?: boolean;
 }
 
@@ -21,6 +22,7 @@ export const StoryView: React.FC<StoryViewProps> = ({
   onSelectChoice,
   isProcessing,
   onInitiatePartyVote,
+  onTriggerDynamicDMEvent,
   isOnlineParty
 }) => {
   const t = translations[language];
@@ -159,19 +161,36 @@ export const StoryView: React.FC<StoryViewProps> = ({
             <span>⚔️</span>
             <span>{t.makeChoicePrompt}</span>
           </div>
-          {onInitiatePartyVote && validChoices.length > 1 && (
-            <button
-              type="button"
-              onClick={() => {
-                soundManager.playClick();
-                onInitiatePartyVote();
-              }}
-              className="pixel-btn px-2.5 py-1 bg-gradient-to-r from-blue-950 to-indigo-900 hover:from-blue-800 hover:to-indigo-800 border border-cyan-400 text-cyan-200 text-[10px] font-pixel flex items-center gap-1.5 shadow"
-            >
-              <span>🗳️</span>
-              <span>{language === 'th' ? 'เปิดการลงมติปาร์ตี้' : 'Call Party Vote'}</span>
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            {onTriggerDynamicDMEvent && (
+              <button
+                type="button"
+                disabled={isProcessing}
+                onClick={() => {
+                  soundManager.playClick();
+                  onTriggerDynamicDMEvent();
+                }}
+                className="pixel-btn px-2.5 py-1 bg-gradient-to-r from-purple-950 to-indigo-950 hover:from-purple-900 hover:to-indigo-900 border border-purple-400 text-purple-200 text-[10px] font-pixel flex items-center gap-1.5 shadow"
+                title={language === 'th' ? 'ทอยเหตุการณ์แบบสุ่มจากผู้คุมเกม (Dynamic DM)' : 'Encounter Dynamic Dungeon Master Event'}
+              >
+                <span>🎲</span>
+                <span>{language === 'th' ? 'เหตุการณ์ Dynamic DM' : 'Dynamic DM Event'}</span>
+              </button>
+            )}
+            {onInitiatePartyVote && validChoices.length > 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundManager.playClick();
+                  onInitiatePartyVote();
+                }}
+                className="pixel-btn px-2.5 py-1 bg-gradient-to-r from-blue-950 to-indigo-900 hover:from-blue-800 hover:to-indigo-800 border border-cyan-400 text-cyan-200 text-[10px] font-pixel flex items-center gap-1.5 shadow"
+              >
+                <span>🗳️</span>
+                <span>{language === 'th' ? 'เปิดการลงมติปาร์ตี้' : 'Call Party Vote'}</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Available Choice Buttons - Handcrafted Wooden Plaques with Iron Trim */}

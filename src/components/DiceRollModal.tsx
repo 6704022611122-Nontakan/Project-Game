@@ -9,6 +9,7 @@ interface DiceRollModalProps {
   request: DiceRollRequest;
   abilities: AbilityScores;
   language: Language;
+  isHalflingLucky?: boolean;
   onRollComplete: (result: DiceRollResult) => void;
 }
 
@@ -16,6 +17,7 @@ export const DiceRollModal: React.FC<DiceRollModalProps> = ({
   request,
   abilities,
   language,
+  isHalflingLucky = false,
   onRollComplete
 }) => {
   const t = translations[language];
@@ -51,7 +53,8 @@ export const DiceRollModal: React.FC<DiceRollModalProps> = ({
         const finalResult = DiceEngine.rollD20(abilityScore, request.dc, {
           advantage: request.advantage,
           disadvantage: request.disadvantage,
-          proficiencyBonus: 2
+          proficiencyBonus: 2,
+          isHalflingLucky
         });
         setDisplayNumber(finalResult.chosenRoll);
         setResult(finalResult);
@@ -105,13 +108,54 @@ export const DiceRollModal: React.FC<DiceRollModalProps> = ({
 
         {/* Advantage / Disadvantage Notice */}
         {request.advantage && (
-          <div className="text-[10px] px-3 py-1 font-pixel bg-[#052e16] border border-emerald-500 text-emerald-300 font-bold shadow uppercase tracking-wider">
+          <div className="text-[10px] px-3 py-1 font-pixel bg-[#052e16] border border-emerald-500 text-emerald-300 font-bold shadow uppercase tracking-wider animate-pulse">
             ⚖️ {t.advantage} (+ โอกาสดีขึ้น)
           </div>
         )}
         {request.disadvantage && (
-          <div className="text-[10px] px-3 py-1 font-pixel bg-[#450a0a] border border-red-500 text-red-300 font-bold shadow uppercase tracking-wider">
+          <div className="text-[10px] px-3 py-1 font-pixel bg-[#450a0a] border border-red-500 text-red-300 font-bold shadow uppercase tracking-wider animate-pulse">
             ⚠️ {t.disadvantage} (- เสียเปรียบ)
+          </div>
+        )}
+
+        {/* Environmental Lighting & Racial Trait Influences */}
+        {(request.racialTraitNoteEn || request.environmentalModifierNoteEn || isHalflingLucky) && (
+          <div className="w-full flex flex-col gap-1.5 px-2 py-1.5 bg-[#180e08] border border-[#523019] text-left text-xs font-sans">
+            {/* Racial Trait Badge */}
+            {(language === 'th' ? request.racialTraitNoteTh : request.racialTraitNoteEn) && (
+              <div className="flex items-start gap-1.5 text-amber-300">
+                <span className="font-pixel text-[10px] bg-amber-950/80 px-1.5 py-0.5 border border-amber-600/70 shrink-0 text-amber-200">
+                  {language === 'th' ? 'เผ่าพันธุ์' : 'RACE'}
+                </span>
+                <span className="text-[11px] leading-tight">
+                  {language === 'th' ? request.racialTraitNoteTh : request.racialTraitNoteEn}
+                </span>
+              </div>
+            )}
+
+            {/* Environmental / Light Source Badge */}
+            {(language === 'th' ? request.environmentalModifierNoteTh : request.environmentalModifierNoteEn) && (
+              <div className="flex items-start gap-1.5 text-sky-200">
+                <span className="font-pixel text-[10px] bg-sky-950/80 px-1.5 py-0.5 border border-sky-600/70 shrink-0 text-sky-300">
+                  {language === 'th' ? 'สภาพแวดล้อม' : 'ENV'}
+                </span>
+                <span className="text-[11px] leading-tight">
+                  {language === 'th' ? request.environmentalModifierNoteTh : request.environmentalModifierNoteEn}
+                </span>
+              </div>
+            )}
+
+            {/* Halfling Lucky Trait */}
+            {isHalflingLucky && (
+              <div className="flex items-center gap-1.5 text-emerald-300">
+                <span className="font-pixel text-[10px] bg-emerald-950/80 px-1.5 py-0.5 border border-emerald-600/70 shrink-0 text-emerald-200">
+                  🍀 LUCKY
+                </span>
+                <span className="text-[11px] leading-tight">
+                  {language === 'th' ? 'พรสวรรค์ฮาล์ฟลิง: รีโรลหากทอยได้ 1 อัตโนมัติ' : 'Halfling Lucky: Automatically rerolls natural 1s'}
+                </span>
+              </div>
+            )}
           </div>
         )}
 

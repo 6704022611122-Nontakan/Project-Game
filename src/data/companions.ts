@@ -60,7 +60,28 @@ export const COMPANION_TEMPLATES: Record<string, Companion> = {
     aiMode: 'defensive',
     personalQuestId: 'quest_aria_vanguard',
     isRecruited: false,
-    dialogueHistory: []
+    dialogueHistory: [],
+    corePersonalityEn: 'Stalwart, honorable, empathetic to innocents, unbending against cruelty.',
+    corePersonalityTh: 'มั่นคง มีเกียรติ เมตตาต่อผู้บริสุทธิ์ ไม่ยอมก้มหัวให้ความอยุติธรรมและการรังแก',
+    motivationEn: 'Redeem the fallen Silver Vanguard and honor her commander’s sacrifice.',
+    motivationTh: 'กอบกู้ชื่อเสียงกองพันซิลเวอร์แวนการ์ดและเชิดชูการเสียสละของนายพลผู้ล่วงลับ',
+    signatureTraitEn: 'Vanguard Aegis (Protective Sentinel)',
+    signatureTraitTh: 'โล่แวนการ์ด (ปราการพิทักษ์)',
+    narrativeRoleEn: 'Moral Compass & Frontline Protector',
+    narrativeRoleTh: 'เข็มทิศศีลธรรม & ปราการหน้า',
+    joiningReasonEn: 'Believes your quest can dispel the corruption that slew her vanguard brothers.',
+    joiningReasonTh: 'เชื่อมั่นว่าการเดินทางของคุณจะช่วยลบล้างพิษร้ายที่สังหารพี่น้องร่วมกองพัน',
+    rivalId: 'mira',
+    synergyPartnerId: 'kael',
+    coreRelationships: {
+      mira: 'Suspicious of her sticky fingers and disdain for chivalric duty',
+      kael: 'Respects his calm intellect and defensive frost barriers',
+      tomas: 'Values his woodsman vigilance and dedication to protecting villagers'
+    },
+    memories: [],
+    approvalRating: 20,
+    currentMood: 'content',
+    signatureMomentsCompleted: []
   },
 
   kael: {
@@ -115,7 +136,28 @@ export const COMPANION_TEMPLATES: Record<string, Companion> = {
     aiMode: 'aggressive',
     personalQuestId: 'quest_kael_grimoire',
     isRecruited: false,
-    dialogueHistory: []
+    dialogueHistory: [],
+    corePersonalityEn: 'Analytical, measured, fascinated by arcane truth, quiet humor.',
+    corePersonalityTh: 'สุขุม ช่างวิเคราะห์ หลงใหลในสัจจะเวทมนตร์ มีอารมณ์ขันลึกซึ้ง',
+    motivationEn: 'Catalog and restore ancient crystal ley lines to atone for past magical heresy.',
+    motivationTh: 'จดบันทึกและฟื้นฟูชีพจรมนตราโบราณเพื่อไถ่บาปจากการทดลองนอกรีตในอดีต',
+    signatureTraitEn: 'Frost Ley Weaver (Calculated Control)',
+    signatureTraitTh: 'ผู้ถักทอผลึกน้ำแข็ง (ควบคุมสนามรบ)',
+    narrativeRoleEn: 'Arcane Lorekeeper & Crowd Controller',
+    narrativeRoleTh: 'ผู้รอบรู้ศาสตร์มนตรา & ผู้ควบคุมจังหวะ',
+    joiningReasonEn: 'Recognizes rare harmonic resonance within your soul that stabilizes ley lines.',
+    joiningReasonTh: 'สัมผัสได้ถึงคลื่นพลังงานพิเศษในตัวคุณที่สามารถปรับสมดุลผลึกเวทได้',
+    rivalId: 'grok',
+    synergyPartnerId: 'aria',
+    coreRelationships: {
+      aria: 'Appreciates her defensive barrier while chanting incantations',
+      lyra: 'Worried her forbidden hexes will trigger dimensional calamity',
+      grok: 'Finds his brute force overly chaotic but surprisingly effective'
+    },
+    memories: [],
+    approvalRating: 15,
+    currentMood: 'thoughtful',
+    signatureMomentsCompleted: []
   },
 
   mira: {
@@ -170,7 +212,28 @@ export const COMPANION_TEMPLATES: Record<string, Companion> = {
     aiMode: 'balanced',
     personalQuestId: 'quest_mira_heist',
     isRecruited: false,
-    dialogueHistory: []
+    dialogueHistory: [],
+    corePersonalityEn: 'Sharp-witted, daring, fiercely loyal underneath a cynical rogue facade.',
+    corePersonalityTh: 'ฉลาดแกมโกง กล้าได้กล้าเสีย ซื่อสัตย์ต่อเพื่อนร่วมทางแม้ภายนอกจะดูเจ้าเล่ห์',
+    motivationEn: 'Reclaim stolen family heirloom from the Syndicate and support frontier war orphans.',
+    motivationTh: 'ชิงจี้ประจำตระกูลคืนจากสมาคมเงามืดและส่งเงินช่วยเหลือเด็กกำพร้าในแดนใต้',
+    signatureTraitEn: 'Shadow Striker (Opportunistic Venom)',
+    signatureTraitTh: 'เงาสังหาร (จู่โจมจุดตายอาบพิษ)',
+    narrativeRoleEn: 'Infiltrator, Lockpicker & Trapmaster',
+    narrativeRoleTh: 'ผู้ลอบเร้น สะเดาะกลอน & ปลดกับดัก',
+    joiningReasonEn: 'Your party is the only crew bold enough to challenge the Black Hollow Syndicate.',
+    joiningReasonTh: 'ปาร์ตี้ของคุณคือกลุ่มเดียวที่กล้าเผชิญหน้ากับบารอนแห่งแบล็คฮอลโลว์',
+    rivalId: 'aria',
+    synergyPartnerId: 'tomas',
+    coreRelationships: {
+      aria: 'Teases her stuffy knightly code constantly but relies on her shield',
+      tomas: 'Enjoys scouting ahead in tandem and setting dual ambush points',
+      roland: 'Complains his roaring torch ruins her shadowy stealth work'
+    },
+    memories: [],
+    approvalRating: 10,
+    currentMood: 'content',
+    signatureMomentsCompleted: []
   },
 
   tomas: {
@@ -225,7 +288,28 @@ export const COMPANION_TEMPLATES: Record<string, Companion> = {
     aiMode: 'support',
     personalQuestId: 'quest_tomas_redemption',
     isRecruited: false,
-    dialogueHistory: []
+    dialogueHistory: [],
+    corePersonalityEn: 'Observant, modest, deeply grateful for life, attuned to natural spirits.',
+    corePersonalityTh: 'ช่างสังเกต ถ่อมตน สำนึกในบุญคุณ สัมผัสถึงจิตวิญญาณแห่งผืนป่า',
+    motivationEn: 'Repay your life-saving deed by clearing the corrupted rot from Eldermoor woods.',
+    motivationTh: 'ตอบแทนบุญคุณช่วยชีวิตด้วยการกำจัดอสูรและคืนความสงบสุขให้ป่าเอลเดอร์มัวร์',
+    signatureTraitEn: 'Guerilla Pathfinder (Crippling Snare)',
+    signatureTraitTh: 'พรานนำทางกองโจร (ตรึงและลดความเร็ว)',
+    narrativeRoleEn: 'Survivalist, Tracker & Ranged Sentry',
+    narrativeRoleTh: 'ผู้เชี่ยวชาญการเอาตัวรอด แกะรอย & พลซุ่มยิง',
+    joiningReasonEn: 'You pulled him from the jaws of shadow wolves in Aetherwood.',
+    joiningReasonTh: 'คุณช่วยดึงเขาออกจากคมเขี้ยวหมาป่าเงาในป่าเอเธอร์วู้ด',
+    rivalId: 'lyra',
+    synergyPartnerId: 'mira',
+    coreRelationships: {
+      roland: 'Admires his relentless optimism and bright flame in dark tunnels',
+      aria: 'Respects her dedication to defending villagers without hesitation',
+      mira: 'Shares scouts and ambushes, amused by her quick wit'
+    },
+    memories: [],
+    approvalRating: 30,
+    currentMood: 'inspired',
+    signatureMomentsCompleted: []
   },
 
   boran: {
@@ -280,7 +364,28 @@ export const COMPANION_TEMPLATES: Record<string, Companion> = {
     aiMode: 'support',
     personalQuestId: 'quest_boran_shrine',
     isRecruited: false,
-    dialogueHistory: []
+    dialogueHistory: [],
+    corePersonalityEn: 'Hearty, devout, stubborn as bedrock, booming laughter in camp.',
+    corePersonalityTh: 'อบอุ่น เคร่งศรัทธา หัวรั้นดั่งหินผา เสียงหัวเราะดังก้องรอบกองไฟ',
+    motivationEn: 'Cleanse desecrated shrines across Aetheria to atone for ancestral clan curse.',
+    motivationTh: 'ชำระล้างแท่นบูชาที่แปดเปื้อนทั่วเอเธอร์เรียเพื่อลบล้างคำสาปตระกูล',
+    signatureTraitEn: 'Dwarven Inquisitor (Smite & Restoration)',
+    signatureTraitTh: 'ตุลาการศิลาคนแคระ (ค้อนพิพากษา & ชำระล้าง)',
+    narrativeRoleEn: 'Spiritual Anchor & Combat Healer',
+    narrativeRoleTh: 'เสาหลักแห่งศรัทธา & ผู้เยียวยา',
+    joiningReasonEn: 'Recognized sacred duty upon hearing of corrupted shrines in the valley.',
+    joiningReasonTh: 'ตระหนักถึงหน้าที่ศักดิ์สิทธิ์เมื่อได้ยินว่าแท่นบูชาคริสตัลถูกความมืดกลืนกิน',
+    rivalId: 'lyra',
+    synergyPartnerId: 'grok',
+    coreRelationships: {
+      grok: 'Treats him like an unruly dwarven nephew, admiring his raw fury and honesty',
+      aria: 'Shares deep camaraderie in the holy crusade against shadowy abominations',
+      lyra: 'Endlessly lectures her against dabbling with forbidden void magic'
+    },
+    memories: [],
+    approvalRating: 20,
+    currentMood: 'content',
+    signatureMomentsCompleted: []
   },
 
   lyra: {
@@ -335,7 +440,27 @@ export const COMPANION_TEMPLATES: Record<string, Companion> = {
     aiMode: 'aggressive',
     personalQuestId: 'quest_lyra_hex',
     isRecruited: false,
-    dialogueHistory: []
+    dialogueHistory: [],
+    corePersonalityEn: 'Curious, provocative, fiercely independent, hides vulnerable compassion behind hexes.',
+    corePersonalityTh: 'อยากรู้อยากเห็น ชอบยั่วประสาท รักอิสระ ซ่อนความเมตตาไว้ใต้รอยยิ้มแม่มด',
+    motivationEn: 'Brew the mythical Frost Elixir to cure the terminal curse afflicting her hidden haven.',
+    motivationTh: 'สกัดน้ำยาแช่แข็งในตำนานเพื่อรักษาคำสาปร้ายแรงของคนที่เธอรัก',
+    signatureTraitEn: 'Scarlet Hexress (Blight Manipulation)',
+    signatureTraitTh: 'แม่มดรอยสาปชาด (บิดเบือนคำสาป & กัดกร่อน)',
+    narrativeRoleEn: 'Status Debuffer & Occult Specialist',
+    narrativeRoleTh: 'ผู้บั่นทอนสถานะศัตรู & ผู้เชี่ยวชาญศาสตร์ลี้ลับ',
+    joiningReasonEn: 'Intrigued by the mysterious void anomalies you keep uncovering.',
+    joiningReasonTh: 'หลงใหลในความผิดปกติของช่องว่างมิติที่คุณเผชิญระหว่างการเดินทาง',
+    rivalId: 'boran',
+    synergyPartnerId: 'eldor',
+    coreRelationships: {
+      boran: 'Rolls her eyes at his rigid dogmas but secretly warms up to his heartiness',
+      eldor: 'Loves debating ancient temporal theorems and dimensional flow with the old sage'
+    },
+    memories: [],
+    approvalRating: 15,
+    currentMood: 'thoughtful',
+    signatureMomentsCompleted: []
   },
 
   eldor: {
@@ -390,7 +515,28 @@ export const COMPANION_TEMPLATES: Record<string, Companion> = {
     aiMode: 'support',
     personalQuestId: 'quest_eldor_chronos',
     isRecruited: false,
-    dialogueHistory: []
+    dialogueHistory: [],
+    corePersonalityEn: 'Paternal, philosophical, infinitely patient, burdened by ominous prophecies.',
+    corePersonalityTh: 'เปี่ยมความเมตตาดั่งบิดา ลุ่มลึกในปรัชญา ใจเย็น และแบกรับคำทำนายแห่งอนาคต',
+    motivationEn: 'Mend the shattered Chrono-Hourglass to prevent the catastrophic Eclipse of Time.',
+    motivationTh: 'ซ่อมแซมนาฬิกาทรายแห่งนิรันดร์เพื่อยับยั้งสุริยุปราคาแห่งความพินาศ',
+    signatureTraitEn: 'Chronos Weaver (Time Dilation)',
+    signatureTraitTh: 'ผู้ถักทอกาลเวลา (หน่วงเวลา & สลับจังหวะ)',
+    narrativeRoleEn: 'Tactical Strategist & Sage Advisor',
+    narrativeRoleTh: 'นักยุทธศาสตร์ & ที่ปรึกษาผู้ทรงภูมิ',
+    joiningReasonEn: 'Saw in his astrological visions that your decisions will tip the balance of history.',
+    joiningReasonTh: 'เห็นนิมิตดวงดาวว่าการตัดสินใจของคุณจะเป็นตัวกำหนดชะตากรรมของโลก',
+    rivalId: 'grok',
+    synergyPartnerId: 'lyra',
+    coreRelationships: {
+      kael: 'Sees immense scholarly promise in Kael, encouraging cautious research',
+      grok: 'Teaches him patience and deep breathing around the campfire',
+      lyra: 'Finds her unorthodox witchcraft fascinating from a theoretical lens'
+    },
+    memories: [],
+    approvalRating: 25,
+    currentMood: 'content',
+    signatureMomentsCompleted: []
   },
 
   grok: {
@@ -445,7 +591,28 @@ export const COMPANION_TEMPLATES: Record<string, Companion> = {
     aiMode: 'aggressive',
     personalQuestId: 'quest_grok_honor',
     isRecruited: false,
-    dialogueHistory: []
+    dialogueHistory: [],
+    corePersonalityEn: 'Direct, honorable, unpretentious, surprisingly gentle with defenseless creatures.',
+    corePersonalityTh: 'ตรงไปตรงมา รักเกียรติ ไม่เสแสร้ง อ่อนโยนกับสัตว์และผู้ไร้ทางสู้เกินคาด',
+    motivationEn: 'Prove to the civilized realm that an orc fights with pure chivalry and warrior pride.',
+    motivationTh: 'พิสูจน์ให้โลกเห็นว่านักรบออร์คสามารถต่อสู้อย่างมีเกียรติและสง่างาม',
+    signatureTraitEn: 'Ancestral Titan (Earthquake Slam)',
+    signatureTraitTh: 'ไททันบรรพชน (ทุบพสุธาสะเทือน)',
+    narrativeRoleEn: 'Bruiser, Armor Crusher & Beast Whisperer',
+    narrativeRoleTh: 'จอมพลัง ทุบทำลายเกราะ & ผู้เข้าใจสัตว์ป่า',
+    joiningReasonEn: 'You treated him as an equal warrior rather than a savage monster.',
+    joiningReasonTh: 'คุณปฏิบัติต่อเขาในฐานะสหายนักรบผู้เท่าเทียม ไม่ใช่สัตว์ร้ายป่าเถื่อน',
+    rivalId: 'kael',
+    synergyPartnerId: 'boran',
+    coreRelationships: {
+      boran: 'Respects the dwarf’s iron hammer and unyielding courage against corruption',
+      aria: 'Recognizes true vanguard honor in her eyes, willing to take strikes for her',
+      kael: 'Grows impatient when Kael spends hours reading stones instead of smashing monsters'
+    },
+    memories: [],
+    approvalRating: 15,
+    currentMood: 'content',
+    signatureMomentsCompleted: []
   },
 
   roland: {
@@ -500,6 +667,27 @@ export const COMPANION_TEMPLATES: Record<string, Companion> = {
     aiMode: 'balanced',
     personalQuestId: 'quest_roland_torch',
     isRecruited: false,
-    dialogueHistory: []
+    dialogueHistory: [],
+    corePersonalityEn: 'Optimistic, zealous, courageous, refuses to let anyone despair in the dark.',
+    corePersonalityTh: 'มองโลกในแง่ดี กระตือรือร้น กล้าหาญ ไม่ยอมให้ใครสิ้นหวังในความมืด',
+    motivationEn: 'Explore and map every shadowy subterranean inch of Aetheria.',
+    motivationTh: 'สำรวจและทำแผนที่เขาวงกตใต้พิภพที่มืดมิดที่สุดให้สว่างไสว',
+    signatureTraitEn: 'Everlasting Brand (Beacon of Valor)',
+    signatureTraitTh: 'คบเพลิงนิรันดร์ (ประทีปแห่งความกล้าหาญ)',
+    narrativeRoleEn: 'Scout, Illuminator & Morale Booster',
+    narrativeRoleTh: 'ผู้เบิกทาง ผู้จุดประกาย & ปลุกขวัญปาร์ตี้',
+    joiningReasonEn: 'Yearns to walk alongside legends who dare to venture into the deepest crypts.',
+    joiningReasonTh: 'ใฝ่ฝันที่จะร่วมเดินทางกับผู้กล้าที่ไม่เกรงกลัวความมืดมิดใต้พิภพ',
+    rivalId: 'mira',
+    synergyPartnerId: 'tomas',
+    coreRelationships: {
+      tomas: 'Brother-in-arms in wilderness scouting and survival',
+      aria: 'Aspires to match her unwavering resolve under fire',
+      mira: 'Annoyed when she tries to extinguish his torch, but respects her quick hands'
+    },
+    memories: [],
+    approvalRating: 25,
+    currentMood: 'inspired',
+    signatureMomentsCompleted: []
   }
 };

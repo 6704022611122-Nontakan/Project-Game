@@ -47,6 +47,7 @@ export const STAGE_REGISTRY: Record<string, StageDefinition> = {
         textTh: '[สืบสวน] ตรวจสอบใบประกาศค่าหัวที่มีความสำคัญสูงสุด',
         tag: '[INT DC 10]',
         icon: '🔍',
+        hideIfConsumed: true,
         diceCheck: {
           abilityKey: 'int',
           dc: 10,
@@ -159,6 +160,14 @@ export const STAGE_REGISTRY: Record<string, StageDefinition> = {
           narrativeTh: 'การวิเคราะห์ยอดเยี่ยม! คุณระบุได้ชัดเจนว่าเป็นเศษตะกอนพิษจากปราการซันเคน มิราจึงสามารถปรุงยาต้านพิษเข้มข้นได้สำเร็จ 3 ขวด',
           nextStageId: 'stage_eldermoor_square',
           rewards: { xp: 60, items: ['potion_antidote', 'potion_antidote'] },
+          questProgress: {
+            questId: 'main_missing_villagers',
+            advanceStage: 1,
+            completeObjectiveIndex: 0,
+            outcome: 'triumph',
+            consequenceEn: 'Clean water supply secured; trail to Aetherwood confirmed.',
+            consequenceTh: 'ระบบน้ำสะอาดได้รับการคุ้มครอง ยืนยันร่องรอยมุ่งหน้าสู่ป่าเอเธอร์วู้ด'
+          },
           worldStateEffects: {
             corruptionChange: -5,
             legacyDecision: {
@@ -316,6 +325,12 @@ export const STAGE_REGISTRY: Record<string, StageDefinition> = {
         textEn: '[Underworld Deal] Buy Dirk’s contraband sample and establish Syndicate ties',
         textTh: '[ข้อตกลงโลกมืด] ซื้อตัวอย่างสินค้าเถื่อนของเดิร์กและผูกมิตรกับสมาคมเงามืด',
         icon: '🪙',
+        companionDisagreement: {
+          companionId: 'aria',
+          disapprovalPct: 40,
+          dialogEn: 'Dealing in lethal poisons with Syndicate outlaws stains our honor and endangers innocent villagers!',
+          dialogTh: 'การซื้อขายยาพิษร้ายแรงกับสมาคมเงามืดสร้างมลทินให้แก่เกียรติยศและเป็นอันตรายต่อชาวบ้านผู้บริสุทธิ์!'
+        },
         successOutcome: {
           narrativeEn: 'Dirk winks and hands you a phial of Wyvern Venom. He marks the secret pass to Black Hollow on your map (-15 Village, +25 Outlaws).',
           narrativeTh: 'เดิร์กยิ้มกริ่ม ส่งขวดยาพิษไวเวิร์นให้คุณ และขีดเขียนเส้นทางลับสู่หุบผาแบล็คฮอลโลว์ลงในแผนที่ (-15 ชาวบ้าน, +25 สมาคมเงามืด)',
@@ -674,6 +689,12 @@ export const STAGE_REGISTRY: Record<string, StageDefinition> = {
         textEn: '[Dark Path] Siphon the dark aether core into your weapons (+Atk power, +Cult favor)',
         textTh: '[เส้นทางสายมืด] สูบกลืนพลังผลึกมืดเข้าสู่อาวุธ (+พลังโจมตี, +ความชื่นชอบจากลัทธิ)',
         icon: '🌑',
+        companionDisagreement: {
+          companionId: 'boran',
+          disapprovalPct: 45,
+          dialogEn: 'Desecration! Binding abyssal corruption to our blades violates every sacred law of the forge!',
+          dialogTh: 'นอกรีตสิ้นดี! การผูกมัดไอความมืดแปดเปื้อนเข้ากับคมดาบละเมิดกฎศักดิ์สิทธิ์แห่งโรงหลอม!'
+        },
         successOutcome: {
           narrativeEn: 'Black lightning dances across your blades. Your weapons thrum with dark malice (+2 Atk permanently, +25 Cult, -20 Village).',
           narrativeTh: 'สายฟ้าสีดำแล่นพล่านไปตามคมดาบ อาวุธของคุณเปล่งประกายพลังทำลายล้าง (+2 พลังโจมตีถาวร, +25 ลัทธิ, -20 ชาวบ้าน)',
@@ -938,6 +959,12 @@ export const STAGE_REGISTRY: Record<string, StageDefinition> = {
         textEn: 'Pay the bridge toll peacefully (Cost: 30 Gold)',
         textTh: 'จ่ายค่าผ่านสะพานอย่างสันติ (เสีย 30 Gold)',
         icon: '🪙',
+        companionDisagreement: {
+          companionId: 'grok',
+          disapprovalPct: 35,
+          dialogEn: 'Grok pay NO tribute to sneaky bandits! We smash their crossbows!',
+          dialogTh: 'กร็อกไม่ยอมจ่ายส่วยให้โจรขี้ขลาด! พวกเราควรทุบหน้าไม้ของพวกมันให้แหลก!'
+        },
         successOutcome: {
           narrativeEn: 'The guard weighs the coins in his palm and lowers his crossbow: "Pass through, traveler. Mind your purse in the tavern."',
           narrativeTh: 'ยามโยนเหรียญทองเล่นในมือแล้วลดหน้าไม้ลง: "ข้ามไปได้ แต่อย่าลืมระวังกระเป๋าเงินตัวเองให้ดีในเมืองใต้ดินล่ะ"',
@@ -1214,6 +1241,7 @@ export const STAGE_REGISTRY: Record<string, StageDefinition> = {
         textEn: 'Absorb the celestial wisdom (Permanent +2 INT & WIS check bonus, +Codex unlock)',
         textTh: 'ซึมซับปรีชาญาณแห่งดวงดาว (เพิ่มโบนัสการทอย INT และ WIS ถาวร, ปลดล็อกคลังความรู้)',
         icon: '🧠',
+        hideIfConsumed: true,
         successOutcome: {
           narrativeEn: 'Starlight streams into your mind. You now comprehend the weakness of the Hollow Warden and the secret of purifying the realm!',
           narrativeTh: 'แสงดวงดาวหลั่งไหลเข้าสู่ห้วงคำนึง คุณล่วงรู้จุดอ่อนที่แท้จริงของผู้พิทักษ์กลวงเปล่าและวิธีชำระล้างแผ่นดิน!',

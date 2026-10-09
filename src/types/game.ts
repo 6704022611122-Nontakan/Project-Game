@@ -37,6 +37,8 @@ export type ExpandedClassId =
 
 export type CharacterClassId = ExpandedClassId | 'warrior' | 'mage';
 
+export type CombatRole = 'tank' | 'dps' | 'support' | 'healer' | 'control' | 'assassin';
+
 export type BackgroundId = 
   | 'soldier' 
   | 'scholar' 
@@ -107,6 +109,7 @@ export type StatusEffectType =
   | 'dragon_fury';
 
 export interface StatusEffect {
+  id?: string;
   type: StatusEffectType;
   duration: number; // turns remaining
   power: number;
@@ -162,6 +165,7 @@ export interface CharacterBase {
   equippedWeapon?: Item;
   equippedArmor?: Item;
   equippedAccessory?: Item;
+  combatRole?: CombatRole;
 }
 
 export interface PlayerStats extends CharacterBase {
@@ -176,6 +180,37 @@ export interface PlayerStats extends CharacterBase {
 }
 
 export type RelationshipStatus = 'hostile' | 'distrustful' | 'neutral' | 'friendly' | 'close' | 'loyal';
+
+export type CompanionMemoryType =
+  | 'helped_innocent'
+  | 'theft'
+  | 'spared_enemy'
+  | 'killed_unnecessary'
+  | 'helped_faction'
+  | 'betrayed_faction'
+  | 'saved_companion'
+  | 'companion_downed'
+  | 'boss_defeated'
+  | 'quest_outcome'
+  | 'camp_bonding'
+  | 'disagreement'
+  | 'signature_moment';
+
+export type CompanionMood = 'content' | 'thoughtful' | 'inspired' | 'frustrated' | 'tense' | 'devoted';
+
+export interface CompanionMemory {
+  id: string;
+  timestamp: number;
+  type: CompanionMemoryType;
+  titleEn: string;
+  titleTh: string;
+  descriptionEn: string;
+  descriptionTh: string;
+  approvalDelta: number;
+  relatedLocationId?: string;
+  relatedQuestId?: string;
+  relatedFactionId?: string;
+}
 
 export interface Companion extends CharacterBase {
   age: number;
@@ -197,6 +232,25 @@ export interface Companion extends CharacterBase {
   isRecruited: boolean;
   waitingLocation?: string;
   dialogueHistory: string[];
+
+  // Phase 5: Companion Intelligence & Party Life Core Identity
+  corePersonalityEn?: string;
+  corePersonalityTh?: string;
+  motivationEn?: string;
+  motivationTh?: string;
+  signatureTraitEn?: string;
+  signatureTraitTh?: string;
+  narrativeRoleEn?: string;
+  narrativeRoleTh?: string;
+  joiningReasonEn?: string;
+  joiningReasonTh?: string;
+  coreRelationships?: Record<string, string>; // companionId -> relationship description
+  memories?: CompanionMemory[];
+  approvalRating?: number; // Cumulative approval tracking
+  currentMood?: CompanionMood;
+  signatureMomentsCompleted?: string[];
+  rivalId?: string;
+  synergyPartnerId?: string;
 }
 
 export type ItemRarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic';
@@ -313,6 +367,7 @@ export interface Enemy {
   isBroken?: boolean;
   breakRecoveryTurns?: number;
   currentIntent?: EnemyIntent;
+  combatRole?: CombatRole;
 }
 
 export interface DiceRollRequest {
@@ -323,6 +378,11 @@ export interface DiceRollRequest {
   dc: number;
   advantage?: boolean;
   disadvantage?: boolean;
+  environmentalModifierNoteEn?: string;
+  environmentalModifierNoteTh?: string;
+  racialTraitNoteEn?: string;
+  racialTraitNoteTh?: string;
+  lightingCondition?: 'bright' | 'dim' | 'darkness';
   onSuccessNodeId: string;
   onFailureNodeId: string;
   onStrongSuccessNodeId?: string;
@@ -497,9 +557,13 @@ export interface GameSaveData {
   unlockedLocations: string[];
   unlockedCodexIds: string[];
   campConversationIndex: number;
+  campaignSeed?: number;
+  recentDynamicEventIds?: string[];
   worldTimeOfDay?: 'morning' | 'afternoon' | 'evening' | 'night';
   aetherResonance?: number;
   worldState?: import('./worldState').WorldState;
+  activeStageId?: string;
+  gameMode?: 'story' | 'stage' | 'combat';
   combatState?: {
     enemy: Enemy;
     isPlayerTurn: boolean;

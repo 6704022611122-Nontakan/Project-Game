@@ -21,23 +21,35 @@ export class DiceEngine {
   public static rollD20(
     abilityScore: number,
     dc: number,
-    options?: { advantage?: boolean; disadvantage?: boolean; proficiencyBonus?: number }
+    options?: { advantage?: boolean; disadvantage?: boolean; proficiencyBonus?: number; isHalflingLucky?: boolean }
   ): DiceRollResult {
     const advantage = !!options?.advantage;
     const disadvantage = !!options?.disadvantage;
     const profBonus = options?.proficiencyBonus || 0;
+    const isHalflingLucky = !!options?.isHalflingLucky;
     const abilityMod = this.getAbilityModifier(abilityScore);
     const totalBonus = abilityMod + profBonus;
 
-    const roll1 = this.rollDie(20);
+    let roll1 = this.rollDie(20);
+    if (isHalflingLucky && roll1 === 1) {
+      roll1 = this.rollDie(20);
+    }
     let chosenRoll = roll1;
     let secondRoll: number | undefined = undefined;
 
     if (advantage && !disadvantage) {
-      secondRoll = this.rollDie(20);
+      let r2 = this.rollDie(20);
+      if (isHalflingLucky && r2 === 1) {
+        r2 = this.rollDie(20);
+      }
+      secondRoll = r2;
       chosenRoll = Math.max(roll1, secondRoll);
     } else if (disadvantage && !advantage) {
-      secondRoll = this.rollDie(20);
+      let r2 = this.rollDie(20);
+      if (isHalflingLucky && r2 === 1) {
+        r2 = this.rollDie(20);
+      }
+      secondRoll = r2;
       chosenRoll = Math.min(roll1, secondRoll);
     }
 

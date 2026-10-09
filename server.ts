@@ -41,6 +41,7 @@ export interface AuthoritativeRoom {
   activeVote?: any;
   worldState: any;
   recentPings: any[];
+  partyCompanions?: any[];
   combatState?: {
     enemies: any[];
     round: number;
@@ -499,6 +500,23 @@ app.post('/api/multiplayer/rooms/:code/quest-sync', (req, res) => {
   broadcastRoomUpdate(roomCode, 'QUEST_SYNC', { questId, questData });
 
   res.json({ success: true });
+});
+
+// Synchronize Companion State (Memories, Relationships, Moods) Across Co-op Party
+app.post('/api/multiplayer/rooms/:code/companion-sync', (req, res) => {
+  const roomCode = req.params.code.toUpperCase();
+  const { partyCompanions } = req.body;
+  const room = rooms.get(roomCode);
+  if (!room) {
+    res.status(404).json({ error: 'Room not found' });
+    return;
+  }
+
+  room.partyCompanions = partyCompanions;
+  room.lastActive = Date.now();
+  broadcastRoomUpdate(roomCode, 'COMPANION_STATE_SYNC', { partyCompanions });
+
+  res.json({ success: true, count: partyCompanions?.length || 0 });
 });
 
 // Tactical Ping / Emote Dispatcher

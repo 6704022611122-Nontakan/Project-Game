@@ -21,6 +21,7 @@ import { PixelItemRenderer } from './PixelItemRenderer';
 import { PixelIcon } from './PixelIcon';
 import { Heart, Sparkles, X, Target, Users, MessageSquare, Shield, AlertTriangle, Swords } from 'lucide-react';
 import { BattleObjective, BattlefieldHazard, CoopSynergyCombo } from '../types/multiplayer';
+import { CombatRoleEngine } from '../engine/combatRoleEngine';
 
 interface CombatViewProps {
   player: PlayerStats;
@@ -128,72 +129,73 @@ export const CombatView: React.FC<CombatViewProps> = ({
   const damageMatch = latestLog ? (latestLog.textEn.match(/(\d+)\s*(damage|dmg|hp)/i) || latestLog.textTh.match(/(\d+)\s*(หน่วย|ดาเมจ)/)) : null;
   const damageAmount = damageMatch ? damageMatch[1] : null;
 
-  // Status effect helper
-  const renderStatusBadge = (st: { type: string; duration: number }) => {
+  // Status effect helper with stable identity key
+  const renderStatusBadge = (st: { id?: string; type: string; duration: number }, index: number) => {
+    const badgeKey = st.id || `${st.type}_${index}`;
     switch (st.type) {
       case 'frozen':
         return (
-          <span key={st.type} className="text-[9px] px-1.5 py-0.2 rounded bg-cyan-950 text-cyan-200 border border-cyan-400 font-bold flex items-center gap-0.5 animate-pulse">
+          <span key={badgeKey} className="text-[9px] px-1.5 py-0.2 rounded bg-cyan-950 text-cyan-200 border border-cyan-400 font-bold flex items-center gap-0.5 animate-pulse">
             ❄️ {language === 'th' ? 'แช่แข็ง (เสียเทิร์น)' : 'Frozen'} ({st.duration}t)
           </span>
         );
       case 'slowed':
         return (
-          <span key={st.type} className="text-[9px] px-1.5 py-0.2 rounded bg-amber-950 text-amber-200 border border-amber-500 font-bold flex items-center gap-0.5">
+          <span key={badgeKey} className="text-[9px] px-1.5 py-0.2 rounded bg-amber-950 text-amber-200 border border-amber-500 font-bold flex items-center gap-0.5">
             🐌 {language === 'th' ? 'หนืด (-2 AC)' : 'Slowed'} ({st.duration}t)
           </span>
         );
       case 'stunned':
         return (
-          <span key={st.type} className="text-[9px] px-1.5 py-0.2 rounded bg-yellow-950 text-yellow-200 border border-yellow-400 font-bold flex items-center gap-0.5">
+          <span key={badgeKey} className="text-[9px] px-1.5 py-0.2 rounded bg-yellow-950 text-yellow-200 border border-yellow-400 font-bold flex items-center gap-0.5">
             💫 {language === 'th' ? 'มึนงง' : 'Stunned'} ({st.duration}t)
           </span>
         );
       case 'burning':
         return (
-          <span key={st.type} className="text-[9px] px-1.5 py-0.2 rounded bg-red-950 text-orange-200 border border-orange-500 flex items-center gap-0.5">
+          <span key={badgeKey} className="text-[9px] px-1.5 py-0.2 rounded bg-red-950 text-orange-200 border border-orange-500 flex items-center gap-0.5">
             🔥 {language === 'th' ? 'เผาไหม้' : 'Burning'} ({st.duration}t)
           </span>
         );
       case 'poison':
         return (
-          <span key={st.type} className="text-[9px] px-1.5 py-0.2 rounded bg-emerald-950 text-emerald-200 border border-emerald-500 flex items-center gap-0.5">
+          <span key={badgeKey} className="text-[9px] px-1.5 py-0.2 rounded bg-emerald-950 text-emerald-200 border border-emerald-500 flex items-center gap-0.5">
             🧪 {language === 'th' ? 'ติดพิษ' : 'Poisoned'} ({st.duration}t)
           </span>
         );
       case 'bleeding':
         return (
-          <span key={st.type} className="text-[9px] px-1.5 py-0.2 rounded bg-rose-950 text-rose-200 border border-rose-500 flex items-center gap-0.5">
+          <span key={badgeKey} className="text-[9px] px-1.5 py-0.2 rounded bg-rose-950 text-rose-200 border border-rose-500 flex items-center gap-0.5">
             🩸 {language === 'th' ? 'เลือดไหล' : 'Bleed'} ({st.duration}t)
           </span>
         );
       case 'cursed':
         return (
-          <span key={st.type} className="text-[9px] px-1.5 py-0.2 rounded bg-purple-950 text-purple-200 border border-purple-500 flex items-center gap-0.5">
+          <span key={badgeKey} className="text-[9px] px-1.5 py-0.2 rounded bg-purple-950 text-purple-200 border border-purple-500 flex items-center gap-0.5">
             🔮 {language === 'th' ? 'คำสาป' : 'Cursed'} ({st.duration}t)
           </span>
         );
       case 'well_fed':
         return (
-          <span key={st.type} className="text-[9px] px-1.5 py-0.2 rounded bg-amber-900 text-amber-100 border border-amber-400 font-bold">
+          <span key={badgeKey} className="text-[9px] px-1.5 py-0.2 rounded bg-amber-900 text-amber-100 border border-amber-400 font-bold">
             🍖 {language === 'th' ? 'สุขภาพแกร่ง' : 'Well Fed'}
           </span>
         );
       case 'inspired':
         return (
-          <span key={st.type} className="text-[9px] px-1.5 py-0.2 rounded bg-blue-900 text-cyan-100 border border-cyan-400 font-bold">
+          <span key={badgeKey} className="text-[9px] px-1.5 py-0.2 rounded bg-blue-900 text-cyan-100 border border-cyan-400 font-bold">
             🍺 {language === 'th' ? 'ฮึกเหิม (+2 ATK)' : 'Inspired'}
           </span>
         );
       case 'dragon_fury':
         return (
-          <span key={st.type} className="text-[9px] px-1.5 py-0.2 rounded bg-red-900 text-yellow-100 border border-yellow-400 font-bold">
+          <span key={badgeKey} className="text-[9px] px-1.5 py-0.2 rounded bg-red-900 text-yellow-100 border border-yellow-400 font-bold">
             🍾 {language === 'th' ? 'เพลิงมังกร (+3 ATK)' : 'Dragon Fury'}
           </span>
         );
       default:
         return (
-          <span key={st.type} className="text-[9px] px-1.5 py-0.2 rounded bg-slate-800 text-slate-200 border border-slate-700">
+          <span key={badgeKey} className="text-[9px] px-1.5 py-0.2 rounded bg-slate-800 text-slate-200 border border-slate-700">
             {st.type} ({st.duration}t)
           </span>
         );
@@ -264,6 +266,21 @@ export const CombatView: React.FC<CombatViewProps> = ({
         </div>
 
         {/* Dynamic Enemy Mob Grid */}
+        {(() => {
+          const enemyComp = CombatRoleEngine.evaluateEnemyRoleComposition(enemyList);
+          return (
+            <div className="px-2.5 py-1 bg-[#1a0c05] border border-amber-900/60 text-[10px] font-pixel flex items-center justify-between text-stone-300 shadow">
+              <span className="text-amber-400 font-bold flex items-center gap-1">
+                <span>🛡️</span>
+                <span>{language === 'th' ? `กลยุทธ์ศัตรู: ${enemyComp.compositionName}` : `Squad: ${enemyComp.compositionName}`}</span>
+              </span>
+              <span className="text-stone-400 font-mono text-[9px] hidden sm:inline">
+                {language === 'th' ? enemyComp.tacticalFocusTh : enemyComp.tacticalFocusEn}
+              </span>
+            </div>
+          );
+        })()}
+
         <div className={`grid gap-3 ${
           enemyList.length === 1 ? 'grid-cols-1' :
           enemyList.length === 2 ? 'grid-cols-1 sm:grid-cols-2' :
@@ -274,6 +291,8 @@ export const CombatView: React.FC<CombatViewProps> = ({
             const isDead = curEnemy.hp <= 0;
             const hpPercent = Math.max(0, Math.min(100, Math.round((curEnemy.hp / curEnemy.maxHp) * 100)));
             const eName = language === 'th' ? curEnemy.nameTh : curEnemy.nameEn;
+            const enemyRole = CombatRoleEngine.resolveEnemyRole(curEnemy);
+            const roleDef = CombatRoleEngine.ROLE_DEFINITIONS[enemyRole];
 
             return (
               <div
@@ -292,12 +311,20 @@ export const CombatView: React.FC<CombatViewProps> = ({
                     : 'bg-stone-950/80 border-red-950/80 hover:border-red-600/80'
                 }`}
               >
-                {/* Boss Badge */}
-                {curEnemy.isBoss && (
-                  <div className="absolute top-1.5 right-2 px-2 py-0.2 rounded-full bg-red-950 border border-red-500 text-[9px] font-bold text-red-200 tracking-wider uppercase font-pixel animate-pulse">
-                    👑 BOSS
-                  </div>
-                )}
+                {/* Badges Bar (Role & Boss) */}
+                <div className="absolute top-1.5 right-2 flex items-center gap-1">
+                  <span 
+                    className="px-1.5 py-0.2 border text-[9px] font-pixel font-bold shadow-sm"
+                    style={{ borderColor: roleDef.themeColor, color: roleDef.themeColor, backgroundColor: `${roleDef.themeColor}15` }}
+                  >
+                    {roleDef.icon} {enemyRole.toUpperCase()}
+                  </span>
+                  {curEnemy.isBoss && (
+                    <span className="px-1.5 py-0.2 rounded-full bg-red-950 border border-red-500 text-[9px] font-bold text-red-200 tracking-wider uppercase font-pixel animate-pulse">
+                      👑 BOSS
+                    </span>
+                  )}
+                </div>
 
                 {/* Enemy Intent Telegraph Badge */}
                 {curEnemy.currentIntent && !isDead && (
@@ -420,7 +447,7 @@ export const CombatView: React.FC<CombatViewProps> = ({
                     {/* Status Badges */}
                     {curEnemy.statusEffects.length > 0 && (
                       <div className="flex flex-wrap items-center gap-1 mt-1.5">
-                        {curEnemy.statusEffects.map((st) => renderStatusBadge(st))}
+                        {curEnemy.statusEffects.map((st, idx) => renderStatusBadge(st, idx))}
                       </div>
                     )}
                   </div>
@@ -456,6 +483,28 @@ export const CombatView: React.FC<CombatViewProps> = ({
         </div>
       )}
 
+      {/* Active Role Synergies Banner */}
+      {(() => {
+        const partyRoleComp = CombatRoleEngine.evaluatePartyRoleComposition([player, ...party]);
+        if (partyRoleComp.activeSynergies.length === 0) return null;
+        return (
+          <div className="p-1.5 bg-stone-950/90 border border-amber-800/80 flex items-center gap-2 text-[10px] font-pixel overflow-x-auto shadow">
+            <span className="text-amber-400 font-bold shrink-0">✨ {language === 'th' ? 'การประสานพลังบทบาท:' : 'ROLE SYNERGIES:'}</span>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {partyRoleComp.activeSynergies.map(syn => (
+                <span
+                  key={syn.id}
+                  className="px-2 py-0.5 bg-gradient-to-r from-amber-950 to-stone-900 border border-amber-600/80 text-amber-200 font-mono text-[9px] flex items-center gap-1 shadow"
+                  title={language === 'th' ? syn.descriptionTh : syn.descriptionEn}
+                >
+                  <span className="font-bold text-amber-300">{language === 'th' ? syn.nameTh : syn.nameEn}</span>
+                </span>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Middle: Party Formation Cards Row with Pixel Avatars */}
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
         {/* Player Card */}
@@ -470,7 +519,21 @@ export const CombatView: React.FC<CombatViewProps> = ({
                 <PixelCharacterRenderer config={player.pixelConfig} size={30} animate={false} />
               </div>
               <div className="flex flex-col overflow-hidden">
-                <span className="font-bold text-xs truncate max-w-[80px] font-pixel">{player.name}</span>
+                <div className="flex items-center gap-1">
+                  <span className="font-bold text-xs truncate max-w-[70px] font-pixel">{player.name}</span>
+                  {(() => {
+                    const pRole = CombatRoleEngine.resolveCharacterRole(player);
+                    const pDef = CombatRoleEngine.ROLE_DEFINITIONS[pRole];
+                    return (
+                      <span 
+                        className="text-[8px] px-1 font-pixel font-bold border shadow-sm"
+                        style={{ borderColor: pDef.themeColor, color: pDef.themeColor, backgroundColor: `${pDef.themeColor}15` }}
+                      >
+                        {pDef.icon} {pRole.toUpperCase()}
+                      </span>
+                    );
+                  })()}
+                </div>
                 <span className="text-[9px] text-amber-300 truncate">{classDef?.nameTh || player.classId}</span>
               </div>
             </div>
@@ -505,7 +568,7 @@ export const CombatView: React.FC<CombatViewProps> = ({
 
           {player.statusEffects.length > 0 && (
             <div className="flex flex-wrap gap-1 mt-0.5">
-              {player.statusEffects.map((st) => renderStatusBadge(st))}
+              {player.statusEffects.map((st, idx) => renderStatusBadge(st, idx))}
             </div>
           )}
         </div>
@@ -534,7 +597,21 @@ export const CombatView: React.FC<CombatViewProps> = ({
                     )}
                   </div>
                   <div className="flex flex-col overflow-hidden">
-                    <span className="font-bold text-xs truncate max-w-[75px] font-pixel">{comp.name}</span>
+                    <div className="flex items-center gap-1">
+                      <span className="font-bold text-xs truncate max-w-[70px] font-pixel">{comp.name}</span>
+                      {(() => {
+                        const cRole = CombatRoleEngine.resolveCharacterRole(comp);
+                        const cDef = CombatRoleEngine.ROLE_DEFINITIONS[cRole];
+                        return (
+                          <span 
+                            className="text-[8px] px-1 font-pixel font-bold border shadow-sm"
+                            style={{ borderColor: cDef.themeColor, color: cDef.themeColor, backgroundColor: `${cDef.themeColor}15` }}
+                          >
+                            {cDef.icon} {cRole.toUpperCase()}
+                          </span>
+                        );
+                      })()}
+                    </div>
                     <span className="text-[9px] text-stone-400 capitalize truncate">{comp.classId}</span>
                   </div>
                 </div>
@@ -569,7 +646,7 @@ export const CombatView: React.FC<CombatViewProps> = ({
 
               {comp.statusEffects.length > 0 && (
                 <div className="flex flex-wrap gap-1 mt-0.5">
-                  {comp.statusEffects.map((st) => renderStatusBadge(st))}
+                  {comp.statusEffects.map((st, idx) => renderStatusBadge(st, idx))}
                 </div>
               )}
             </div>

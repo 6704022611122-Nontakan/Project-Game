@@ -23,6 +23,9 @@ import { PixelCharacterRenderer } from './PixelCharacterRenderer';
 import { PixelItemRenderer } from './PixelItemRenderer';
 import { DiceEngine } from '../engine/diceEngine';
 import { handleModalWheel } from '../utils/scrollHelper';
+import { CompanionIntelligenceEngine } from '../engine/companionIntelligenceEngine';
+import { CombatRoleEngine } from '../engine/combatRoleEngine';
+import { COMPANION_TEMPLATES } from '../data/companions';
 
 interface PartyModalProps {
   player: PlayerStats;
@@ -111,6 +114,29 @@ export const PartyModal: React.FC<PartyModalProps> = ({
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {/* Party Role Composition Banner */}
+        {(() => {
+          const comp = CombatRoleEngine.evaluatePartyRoleComposition(allMembers);
+          return (
+            <div className="px-4 py-2 bg-[#120803] border-b-2 border-[#452814] flex flex-wrap items-center justify-between gap-2 text-xs font-pixel">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-amber-400 font-bold">🛡️ {language === 'th' ? 'องค์ประกอบปาร์ตี้:' : 'Role Composition:'}</span>
+                <span className="text-stone-300 font-mono text-[11px]">{language === 'th' ? comp.summaryTh : comp.summaryEn}</span>
+              </div>
+              {comp.activeSynergies.length > 0 && (
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-cyan-300 text-[10px] font-bold">✨ {language === 'th' ? 'ซินเนอร์จี้:' : 'Synergies:'}</span>
+                  {comp.activeSynergies.map(syn => (
+                    <span key={syn.id} className="px-2 py-0.5 bg-amber-950/80 border border-amber-600/60 text-amber-200 text-[10px] font-mono shadow" title={language === 'th' ? syn.descriptionTh : syn.descriptionEn}>
+                      {language === 'th' ? syn.nameTh : syn.nameEn}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* Modal Body: Left 5 Slots + Right Inspector */}
         <div className="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-3 overflow-y-auto md:overflow-hidden touch-scroll overscroll-contain">
@@ -222,18 +248,53 @@ export const PartyModal: React.FC<PartyModalProps> = ({
                   </div>
                 </div>
 
-                {/* Relationship meter if Companion */}
+                {/* Relationship meter and Mood if Companion */}
                 {selectedCompanion && (
-                  <div className="flex flex-col items-end">
-                    <span className="text-[10px] text-stone-400 uppercase tracking-wider mb-1 font-pixel">
+                  <div className="flex flex-col items-end gap-1">
+                    <span className="text-[10px] text-stone-400 uppercase tracking-wider font-pixel">
                       {t.relationship}
                     </span>
-                    <span className={`text-xs px-2.5 py-0.5 border font-pixel font-bold ${getRelationshipBadge(selectedCompanion.relationship).color}`}>
-                      {getRelationshipBadge(selectedCompanion.relationship).label} ({selectedCompanion.relationship > 0 ? `+${selectedCompanion.relationship}` : selectedCompanion.relationship})
-                    </span>
+                    <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                      {/* Mood Indicator */}
+                      <span className="text-[10px] px-2 py-0.5 border border-amber-600/70 bg-[#120803] text-amber-300 font-pixel flex items-center gap-1">
+                        <span>{selectedCompanion.currentMood === 'devoted' ? '🛡️' : selectedCompanion.currentMood === 'inspired' ? '✨' : selectedCompanion.currentMood === 'frustrated' ? '💢' : selectedCompanion.currentMood === 'tense' ? '⚡' : selectedCompanion.currentMood === 'thoughtful' ? '📜' : '😊'}</span>
+                        <span>{selectedCompanion.currentMood ? (language === 'th' ? (selectedCompanion.currentMood === 'devoted' ? 'ภักดี' : selectedCompanion.currentMood === 'inspired' ? 'ฮึกเหิม' : selectedCompanion.currentMood === 'frustrated' ? 'หงุดหงิด' : selectedCompanion.currentMood === 'tense' ? 'ตึงเครียด' : selectedCompanion.currentMood === 'thoughtful' ? 'ครุ่นคิด' : 'สบายใจ') : selectedCompanion.currentMood) : (language === 'th' ? 'สบายใจ' : 'Content')}</span>
+                      </span>
+                      <span className={`text-xs px-2.5 py-0.5 border font-pixel font-bold ${CompanionIntelligenceEngine.getRelationshipBadge(selectedCompanion.relationship, language).color}`}>
+                        {CompanionIntelligenceEngine.getRelationshipBadge(selectedCompanion.relationship, language).label} ({selectedCompanion.relationship > 0 ? `+${selectedCompanion.relationship}` : selectedCompanion.relationship})
+                      </span>
+                    </div>
                   </div>
                 )}
               </div>
+
+              {/* Combat Role Card */}
+              {(() => {
+                const role = CombatRoleEngine.resolveCharacterRole(selectedMember);
+                const roleDef = CombatRoleEngine.ROLE_DEFINITIONS[role];
+                return (
+                  <div className="p-3 bg-[#120803] border-2 border-[#452814] flex flex-col gap-1.5 shadow-inner">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-base">{roleDef.icon}</span>
+                        <span className="text-xs font-pixel font-bold uppercase tracking-wider" style={{ color: roleDef.themeColor }}>
+                          {language === 'th' ? roleDef.nameTh : roleDef.nameEn}
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-mono text-stone-400 uppercase">
+                        {language === 'th' ? `ตำแหน่งแนะนำ: แถว${roleDef.preferredFormation === 'front' ? 'หน้า' : roleDef.preferredFormation === 'middle' ? 'กลาง' : 'หลัง'}` : `Formation: ${roleDef.preferredFormation}`}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-stone-300 font-serif leading-snug">
+                      {language === 'th' ? roleDef.descriptionTh : roleDef.descriptionEn}
+                    </p>
+                    <div className="text-[10px] font-mono text-amber-300/90 bg-[#1c0e07] p-1.5 border border-[#452814]/70">
+                      <strong className="text-amber-400 font-pixel">{language === 'th' ? 'ยุทธวิธี: ' : 'Tactical Priority: '}</strong>
+                      {language === 'th' ? roleDef.tacticalPriorityTh : roleDef.tacticalPriorityEn}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Vitals & Combat Scores */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 font-pixel">
@@ -439,6 +500,136 @@ export const PartyModal: React.FC<PartyModalProps> = ({
                   </div>
                 </div>
               )}
+
+              {/* Phase 5: Core Identity, Synergies & Memories */}
+              {selectedCompanion && (() => {
+                const compTemplate = COMPANION_TEMPLATES[selectedCompanion.id];
+                const motivation = language === 'th'
+                  ? (selectedCompanion.motivationTh || compTemplate?.motivationTh || compTemplate?.goalTh)
+                  : (selectedCompanion.motivationEn || compTemplate?.motivationEn || compTemplate?.goalEn);
+                const signatureTrait = language === 'th'
+                  ? (selectedCompanion.signatureTraitTh || compTemplate?.signatureTraitTh)
+                  : (selectedCompanion.signatureTraitEn || compTemplate?.signatureTraitEn);
+                const narrativeRole = language === 'th'
+                  ? (selectedCompanion.narrativeRoleTh || compTemplate?.narrativeRoleTh)
+                  : (selectedCompanion.narrativeRoleEn || compTemplate?.narrativeRoleEn);
+                const rivalId = selectedCompanion.rivalId || compTemplate?.rivalId;
+                const synergyPartnerId = selectedCompanion.synergyPartnerId || compTemplate?.synergyPartnerId;
+                const rivalCompanion = rivalId ? COMPANION_TEMPLATES[rivalId] : null;
+                const synergyCompanion = synergyPartnerId ? COMPANION_TEMPLATES[synergyPartnerId] : null;
+                const isSynergyActive = party.some(c => c.id === synergyPartnerId && !c.isDowned);
+                const companionMemories = Array.isArray(selectedCompanion.memories) ? selectedCompanion.memories : [];
+
+                return (
+                  <div className="flex flex-col gap-3">
+                    {/* Identity & Role Box */}
+                    <div className="bg-[#120803] p-4 border-2 border-[#452814] flex flex-col gap-2.5 text-xs">
+                      <span className="text-amber-400 font-bold uppercase tracking-wider font-pixel flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                        <span>{language === 'th' ? 'ข้อมูลตัวตนหลัก (Core Identity):' : 'Core Identity & Calling:'}</span>
+                      </span>
+                      
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                        {narrativeRole && (
+                          <div className="p-2 bg-[#1a0f07] border border-[#3b200e]">
+                            <span className="text-amber-400 font-pixel font-bold block">{language === 'th' ? 'บทบาทในทีม:' : 'Narrative Role:'}</span>
+                            <span className="text-stone-200">{narrativeRole}</span>
+                          </div>
+                        )}
+                        {signatureTrait && (
+                          <div className="p-2 bg-[#1a0f07] border border-[#3b200e]">
+                            <span className="text-amber-400 font-pixel font-bold block">{language === 'th' ? 'ลักษณะเด่นประจำตัว:' : 'Signature Trait:'}</span>
+                            <span className="text-stone-200">{signatureTrait}</span>
+                          </div>
+                        )}
+                      </div>
+
+                      {motivation && (
+                        <div className="p-2 bg-[#1a0f07] border border-[#3b200e] text-[11px]">
+                          <span className="text-amber-400 font-pixel font-bold block">{language === 'th' ? 'แรงผลักดันและเป้าหมาย:' : 'Core Motivation:'}</span>
+                          <span className="text-stone-200 font-['Noto_Sans_Thai',sans-serif]">{motivation}</span>
+                        </div>
+                      )}
+
+                      {/* Synergy and Rivalry tags */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] pt-1">
+                        {synergyCompanion && (
+                          <div className={`p-2 border flex items-center justify-between gap-1.5 ${
+                            isSynergyActive ? 'bg-emerald-950/80 border-emerald-500 text-emerald-200' : 'bg-[#180e07] border-[#3b200e] text-stone-400'
+                          }`}>
+                            <div>
+                              <span className="font-pixel font-bold block text-[10px] uppercase">
+                                🔗 {language === 'th' ? 'คู่หูประสานพลัง (Synergy):' : 'Synergy Partner:'}
+                              </span>
+                              <span className="text-xs font-bold text-amber-200">{synergyCompanion.name}</span>
+                            </div>
+                            <span className="text-[10px] font-pixel px-1.5 py-0.5 border uppercase">
+                              {isSynergyActive ? (language === 'th' ? 'พร้อมใช้งาน' : 'ACTIVE') : (language === 'th' ? 'ไม่อยู่ในปาร์ตี้' : 'IN RESERVE')}
+                            </span>
+                          </div>
+                        )}
+
+                        {rivalCompanion && (
+                          <div className="p-2 bg-[#180e07] border border-orange-900/60 text-orange-200 flex items-center justify-between gap-1.5">
+                            <div>
+                              <span className="font-pixel font-bold block text-[10px] uppercase text-orange-400">
+                                ⚡ {language === 'th' ? 'คู่ปรับทางอุดมการณ์ (Rival):' : 'Ideological Rival:'}
+                              </span>
+                              <span className="text-xs font-bold text-amber-200">{rivalCompanion.name}</span>
+                            </div>
+                            <span className="text-[10px] font-pixel text-stone-400">
+                              {language === 'th' ? 'ความเห็นต่าง' : 'Tension'}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Companion Memory Log */}
+                    <div className="bg-[#120803] p-4 border-2 border-[#452814] flex flex-col gap-2 text-xs">
+                      <div className="flex items-center justify-between border-b border-[#3b200e] pb-1.5">
+                        <span className="text-amber-400 font-bold uppercase tracking-wider font-pixel flex items-center gap-1.5">
+                          <span>🧠</span>
+                          <span>{language === 'th' ? 'บันทึกความทรงจำของสหาย (Memory Log):' : 'Companion Memory Log:'}</span>
+                        </span>
+                        <span className="text-[10px] text-stone-400 font-pixel">
+                          {companionMemories.length} {language === 'th' ? 'เหตุการณ์' : 'events'}
+                        </span>
+                      </div>
+
+                      {companionMemories.length === 0 ? (
+                        <div className="py-3 text-center text-stone-500 italic text-[11px]">
+                          {language === 'th' ? 'ยังไม่มีความทรงจำสำคัญร่วมกับคุณ ร่วมผจญภัยและตัดสินใจเรื่องราวเพื่อสร้างสายสัมพันธ์' : 'No major memories yet. Journey together and make choices to build unforgettable memories.'}
+                        </div>
+                      ) : (
+                        <div className="flex flex-col gap-2 max-h-48 overflow-y-auto pr-1">
+                          {companionMemories.slice(0, 5).map(mem => (
+                            <div key={mem.id} className="p-2 bg-[#1a0f07] border border-[#3b200e] flex flex-col gap-0.5 text-[11px]">
+                              <div className="flex items-center justify-between">
+                                <span className="font-pixel font-bold text-amber-200">
+                                  {language === 'th' ? mem.titleTh : mem.titleEn}
+                                </span>
+                                <span className={`font-pixel text-[10px] font-bold px-1.5 py-0.2 border ${
+                                  mem.approvalDelta > 0
+                                    ? 'bg-emerald-950 border-emerald-500 text-emerald-300'
+                                    : mem.approvalDelta < 0
+                                      ? 'bg-red-950 border-red-500 text-red-300'
+                                      : 'bg-stone-900 border-stone-600 text-stone-300'
+                                }`}>
+                                  {mem.approvalDelta > 0 ? `+${mem.approvalDelta}` : mem.approvalDelta}
+                                </span>
+                              </div>
+                              <p className="text-stone-300 font-['Noto_Sans_Thai',sans-serif] leading-tight">
+                                {language === 'th' ? mem.descriptionTh : mem.descriptionEn}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Bottom Actions */}
