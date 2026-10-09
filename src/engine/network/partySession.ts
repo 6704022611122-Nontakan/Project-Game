@@ -18,6 +18,13 @@ import { SECRET_INFORMATION_POOL } from '../../data/classPerceptions';
 
 export type BackendConnectionMode = 'authoritative_server' | 'offline_local';
 
+function getApiUrl(path: string): string {
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return path;
+  }
+  return `http://127.0.0.1:3000${path}`;
+}
+
 export class PartySessionManager {
   private static instance: PartySessionManager | null = null;
   private channel: BroadcastChannel | null = null;
@@ -59,8 +66,8 @@ export class PartySessionManager {
    */
   public async probeServerHealth(): Promise<boolean> {
     try {
-      const res = await fetch('/api/multiplayer/status');
-      if (res.ok) {
+      const res = await fetch(getApiUrl('/api/multiplayer/status'));
+      if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
         const data = await res.json();
         this.backendMode = 'authoritative_server';
         this.serverStatusText = `Authoritative Server Online (v${data.version || '2.5'}) - Active Rooms: ${data.activeRooms || 0}`;
@@ -126,21 +133,23 @@ export class PartySessionManager {
 
     // 1. Try real backend creation
     try {
-      const res = await fetch('/api/multiplayer/rooms/create', {
+      const res = await fetch(getApiUrl('/api/multiplayer/rooms/create'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ hostHero, requestedCode: this.partyCode })
       });
 
-      if (res.ok) {
+      if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
         const data = await res.json();
+        const resolvedPartyCode = data.room.partyCode || data.room.roomCode || this.partyCode;
         this.backendMode = 'authoritative_server';
-        this.serverStatusText = `Authoritative Room Created: ${data.room.roomCode}`;
-        this.partyCode = data.room.roomCode;
+        this.serverStatusText = `Authoritative Room Created: ${resolvedPartyCode}`;
+        this.partyCode = resolvedPartyCode;
         this.localPlayerId = data.playerId;
         this.currentSession = {
           ...this.currentSession,
           ...data.room,
+          partyCode: resolvedPartyCode,
           hostId: data.playerId,
           hostName: hostHero.name
         };
@@ -205,7 +214,7 @@ export class PartySessionManager {
 
     // 1. Try real backend join
     try {
-      const res = await fetch('/api/multiplayer/rooms/join', {
+      const res = await fetch(getApiUrl('/api/multiplayer/rooms/join'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -215,16 +224,24 @@ export class PartySessionManager {
         })
       });
 
-      if (res.ok) {
+      if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
         const data = await res.json();
+        const resolvedPartyCode = data.room.partyCode || data.room.roomCode || cleanCode;
         this.isOnline = true;
         this.isHost = data.room.hostId === data.playerId;
         this.localPlayerId = data.playerId;
+        this.partyCode = resolvedPartyCode;
         this.backendMode = 'authoritative_server';
-        this.serverStatusText = `Authoritative Room Connected: ${cleanCode}`;
-        this.currentSession = { ...this.currentSession, ...data.room };
+        this.serverStatusText = `Authoritative Room Connected: ${resolvedPartyCode}`;
+        this.currentSession = { 
+          ...this.currentSession, 
+          ...data.room,
+          partyCode: resolvedPartyCode,
+          hostId: data.room.hostId,
+          hostName: data.room.hostName
+        };
 
-        this.initSseStream(cleanCode);
+        this.initSseStream(resolvedPartyCode);
         this.startHeartbeat();
         this.notify();
         return { success: true };
@@ -273,7 +290,7 @@ export class PartySessionManager {
   public leaveParty() {
     if (this.isOnline) {
       if (this.backendMode === 'authoritative_server' && this.partyCode) {
-        fetch(`/api/multiplayer/rooms/${this.partyCode}/leave`, {
+        fetch(getApiUrl(`/api/multiplayer/rooms/${this.partyCode}/leave`), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ playerId: this.localPlayerId })
@@ -306,15 +323,26 @@ export class PartySessionManager {
   private initSseStream(roomCode: string) {
     if (this.eventSource) {
       this.eventSource.close();
+      this.eventSource = null;
+    }
+
+    if (typeof EventSource === 'undefined') {
+      return;
     }
 
     try {
-      this.eventSource = new EventSource(`/api/multiplayer/rooms/${roomCode}/stream`);
+      this.eventSource = new EventSource(getApiUrl(`/api/multiplayer/rooms/${roomCode}/stream`));
 
       this.eventSource.addEventListener('ROOM_INIT', (event: any) => {
         try {
           const room = JSON.parse(event.data);
-          this.currentSession = { ...this.currentSession, ...room };
+          const pCode = room.partyCode || room.roomCode || this.partyCode || roomCode;
+          this.partyCode = pCode;
+          this.currentSession = { 
+            ...this.currentSession, 
+            ...room,
+            partyCode: pCode
+          };
           this.notify();
         } catch (e) {
           console.error('Failed to parse ROOM_INIT:', e);
@@ -324,7 +352,13 @@ export class PartySessionManager {
       this.eventSource.addEventListener('ROOM_STATE_SYNC', (event: any) => {
         try {
           const room = JSON.parse(event.data);
-          this.currentSession = { ...this.currentSession, ...room };
+          const pCode = room.partyCode || room.roomCode || this.partyCode || roomCode;
+          this.partyCode = pCode;
+          this.currentSession = { 
+            ...this.currentSession, 
+            ...room,
+            partyCode: pCode
+          };
           this.notify();
         } catch (e) {
           console.error('Failed to parse ROOM_STATE_SYNC:', e);
@@ -334,8 +368,14 @@ export class PartySessionManager {
       this.eventSource.addEventListener('PLAYER_JOINED', (event: any) => {
         try {
           const { player, room } = JSON.parse(event.data);
+          const pCode = room?.partyCode || room?.roomCode || this.partyCode || roomCode;
+          this.partyCode = pCode;
           if (room) {
-            this.currentSession = { ...this.currentSession, ...room };
+            this.currentSession = { 
+              ...this.currentSession, 
+              ...room,
+              partyCode: pCode
+            };
           } else if (!this.currentSession.players.some(p => p.id === player.id)) {
             this.currentSession.players.push(player);
           }
@@ -466,7 +506,7 @@ export class PartySessionManager {
       if (!this.isOnline || !this.partyCode || this.backendMode !== 'authoritative_server') return;
       try {
         const start = performance.now();
-        const res = await fetch(`/api/multiplayer/rooms/${this.partyCode}/heartbeat`, {
+        const res = await fetch(getApiUrl(`/api/multiplayer/rooms/${this.partyCode}/heartbeat`), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ playerId: this.localPlayerId, ping: Math.round(performance.now() - start) })
@@ -500,7 +540,7 @@ export class PartySessionManager {
 
     if (this.backendMode === 'authoritative_server') {
       try {
-        await fetch(`/api/multiplayer/rooms/${this.partyCode}/action`, {
+        await fetch(getApiUrl(`/api/multiplayer/rooms/${this.partyCode}/action`), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -525,7 +565,7 @@ export class PartySessionManager {
 
     if (this.backendMode === 'authoritative_server' && this.partyCode) {
       try {
-        await fetch(`/api/multiplayer/rooms/${this.partyCode}/vote`, {
+        await fetch(getApiUrl(`/api/multiplayer/rooms/${this.partyCode}/vote`), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ playerId: effectiveVoterId, optionId })
@@ -545,7 +585,7 @@ export class PartySessionManager {
 
     if (this.backendMode === 'authoritative_server' && this.partyCode) {
       try {
-        await fetch(`/api/multiplayer/rooms/${this.partyCode}/vote`, {
+        await fetch(getApiUrl(`/api/multiplayer/rooms/${this.partyCode}/vote`), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ playerId: this.localPlayerId, voteSession })
@@ -683,7 +723,7 @@ export class PartySessionManager {
 
     if (this.backendMode === 'authoritative_server' && this.partyCode) {
       try {
-        await fetch(`/api/multiplayer/rooms/${this.partyCode}/vote-resolve`, {
+        await fetch(getApiUrl(`/api/multiplayer/rooms/${this.partyCode}/vote-resolve`), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ winningOptionId, tieEvent })
@@ -705,7 +745,7 @@ export class PartySessionManager {
     if (!this.isOnline || !this.partyCode) return;
     if (this.backendMode === 'authoritative_server') {
       try {
-        await fetch(`/api/multiplayer/rooms/${this.partyCode}/story-sync`, {
+        await fetch(getApiUrl(`/api/multiplayer/rooms/${this.partyCode}/story-sync`), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ nodeId, actorPlayerId: this.localPlayerId })
@@ -722,7 +762,7 @@ export class PartySessionManager {
     if (!this.isOnline || !this.partyCode) return;
     if (this.backendMode === 'authoritative_server') {
       try {
-        await fetch(`/api/multiplayer/rooms/${this.partyCode}/combat-sync`, {
+        await fetch(getApiUrl(`/api/multiplayer/rooms/${this.partyCode}/combat-sync`), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ combatState })
@@ -739,7 +779,7 @@ export class PartySessionManager {
     if (!this.isOnline || !this.partyCode) return;
     if (this.backendMode === 'authoritative_server') {
       try {
-        await fetch(`/api/multiplayer/rooms/${this.partyCode}/quest-sync`, {
+        await fetch(getApiUrl(`/api/multiplayer/rooms/${this.partyCode}/quest-sync`), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ questId, questData })
@@ -756,7 +796,7 @@ export class PartySessionManager {
     if (!this.isOnline || !this.partyCode) return;
     if (this.backendMode === 'authoritative_server') {
       try {
-        await fetch(`/api/multiplayer/rooms/${this.partyCode}/world-sync`, {
+        await fetch(getApiUrl(`/api/multiplayer/rooms/${this.partyCode}/world-sync`), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ worldState, decisionNote })
@@ -773,7 +813,7 @@ export class PartySessionManager {
     if (!this.isOnline || !this.partyCode) return;
     if (this.backendMode === 'authoritative_server') {
       try {
-        await fetch(`/api/multiplayer/rooms/${this.partyCode}/companion-sync`, {
+        await fetch(getApiUrl(`/api/multiplayer/rooms/${this.partyCode}/companion-sync`), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ partyCompanions })
@@ -800,7 +840,7 @@ export class PartySessionManager {
 
     if (this.backendMode === 'authoritative_server' && this.partyCode) {
       try {
-        await fetch(`/api/multiplayer/rooms/${this.partyCode}/ping`, {
+        await fetch(getApiUrl(`/api/multiplayer/rooms/${this.partyCode}/ping`), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ playerId: this.localPlayerId, icon, messageEn, messageTh })
@@ -827,7 +867,7 @@ export class PartySessionManager {
   public updateWorldState(updater: (state: SharedWorldState) => SharedWorldState) {
     this.currentSession.worldState = updater(this.currentSession.worldState);
     if (this.backendMode === 'authoritative_server' && this.partyCode) {
-      fetch(`/api/multiplayer/rooms/${this.partyCode}/world-sync`, {
+      fetch(getApiUrl(`/api/multiplayer/rooms/${this.partyCode}/world-sync`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ worldState: this.currentSession.worldState })

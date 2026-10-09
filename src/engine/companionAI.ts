@@ -449,48 +449,47 @@ export class CompanionAIEngine {
         companion.mp -= 3;
         soundManager.playFireBurst();
 
-        const roll = DiceEngine.rollDie(20) + DiceEngine.getAbilityModifier(companion.abilities?.int ?? 10);
-        if (roll >= enemy.ac) {
-          const dmg = DiceEngine.rollDie(6) + DiceEngine.rollDie(6) + 3;
-          enemy.hp = Math.max(0, enemy.hp - dmg);
+        // Control spells target spell saving throw / touch AC with spell proficiency bonus (+3)
+        const roll = DiceEngine.rollDie(20) + DiceEngine.getAbilityModifier(companion.abilities?.int ?? 10) + 3;
+        const dmg = Math.max(3, DiceEngine.rollDie(6) + DiceEngine.rollDie(6) + 3 - (roll < enemy.ac ? Math.floor(enemy.def / 2) : 0));
+        enemy.hp = Math.max(0, enemy.hp - dmg);
 
-          const rngStatus = Math.random();
-          if (rngStatus < 0.50) {
-            StatusEffectEngine.addStatusEffect(enemy, { type: 'frozen', duration: 1, power: 2 });
-            logs.push({
-              id: Math.random().toString(),
-              type: 'status',
-              textEn: `❄️ [🌀 CONTROL FREEZE] Glacial Nova freezes ${enemy.nameEn} SOLID! (Enemy loses next turn!)`,
-              textTh: `❄️ [🌀 ผู้ควบคุม] คลื่นไอเหมันต์แช่แข็ง ${enemy.nameTh} จนเป็นน้ำแข็ง (ข้ามเทิร์นถัดไป!)`,
-              timestamp: Date.now()
-            });
-          } else {
-            StatusEffectEngine.addStatusEffect(enemy, { type: 'slowed', duration: 2, power: 0 });
-            logs.push({
-              id: Math.random().toString(),
-              type: 'status',
-              textEn: `🐌 [🌀 CONTROL SLOW] Bitter frost chills ${enemy.nameEn}'s veins! (Slowed status for 2 turns!)`,
-              textTh: `🐌 [🌀 ผู้ควบคุม] ความเย็นยะเยือกทำให้ ${enemy.nameTh} ติดสถานะหนืด 2 เทิร์น!`,
-              timestamp: Date.now()
-            });
-          }
-
+        const rngStatus = Math.random();
+        if (rngStatus < 0.50) {
+          StatusEffectEngine.addStatusEffect(enemy, { type: 'frozen', duration: 1, power: 2 });
           logs.push({
             id: Math.random().toString(),
-            type: 'companion',
-            textEn: `🌀 [🌀 CONTROL DISRUPT] ${companion.name} casts Glacial Nova upon ${enemy.nameEn} for ${dmg} cold damage! (${enemy.hp}/${enemy.maxHp} HP)`,
-            textTh: `🌀 [🌀 ผู้ควบคุม] ${companion.name} ร่ายเวทไอเหมันต์ใส่ ${enemy.nameTh} เสียหาย ${dmg} หน่วย!`,
+            type: 'status',
+            textEn: `❄️ [🌀 CONTROL FREEZE] Glacial Nova freezes ${enemy.nameEn} SOLID! (Enemy loses next turn!)`,
+            textTh: `❄️ [🌀 ผู้ควบคุม] คลื่นไอเหมันต์แช่แข็ง ${enemy.nameTh} จนเป็นน้ำแข็ง (ข้ามเทิร์นถัดไป!)`,
             timestamp: Date.now()
           });
-
-          return {
-            companion,
-            actionNameEn: 'Glacial Nova',
-            actionNameTh: 'ไอเหมันต์แช่แข็ง',
-            damageDealt: dmg,
-            logEntries: logs
-          };
+        } else {
+          StatusEffectEngine.addStatusEffect(enemy, { type: 'slowed', duration: 2, power: 0 });
+          logs.push({
+            id: Math.random().toString(),
+            type: 'status',
+            textEn: `🐌 [🌀 CONTROL SLOW] Bitter frost chills ${enemy.nameEn}'s veins! (Slowed status for 2 turns!)`,
+            textTh: `🐌 [🌀 ผู้ควบคุม] ความเย็นยะเยือกทำให้ ${enemy.nameTh} ติดสถานะหนืด 2 เทิร์น!`,
+            timestamp: Date.now()
+          });
         }
+
+        logs.push({
+          id: Math.random().toString(),
+          type: 'companion',
+          textEn: `🌀 [🌀 CONTROL DISRUPT] ${companion.name} casts Glacial Nova upon ${enemy.nameEn} for ${dmg} cold damage! (${enemy.hp}/${enemy.maxHp} HP)`,
+          textTh: `🌀 [🌀 ผู้ควบคุม] ${companion.name} ร่ายเวทไอเหมันต์ใส่ ${enemy.nameTh} เสียหาย ${dmg} หน่วย!`,
+          timestamp: Date.now()
+        });
+
+        return {
+          companion,
+          actionNameEn: 'Glacial Nova',
+          actionNameTh: 'ไอเหมันต์แช่แข็ง',
+          damageDealt: dmg,
+          logEntries: logs
+        };
       }
 
       if (companion.mp >= 3) {

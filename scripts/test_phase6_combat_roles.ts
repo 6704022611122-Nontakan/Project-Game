@@ -507,16 +507,19 @@ const mockGameState: GameSaveData = {
   player: createMockHero({ classId: 'fighter' }),
   party: [createMockCompanion('boran', 'Boran')], // Tank + DPS (no healer)
   waitingCompanions: [],
-  activeStoryThreadId: 'main_act1',
   currentNodeId: 'node_village_square',
+  visitedNodes: ['node_village_square'],
   inventory: [],
-  gold: 100,
   unlockedLocations: ['eldermoor'],
   reputation: { village: 20 },
-  gameTime: 120,
   consumedChoiceIds: [],
   campaignSeed: 777123,
-  recentDynamicEventIds: []
+  recentDynamicEventIds: [],
+  quests: {},
+  storyFlags: {},
+  guildRank: 'novice',
+  unlockedCodexIds: [],
+  campConversationIndex: 0
 };
 
 // Build context and check partyRoleComposition
@@ -551,16 +554,16 @@ console.log('\n--- 8. SAVE/LOAD & MULTIPLAYER DETERMINISM ---');
 mockGameState.player.combatRole = 'tank';
 mockGameState.party[0].combatRole = 'dps';
 
-SaveSystem.saveGame(mockGameState, 1);
-const loadedGame = SaveSystem.loadGame(1);
+SaveSystem.saveGame(mockGameState);
+const loadedGame = SaveSystem.loadGame();
 
-const playerRoleRestored = loadedGame && CombatRoleEngine.resolveCharacterRole(loadedGame.player) === 'tank';
-const compRoleRestored = loadedGame && CombatRoleEngine.resolveCharacterRole(loadedGame.party[0]) === 'dps';
+const playerRoleRestored = !!loadedGame && CombatRoleEngine.resolveCharacterRole(loadedGame.player) === 'tank';
+const compRoleRestored = !!loadedGame && CombatRoleEngine.resolveCharacterRole(loadedGame.party[0]) === 'dps';
 
 recordTest(
   '8. Save/Load',
   'Player and Companion roles survive Save/Load cycle intact and functional',
-  playerRoleRestored && compRoleRestored,
+  Boolean(playerRoleRestored && compRoleRestored),
   `Loaded Player Role=${loadedGame ? CombatRoleEngine.resolveCharacterRole(loadedGame.player) : 'null'}, Companion Role=${loadedGame ? CombatRoleEngine.resolveCharacterRole(loadedGame.party[0]) : 'null'}`
 );
 

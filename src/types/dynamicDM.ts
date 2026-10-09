@@ -71,4 +71,5 @@ export interface DynamicDMDelivery {
   allBreakdowns: EventWeightBreakdown[];
   seedUsed: number;
   authority: 'host' | 'single_player' | 'synced_client';
+  context?: DynamicDMContext;
 }

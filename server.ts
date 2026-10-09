@@ -31,6 +31,7 @@ export interface AuthoritativePlayer {
 
 export interface AuthoritativeRoom {
   roomCode: string;
+  partyCode: string;
   hostId: string;
   hostName: string;
   maxPlayers: number;
@@ -174,6 +175,7 @@ app.post('/api/multiplayer/rooms/create', (req, res) => {
 
     const newRoom: AuthoritativeRoom = {
       roomCode,
+      partyCode: roomCode,
       hostId,
       hostName: hostHero.name,
       maxPlayers: 5,

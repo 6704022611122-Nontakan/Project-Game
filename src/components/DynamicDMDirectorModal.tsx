@@ -187,14 +187,14 @@ export const DynamicDMDirectorModal: React.FC<DynamicDMDirectorModalProps> = ({
                     <div className="flex flex-wrap gap-2 text-[10px] font-mono text-stone-300 mb-1">
                       {Object.entries(delivery.context.partyRoleComposition.roleCounts).map(([role, count]) => (
                         <span key={role} className="px-1.5 py-0.5 bg-stone-950 border border-stone-800">
-                          {role.toUpperCase()}: <strong className="text-amber-400">{count}</strong>
+                          {role.toUpperCase()}: <strong className="text-amber-400">{String(count)}</strong>
                         </span>
                       ))}
                     </div>
                     {delivery.context.partyRoleComposition.activeSynergies.length > 0 && (
                       <div className="text-[10px] text-stone-400 font-mono">
                         <span className="text-amber-400 font-pixel">Synergies: </span>
-                        {delivery.context.partyRoleComposition.activeSynergies.map(s => isTh ? s.nameTh : s.nameEn).join(', ')}
+                        {delivery.context.partyRoleComposition.activeSynergies.map((s: any) => isTh ? s.nameTh : s.nameEn).join(', ')}
                       </div>
                     )}
                   </div>

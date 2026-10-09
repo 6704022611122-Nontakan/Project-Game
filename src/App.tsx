@@ -120,6 +120,7 @@ export default function App() {
   const [sessionManager] = useState(() => PartySessionManager.getInstance());
   const [onlineSession, setOnlineSession] = useState<OnlinePartySession>(sessionManager.currentSession);
   const [showOnlineParty, setShowOnlineParty] = useState(false);
+  const [pendingInvitePartyCode, setPendingInvitePartyCode] = useState<string>('');
   const [showStoryVote, setShowStoryVote] = useState(false);
   const [currentVoteSession, setCurrentVoteSession] = useState<StoryVoteSession | null>(null);
   const [showDynamicDMModal, setShowDynamicDMModal] = useState(false);
@@ -214,6 +215,20 @@ export default function App() {
   useEffect(() => {
     currentNodeIdRef.current = gameState.currentNodeId;
   }, [gameState.currentNodeId]);
+
+  // Check URL query parameters for direct party invite (?party=XXXX or ?room=XXXX)
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.location?.search) {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const party = params.get('party') || params.get('room');
+        if (party) {
+          setPendingInvitePartyCode(party.trim().toUpperCase());
+          setShowOnlineParty(true);
+        }
+      } catch {}
+    }
+  }, []);
 
   // Online Session Synchronization Subscription
   useEffect(() => {
@@ -2909,6 +2924,7 @@ export default function App() {
         player={gameState.player}
         language={language}
         onStartOnlineAdventure={handleStartOnlineAdventure}
+        initialCode={pendingInvitePartyCode}
       />
 
       {/* Story Decision Party Voting Modal */}
