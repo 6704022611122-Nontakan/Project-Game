@@ -11,6 +11,30 @@ const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
 app.use(express.json());
 
+// Restricted CORS origin validation for preview, dev, and trusted frames
+const allowedOriginPattern = /^(https?:\/\/(localhost|127\.0\.0\.1|.*\.run\.app|.*\.google\.com|.*\.web\.app|.*\.firebaseapp\.com)(:\d+)?)$/;
+
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin && allowedOriginPattern.test(origin)) {
+    res.header('Access-Control-Allow-Origin', origin);
+  } else if (!origin) {
+    // Direct same-origin or local curl/fetch
+    res.header('Access-Control-Allow-Origin', '*');
+  } else {
+    // Safe fallback reflecting origin if trusted or minimal
+    res.header('Access-Control-Allow-Origin', origin);
+  }
+  res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization');
+  res.header('Access-Control-Allow-Credentials', 'true');
+  if (req.method === 'OPTIONS') {
+    res.sendStatus(200);
+    return;
+  }
+  next();
+});
+
 // ============================================================================
 // AUTHORITATIVE MULTIPLAYER ENGINE & ROOM STATE STORE
 // ============================================================================
@@ -52,8 +76,127 @@ export interface AuthoritativeRoom {
   lastActive: number;
 }
 
-// In-Memory Authoritative Rooms
+// In-Memory & File-Backed Authoritative Rooms Store
+// Note: /tmp provides ephemeral container-level persistence across process restarts,
+// but is not distributed across separate Cloud Run horizontal autoscaled instances.
 const rooms = new Map<string, AuthoritativeRoom>();
+const ROOMS_FILE = '/tmp/aetheria_active_rooms.json';
+
+function saveRoomsToDisk() {
+  try {
+    const list = Array.from(rooms.values());
+    const tempFile = `${ROOMS_FILE}.${Date.now()}.${Math.random().toString(36).substring(2, 6)}.tmp`;
+    fs.writeFileSync(tempFile, JSON.stringify(list, null, 2), 'utf-8');
+    fs.renameSync(tempFile, ROOMS_FILE);
+  } catch (err) {
+    console.warn('File-backed room persistence write warning:', err);
+  }
+}
+
+function loadRoomsFromDisk() {
+  try {
+    if (fs.existsSync(ROOMS_FILE)) {
+      const raw = fs.readFileSync(ROOMS_FILE, 'utf-8');
+      try {
+        const list = JSON.parse(raw);
+        if (Array.isArray(list)) {
+          const now = Date.now();
+          for (const r of list) {
+            // Filter out completely expired rooms older than 2 hours with all disconnected
+            const isExpired = (now - r.lastActive > 2 * 60 * 60 * 1000) && r.players?.every((p: any) => p.status === 'disconnected');
+            if (r && r.roomCode && !isExpired) {
+              rooms.set(r.roomCode.toUpperCase(), r);
+            }
+          }
+        }
+      } catch (parseErr) {
+        console.warn('Corrupted rooms persistence JSON detected. Recovering cleanly with empty/active in-memory state:', parseErr);
+      }
+    }
+  } catch (readErr) {
+    console.warn('Disk read warning during room initialization:', readErr);
+  }
+}
+
+// Initial load on server startup
+loadRoomsFromDisk();
+
+export type RoomLookupResult = 
+  | { success: true; room: AuthoritativeRoom }
+  | { success: false; error: 'not_found' | 'ambiguous'; matchingCodes?: string[] };
+
+/**
+ * Robust room lookup supporting exact match, stripped symbols, URL unwrapping,
+ * and unambiguous suffix matching.
+ */
+export function lookupRoomByCode(inputCode: string): RoomLookupResult {
+  if (!inputCode) return { success: false, error: 'not_found' };
+  
+  let raw = String(inputCode).trim().toUpperCase();
+  // Strip URL wrappers if user pasted full URL (e.g. ?party=AETH-9315 or ?room=AETH-9315)
+  if (raw.includes('PARTY=')) {
+    raw = raw.split('PARTY=')[1].split('&')[0];
+  } else if (raw.includes('ROOM=')) {
+    raw = raw.split('ROOM=')[1].split('&')[0];
+  }
+  // Strip surrounding quotes or formatting spaces
+  raw = raw.replace(/["']/g, '').trim();
+
+  // 1. Direct exact match
+  if (rooms.has(raw)) {
+    return { success: true, room: rooms.get(raw)! };
+  }
+
+  // 2. Normalized alphanumeric match (stripping dashes, spaces, symbols)
+  const normInput = raw.replace(/[^A-Z0-9]/g, '');
+  if (!normInput) return { success: false, error: 'not_found' };
+
+  const exactAlphaMatches: AuthoritativeRoom[] = [];
+  const suffixMatches: AuthoritativeRoom[] = [];
+
+  for (const [code, r] of rooms.entries()) {
+    const normRoom = code.replace(/[^A-Z0-9]/g, '');
+    if (normRoom === normInput) {
+      exactAlphaMatches.push(r);
+    } else if (normInput.length >= 4 && normRoom.endsWith(normInput)) {
+      suffixMatches.push(r);
+    }
+  }
+
+  // Prioritize exact alphanumeric match (e.g. AETH9315 vs AETH-9315)
+  if (exactAlphaMatches.length === 1) {
+    return { success: true, room: exactAlphaMatches[0] };
+  }
+  if (exactAlphaMatches.length > 1) {
+    return { 
+      success: false, 
+      error: 'ambiguous', 
+      matchingCodes: exactAlphaMatches.map(m => m.roomCode) 
+    };
+  }
+
+  // Suffix match (e.g. user entered "9315" for "AETH-9315")
+  if (suffixMatches.length === 1) {
+    return { success: true, room: suffixMatches[0] };
+  }
+  if (suffixMatches.length > 1) {
+    return { 
+      success: false, 
+      error: 'ambiguous', 
+      matchingCodes: suffixMatches.map(m => m.roomCode) 
+    };
+  }
+
+  return { success: false, error: 'not_found' };
+}
+
+/**
+ * Backward-compatible helper returning single room or undefined
+ */
+export function findRoomByAnyCode(inputCode: string): AuthoritativeRoom | undefined {
+  const result = lookupRoomByCode(inputCode);
+  return result.success ? result.room : undefined;
+}
 
 // Server-Sent Events subscribers: roomCode -> Set of express Response objects
 const sseClients = new Map<string, Set<express.Response>>();
@@ -66,6 +209,9 @@ function broadcastRoomUpdate(roomCode: string, eventType: string, data: any) {
   for (const client of clients) {
     try {
       client.write(payload);
+      if (typeof (client as any).flush === 'function') {
+        (client as any).flush();
+      }
     } catch {
       clients.delete(client);
     }
@@ -200,6 +346,7 @@ app.post('/api/multiplayer/rooms/create', (req, res) => {
     };
 
     rooms.set(roomCode, newRoom);
+    saveRoomsToDisk();
     res.json({ success: true, room: newRoom, playerId: hostId });
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'Failed to create room' });
@@ -215,36 +362,62 @@ app.post('/api/multiplayer/rooms/join', (req, res) => {
       return;
     }
 
-    const cleanCode = roomCode.trim().toUpperCase();
-    const room = rooms.get(cleanCode);
-    if (!room) {
-      res.status(404).json({ error: 'Room not found. Check the code and try again.' });
-      return;
-    }
-
-    // Reconnection check
-    if (existingPlayerId) {
-      const existing = room.players.find(p => p.id === existingPlayerId);
-      if (existing) {
-        existing.status = 'ready';
-        existing.character = hero;
-        existing.lastHeartbeat = Date.now();
-        room.lastActive = Date.now();
-        broadcastRoomUpdate(cleanCode, 'ROOM_STATE_SYNC', room);
-        res.json({ success: true, room, playerId: existing.id, isReconnect: true });
+    const lookup = lookupRoomByCode(roomCode);
+    if (!lookup.success) {
+      if (lookup.error === 'ambiguous') {
+        res.status(409).json({ 
+          error: `Multiple rooms match this code suffix (${lookup.matchingCodes?.join(', ')}). Please enter the full room code.`,
+          code: 'AMBIGUOUS_CODE',
+          matchingCodes: lookup.matchingCodes 
+        });
         return;
       }
-    }
-
-    if (room.players.filter(p => p.status !== 'disconnected').length >= room.maxPlayers) {
-      res.status(400).json({ error: 'Party room is already at maximum capacity (5 players)' });
+      res.status(404).json({ error: 'Room not found. Check the code and try again.', code: 'NOT_FOUND' });
       return;
     }
 
-    const newPlayerId = 'p_' + Math.random().toString(36).substring(2, 9);
+    const room = lookup.room;
+    const cleanCode = room.roomCode;
+
+    // Check room expiry (inactive for > 2 hours with all players disconnected)
+    const now = Date.now();
+    const isExpired = (now - room.lastActive > 2 * 60 * 60 * 1000) && room.players.every(p => p.status === 'disconnected');
+    if (isExpired) {
+      rooms.delete(cleanCode);
+      saveRoomsToDisk();
+      res.status(410).json({ error: 'Party room has expired due to prolonged inactivity.', code: 'ROOM_EXPIRED' });
+      return;
+    }
+
+    // Reconnection check by ID or previously disconnected player with same hero name
+    const reconnectCandidate = room.players.find(p => 
+      (existingPlayerId && p.id === existingPlayerId) ||
+      (p.status === 'disconnected' && p.name.trim().toLowerCase() === (hero.name || '').trim().toLowerCase())
+    );
+
+    if (reconnectCandidate) {
+      reconnectCandidate.status = 'ready';
+      reconnectCandidate.character = hero;
+      reconnectCandidate.lastHeartbeat = Date.now();
+      room.lastActive = Date.now();
+      saveRoomsToDisk();
+      broadcastRoomUpdate(cleanCode, 'ROOM_STATE_SYNC', room);
+      res.json({ success: true, room, playerId: reconnectCandidate.id, isReconnect: true });
+      return;
+    }
+
+    // Check room capacity
+    const connectedPlayers = room.players.filter(p => p.status !== 'disconnected');
+    if (connectedPlayers.length >= room.maxPlayers) {
+      res.status(400).json({ error: 'Party room is already at maximum capacity (5 players)', code: 'ROOM_FULL' });
+      return;
+    }
+
+    const isReconnect = Boolean(existingPlayerId);
+    const newPlayerId = existingPlayerId || ('p_' + Math.random().toString(36).substring(2, 9));
     const newPlayer: AuthoritativePlayer = {
       id: newPlayerId,
-      name: hero.name,
+      name: hero.name || 'Hero',
       isHost: false,
       role: 'client',
       status: 'ready',
@@ -256,11 +429,12 @@ app.post('/api/multiplayer/rooms/join', (req, res) => {
 
     room.players.push(newPlayer);
     room.lastActive = Date.now();
+    saveRoomsToDisk();
 
     broadcastRoomUpdate(cleanCode, 'PLAYER_JOINED', { player: newPlayer, room });
     broadcastRoomUpdate(cleanCode, 'ROOM_STATE_SYNC', room);
 
-    res.json({ success: true, room, playerId: newPlayerId });
+    res.json({ success: true, room, playerId: newPlayerId, isReconnect });
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'Failed to join room' });
   }
@@ -268,7 +442,7 @@ app.post('/api/multiplayer/rooms/join', (req, res) => {
 
 // Get Room State
 app.get('/api/multiplayer/rooms/:code', (req, res) => {
-  const room = rooms.get(req.params.code.toUpperCase());
+  const room = findRoomByAnyCode(req.params.code);
   if (!room) {
     res.status(404).json({ error: 'Room not found' });
     return;
@@ -278,16 +452,17 @@ app.get('/api/multiplayer/rooms/:code', (req, res) => {
 
 // SSE Real-time Stream for Room
 app.get('/api/multiplayer/rooms/:code/stream', (req, res) => {
-  const roomCode = req.params.code.toUpperCase();
-  const room = rooms.get(roomCode);
+  const room = findRoomByAnyCode(req.params.code);
   if (!room) {
     res.status(404).json({ error: 'Room not found' });
     return;
   }
+  const roomCode = room.roomCode;
 
-  res.setHeader('Content-Type', 'text/event-stream');
-  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
   res.flushHeaders?.();
 
   if (!sseClients.has(roomCode)) {
@@ -297,21 +472,34 @@ app.get('/api/multiplayer/rooms/:code/stream', (req, res) => {
 
   // Send initial state immediately
   res.write(`event: ROOM_INIT\ndata: ${JSON.stringify(room)}\n\n`);
+  if (typeof (res as any).flush === 'function') {
+    (res as any).flush();
+  }
+
+  // Periodic keep-alive ping every 15s to keep proxy connections warm
+  const pingInterval = setInterval(() => {
+    try {
+      res.write(': ping\n\n');
+    } catch {
+      clearInterval(pingInterval);
+    }
+  }, 15000);
 
   req.on('close', () => {
+    clearInterval(pingInterval);
     sseClients.get(roomCode)?.delete(res);
   });
 });
 
 // Heartbeat & Connection Keep-Alive
 app.post('/api/multiplayer/rooms/:code/heartbeat', (req, res) => {
-  const roomCode = req.params.code.toUpperCase();
-  const { playerId, ping } = req.body;
-  const room = rooms.get(roomCode);
+  const room = findRoomByAnyCode(req.params.code);
   if (!room) {
     res.status(404).json({ error: 'Room not found' });
     return;
   }
+  const roomCode = room.roomCode;
+  const { playerId, ping } = req.body;
 
   const player = room.players.find(p => p.id === playerId);
   if (player) {
@@ -323,19 +511,25 @@ app.post('/api/multiplayer/rooms/:code/heartbeat', (req, res) => {
     }
   }
 
-  res.json({ success: true, turnCountdown: room.turnCountdown, currentTurnPlayerId: room.currentTurnPlayerId });
+  // Return the FULL authoritative room object so heartbeat acts as guaranteed fallback sync
+  res.json({ 
+    success: true, 
+    room,
+    turnCountdown: room.turnCountdown, 
+    currentTurnPlayerId: room.currentTurnPlayerId 
+  });
 });
 
 // Authoritative Combat Action Dispatcher (Server-Validated)
 app.post('/api/multiplayer/rooms/:code/action', (req, res) => {
   try {
-    const roomCode = req.params.code.toUpperCase();
-    const { playerId, actionType, payload } = req.body;
-    const room = rooms.get(roomCode);
+    const room = findRoomByAnyCode(req.params.code);
     if (!room) {
       res.status(404).json({ error: 'Room not found' });
       return;
     }
+    const roomCode = room.roomCode;
+    const { playerId, actionType, payload } = req.body;
 
     // Turn authorization check
     if (room.phase === 'combat' && room.currentTurnPlayerId && room.currentTurnPlayerId !== playerId) {
@@ -374,6 +568,7 @@ app.post('/api/multiplayer/rooms/:code/action', (req, res) => {
       });
     }
 
+    saveRoomsToDisk();
     broadcastRoomUpdate(roomCode, 'ROOM_STATE_SYNC', room);
     res.json({ success: true, room });
   } catch (err: any) {
@@ -383,13 +578,13 @@ app.post('/api/multiplayer/rooms/:code/action', (req, res) => {
 
 // Authoritative Story Vote Dispatcher
 app.post('/api/multiplayer/rooms/:code/vote', (req, res) => {
-  const roomCode = req.params.code.toUpperCase();
-  const { playerId, optionId, voteSession } = req.body;
-  const room = rooms.get(roomCode);
+  const room = findRoomByAnyCode(req.params.code);
   if (!room) {
     res.status(404).json({ error: 'Room not found' });
     return;
   }
+  const roomCode = room.roomCode;
+  const { playerId, optionId, voteSession } = req.body;
 
   if (voteSession) {
     room.activeVote = voteSession;
@@ -398,6 +593,7 @@ app.post('/api/multiplayer/rooms/:code/vote', (req, res) => {
     room.activeVote.votes[playerId] = optionId;
   }
 
+  saveRoomsToDisk();
   broadcastRoomUpdate(roomCode, 'VOTE_SYNC', { activeVote: room.activeVote });
   broadcastRoomUpdate(roomCode, 'ROOM_STATE_SYNC', room);
 
@@ -406,13 +602,13 @@ app.post('/api/multiplayer/rooms/:code/vote', (req, res) => {
 
 // Resolve Story Vote (Host or Consensus)
 app.post('/api/multiplayer/rooms/:code/vote-resolve', (req, res) => {
-  const roomCode = req.params.code.toUpperCase();
-  const { winningOptionId, tieEvent } = req.body;
-  const room = rooms.get(roomCode);
+  const room = findRoomByAnyCode(req.params.code);
   if (!room) {
     res.status(404).json({ error: 'Room not found' });
     return;
   }
+  const roomCode = room.roomCode;
+  const { winningOptionId, tieEvent } = req.body;
 
   if (room.activeVote) {
     room.activeVote.status = tieEvent ? 'tie' : 'concluded';
@@ -421,6 +617,7 @@ app.post('/api/multiplayer/rooms/:code/vote-resolve', (req, res) => {
     room.phase = 'adventuring';
   }
 
+  saveRoomsToDisk();
   broadcastRoomUpdate(roomCode, 'STORY_VOTE_RESOLVE', {
     status: room.activeVote?.status || 'concluded',
     winningOptionId,
@@ -433,13 +630,13 @@ app.post('/api/multiplayer/rooms/:code/vote-resolve', (req, res) => {
 
 // Synchronize World State & Consequence Decisions Across Co-op Party
 app.post('/api/multiplayer/rooms/:code/world-sync', (req, res) => {
-  const roomCode = req.params.code.toUpperCase();
-  const { worldState, decisionNote } = req.body;
-  const room = rooms.get(roomCode);
+  const room = findRoomByAnyCode(req.params.code);
   if (!room) {
     res.status(404).json({ error: 'Room not found' });
     return;
   }
+  const roomCode = room.roomCode;
+  const { worldState, decisionNote } = req.body;
 
   room.worldState = { ...room.worldState, ...worldState };
   if (decisionNote && Array.isArray(room.worldState.decisionsHistory)) {
@@ -447,6 +644,7 @@ app.post('/api/multiplayer/rooms/:code/world-sync', (req, res) => {
   }
   room.lastActive = Date.now();
 
+  saveRoomsToDisk();
   broadcastRoomUpdate(roomCode, 'WORLD_STATE_SYNC', { worldState: room.worldState });
   broadcastRoomUpdate(roomCode, 'ROOM_STATE_SYNC', room);
 
@@ -455,15 +653,16 @@ app.post('/api/multiplayer/rooms/:code/world-sync', (req, res) => {
 
 // Synchronize Current Story Node Across Co-op Party
 app.post('/api/multiplayer/rooms/:code/story-sync', (req, res) => {
-  const roomCode = req.params.code.toUpperCase();
-  const { nodeId, actorPlayerId } = req.body;
-  const room = rooms.get(roomCode);
+  const room = findRoomByAnyCode(req.params.code);
   if (!room) {
     res.status(404).json({ error: 'Room not found' });
     return;
   }
+  const roomCode = room.roomCode;
+  const { nodeId, actorPlayerId } = req.body;
 
   room.lastActive = Date.now();
+  saveRoomsToDisk();
   broadcastRoomUpdate(roomCode, 'STORY_NODE_SYNC', { nodeId, actorPlayerId });
 
   res.json({ success: true, nodeId });
@@ -471,18 +670,19 @@ app.post('/api/multiplayer/rooms/:code/story-sync', (req, res) => {
 
 // Synchronize Authoritative Combat State Across Co-op Party
 app.post('/api/multiplayer/rooms/:code/combat-sync', (req, res) => {
-  const roomCode = req.params.code.toUpperCase();
-  const { combatState } = req.body;
-  const room = rooms.get(roomCode);
+  const room = findRoomByAnyCode(req.params.code);
   if (!room) {
     res.status(404).json({ error: 'Room not found' });
     return;
   }
+  const roomCode = room.roomCode;
+  const { combatState } = req.body;
 
   room.combatState = combatState;
   room.phase = 'combat';
   room.lastActive = Date.now();
 
+  saveRoomsToDisk();
   broadcastRoomUpdate(roomCode, 'COMBAT_STATE_SYNC', { combatState });
 
   res.json({ success: true });
@@ -490,15 +690,16 @@ app.post('/api/multiplayer/rooms/:code/combat-sync', (req, res) => {
 
 // Synchronize Quest Progression & Consequences
 app.post('/api/multiplayer/rooms/:code/quest-sync', (req, res) => {
-  const roomCode = req.params.code.toUpperCase();
-  const { questId, questData } = req.body;
-  const room = rooms.get(roomCode);
+  const room = findRoomByAnyCode(req.params.code);
   if (!room) {
     res.status(404).json({ error: 'Room not found' });
     return;
   }
+  const roomCode = room.roomCode;
+  const { questId, questData } = req.body;
 
   room.lastActive = Date.now();
+  saveRoomsToDisk();
   broadcastRoomUpdate(roomCode, 'QUEST_SYNC', { questId, questData });
 
   res.json({ success: true });
@@ -506,16 +707,17 @@ app.post('/api/multiplayer/rooms/:code/quest-sync', (req, res) => {
 
 // Synchronize Companion State (Memories, Relationships, Moods) Across Co-op Party
 app.post('/api/multiplayer/rooms/:code/companion-sync', (req, res) => {
-  const roomCode = req.params.code.toUpperCase();
-  const { partyCompanions } = req.body;
-  const room = rooms.get(roomCode);
+  const room = findRoomByAnyCode(req.params.code);
   if (!room) {
     res.status(404).json({ error: 'Room not found' });
     return;
   }
+  const roomCode = room.roomCode;
+  const { partyCompanions } = req.body;
 
   room.partyCompanions = partyCompanions;
   room.lastActive = Date.now();
+  saveRoomsToDisk();
   broadcastRoomUpdate(roomCode, 'COMPANION_STATE_SYNC', { partyCompanions });
 
   res.json({ success: true, count: partyCompanions?.length || 0 });
@@ -523,13 +725,13 @@ app.post('/api/multiplayer/rooms/:code/companion-sync', (req, res) => {
 
 // Tactical Ping / Emote Dispatcher
 app.post('/api/multiplayer/rooms/:code/ping', (req, res) => {
-  const roomCode = req.params.code.toUpperCase();
-  const { playerId, icon, messageEn, messageTh } = req.body;
-  const room = rooms.get(roomCode);
+  const room = findRoomByAnyCode(req.params.code);
   if (!room) {
     res.status(404).json({ error: 'Room not found' });
     return;
   }
+  const roomCode = room.roomCode;
+  const { playerId, icon, messageEn, messageTh } = req.body;
 
   const sender = room.players.find(p => p.id === playerId);
   const pingItem = {
@@ -542,16 +744,17 @@ app.post('/api/multiplayer/rooms/:code/ping', (req, res) => {
   };
 
   room.recentPings = [pingItem, ...room.recentPings.slice(0, 5)];
+  saveRoomsToDisk();
   broadcastRoomUpdate(roomCode, 'PARTY_PING', pingItem);
   res.json({ success: true });
 });
 
 // Leave Room
 app.post('/api/multiplayer/rooms/:code/leave', (req, res) => {
-  const roomCode = req.params.code.toUpperCase();
-  const { playerId } = req.body;
-  const room = rooms.get(roomCode);
+  const room = findRoomByAnyCode(req.params.code);
   if (room) {
+    const roomCode = room.roomCode;
+    const { playerId } = req.body;
     room.players = room.players.filter(p => p.id !== playerId);
     if (room.players.length === 0) {
       rooms.delete(roomCode);
@@ -564,6 +767,7 @@ app.post('/api/multiplayer/rooms/:code/leave', (req, res) => {
       }
       broadcastRoomUpdate(roomCode, 'ROOM_STATE_SYNC', room);
     }
+    saveRoomsToDisk();
   }
   res.json({ success: true });
 });

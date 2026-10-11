@@ -30,6 +30,7 @@ export class PartySessionManager {
   private channel: BroadcastChannel | null = null;
   private eventSource: EventSource | null = null;
   private heartbeatInterval: any = null;
+  private isHeartbeatInFlight: boolean = false;
   private listeners: ((session: OnlinePartySession) => void)[] = [];
 
   public isOnline: boolean = false;
@@ -155,6 +156,7 @@ export class PartySessionManager {
         };
 
         this.initSseStream(this.partyCode);
+        this.initBroadcastChannel(this.partyCode);
         this.startHeartbeat();
         this.notify();
         return this.currentSession;
@@ -242,7 +244,14 @@ export class PartySessionManager {
         };
 
         this.initSseStream(resolvedPartyCode);
+        this.initBroadcastChannel(resolvedPartyCode);
         this.startHeartbeat();
+
+        const myJoinPlayer = this.currentSession.players.find(p => p.id === data.playerId);
+        if (myJoinPlayer) {
+          this.broadcastLocal('PLAYER_JOIN', { player: myJoinPlayer, room: this.currentSession });
+        }
+
         this.notify();
         return { success: true };
       } else {
@@ -504,6 +513,9 @@ export class PartySessionManager {
     this.stopHeartbeat();
     this.heartbeatInterval = setInterval(async () => {
       if (!this.isOnline || !this.partyCode || this.backendMode !== 'authoritative_server') return;
+      if (this.isHeartbeatInFlight) return; // Prevent overlapping requests on slow network
+      this.isHeartbeatInFlight = true;
+
       try {
         const start = performance.now();
         const res = await fetch(getApiUrl(`/api/multiplayer/rooms/${this.partyCode}/heartbeat`), {
@@ -511,8 +523,18 @@ export class PartySessionManager {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ playerId: this.localPlayerId, ping: Math.round(performance.now() - start) })
         });
-        if (res.ok) {
+        if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
           const data = await res.json();
+          if (data.room) {
+            const pCode = data.room.partyCode || data.room.roomCode || this.partyCode;
+            this.partyCode = pCode;
+            this.currentSession = {
+              ...this.currentSession,
+              ...data.room,
+              partyCode: pCode
+            };
+            this.notify();
+          }
           if (data.turnCountdown !== undefined) {
             this.currentSession.turnCountdown = data.turnCountdown;
           }
@@ -522,11 +544,14 @@ export class PartySessionManager {
         }
       } catch {
         // Heartbeat failed
+      } finally {
+        this.isHeartbeatInFlight = false;
       }
-    }, 4000);
+    }, 2000);
   }
 
   private stopHeartbeat() {
+    this.isHeartbeatInFlight = false;
     if (this.heartbeatInterval) {
       clearInterval(this.heartbeatInterval);
       this.heartbeatInterval = null;

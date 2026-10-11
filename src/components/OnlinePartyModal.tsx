@@ -132,19 +132,57 @@ export const OnlinePartyModal: React.FC<OnlinePartyModalProps> = ({
     }
   };
 
+  const copyToClipboard = (text: string) => {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).catch(() => {
+          legacyFallbackCopy(text);
+        });
+      } else {
+        legacyFallbackCopy(text);
+      }
+    } catch {
+      legacyFallbackCopy(text);
+    }
+  };
+
+  const legacyFallbackCopy = (text: string) => {
+    try {
+      const el = document.createElement('textarea');
+      el.value = text;
+      el.setAttribute('readonly', '');
+      el.style.position = 'absolute';
+      el.style.left = '-9999px';
+      document.body.appendChild(el);
+      el.select();
+      document.execCommand('copy');
+      document.body.removeChild(el);
+    } catch {}
+  };
+
   const handleJoinParty = async () => {
-    if (!joinCodeInput.trim()) return;
+    let raw = joinCodeInput.trim().toUpperCase();
+    if (!raw) return;
+
+    // Handle full URLs or query params pasted by user
+    if (raw.includes('PARTY=')) {
+      raw = raw.split('PARTY=')[1].split('&')[0];
+    } else if (raw.includes('ROOM=')) {
+      raw = raw.split('ROOM=')[1].split('&')[0];
+    }
+    raw = raw.replace(/["']/g, '').trim();
+
     soundManager.playClick();
     setIsJoining(true);
     setJoinError(null);
     try {
-      const res = await sessionManager.joinParty(joinCodeInput, player);
+      const res = await sessionManager.joinParty(raw, player);
       if (res.success) {
         soundManager.playLevelUp();
         setViewMode('lobby');
-        showToast(isTh ? 'เข้าร่วมห้องปาร์ตี้สำเร็จแล้ว!' : 'Successfully joined party room!');
+        showToast(isTh ? '🎉 เข้าร่วมห้องปาร์ตี้สำเร็จแล้ว!' : '🎉 Successfully joined party room!');
       } else {
-        setJoinError(res.error || (isTh ? 'ไม่พบห้องหรือรหัสไม่ถูกต้อง' : 'Party room not found'));
+        setJoinError(res.error || (isTh ? 'ไม่พบห้องหรือรหัสไม่ถูกต้อง กรุณาตรวจสอบรหัสห้องอีกครั้ง' : 'Party room not found. Please double check the code.'));
       }
     } catch (err: any) {
       setJoinError(err?.message || (isTh ? 'เกิดข้อผิดพลาดในการเชื่อมต่อ' : 'Connection error'));
@@ -157,9 +195,7 @@ export const OnlinePartyModal: React.FC<OnlinePartyModalProps> = ({
     soundManager.playClick();
     const code = session.partyCode || sessionManager.partyCode;
     if (code) {
-      if (typeof navigator !== 'undefined' && navigator.clipboard) {
-        navigator.clipboard.writeText(code);
-      }
+      copyToClipboard(code);
       setCopiedCode(true);
       showToast(isTh ? `📋 คัดลอกรหัส ${code} เรียบร้อยแล้ว!` : `📋 Copied code ${code} to clipboard!`);
       setTimeout(() => setCopiedCode(false), 2500);
@@ -171,9 +207,7 @@ export const OnlinePartyModal: React.FC<OnlinePartyModalProps> = ({
     const code = session.partyCode || sessionManager.partyCode;
     if (code && typeof window !== 'undefined') {
       const inviteUrl = `${window.location.origin}${window.location.pathname}?party=${encodeURIComponent(code)}`;
-      if (navigator.clipboard) {
-        navigator.clipboard.writeText(inviteUrl);
-      }
+      copyToClipboard(inviteUrl);
       setCopiedLink(true);
       showToast(isTh ? '🔗 คัดลอกลิงก์ชวนเพื่อนเรียบร้อย! ส่งให้เพื่อนเปิดในเบราว์เซอร์ได้เลย' : '🔗 Invite link copied to clipboard!');
       setTimeout(() => setCopiedLink(false), 2500);
@@ -577,16 +611,16 @@ export const OnlinePartyModal: React.FC<OnlinePartyModalProps> = ({
                             {p.name} {isSelf && <span className="text-cyan-400 font-normal">({isTh ? 'คุณ' : 'You'})</span>}
                           </h4>
                           <span className="text-[10px] text-stone-400 font-mono capitalize">
-                            Lvl {p.character.level} • {p.character.raceId} {p.character.classId}
+                            Lvl {p.character?.level ?? 1} • {p.character?.raceId ?? 'human'} {p.character?.classId ?? 'fighter'}
                           </span>
                         </div>
 
                         {/* Stat snippet */}
                         <div className="p-1.5 bg-[#120703] border border-[#30160a] text-[10px] font-mono grid grid-cols-2 gap-1 text-center">
-                          <span className="text-red-400">HP {p.character.hp}/{p.character.maxHp}</span>
-                          <span className="text-cyan-400">MP {p.character.mp}/{p.character.maxMp}</span>
-                          <span className="text-stone-300">ATK {p.character.atk}</span>
-                          <span className="text-stone-300">AC {p.character.ac}</span>
+                          <span className="text-red-400">HP {p.character?.hp ?? 30}/{p.character?.maxHp ?? 30}</span>
+                          <span className="text-cyan-400">MP {p.character?.mp ?? 10}/{p.character?.maxMp ?? 10}</span>
+                          <span className="text-stone-300">ATK {p.character?.atk ?? 5}</span>
+                          <span className="text-stone-300">AC {p.character?.ac ?? 10}</span>
                         </div>
 
                         <div className="flex items-center justify-between text-[9px] font-mono pt-1 border-t border-[#30160a]">
