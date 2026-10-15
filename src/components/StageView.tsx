@@ -11,8 +11,10 @@ import { DETAILED_WORLD_REGIONS } from '../data/worldLocations';
 import { RacialAbilityEngine } from '../engine/racialAbilityEngine';
 import { CompanionIntelligenceEngine } from '../engine/companionIntelligenceEngine';
 import { COMPANION_TEMPLATES } from '../data/companions';
+import { CANONICAL_CLUES } from '../data/explorationData';
 import { soundManager } from '../audio/audioManager';
 import { handleModalWheel } from '../utils/scrollHelper';
+import { WorldStateEngine } from '../engine/worldStateEngine';
 import { 
   Compass, 
   Map, 
@@ -37,6 +39,7 @@ interface StageViewProps {
   onOpenMap: () => void;
   isProcessing: boolean;
   onTriggerDynamicDMEvent?: () => void;
+  onDiscoverClue?: (clueId: string) => void;
 }
 
 export const StageView: React.FC<StageViewProps> = ({
@@ -46,13 +49,16 @@ export const StageView: React.FC<StageViewProps> = ({
   onSelectChoice,
   onOpenMap,
   isProcessing,
-  onTriggerDynamicDMEvent
+  onTriggerDynamicDMEvent,
+  onDiscoverClue
 }) => {
   const isTh = language === 'th';
   const regionDef = DETAILED_WORLD_REGIONS[stage.regionId];
   const regionName = regionDef ? (isTh ? regionDef.nameTh : regionDef.nameEn) : stage.regionId;
   const locationDef = regionDef?.locations.find(l => l.id === stage.locationId);
   const locationName = locationDef ? (isTh ? locationDef.nameTh : locationDef.nameEn) : stage.locationId;
+  const ws = WorldStateEngine.ensureWorldState(gameState);
+  const areaDanger = WorldStateEngine.getAreaDanger(stage.regionId, ws, gameState.reputation);
 
   // Render stage type badge styling
   const renderStageTypeBadge = (type: StageType) => {
@@ -138,6 +144,10 @@ export const StageView: React.FC<StageViewProps> = ({
   const speaker1 = ambientBanter ? (COMPANION_TEMPLATES[ambientBanter.speaker1Id] || gameState.party.find(c => c.id === ambientBanter.speaker1Id)) : null;
   const speaker2 = ambientBanter ? (COMPANION_TEMPLATES[ambientBanter.speaker2Id] || gameState.party.find(c => c.id === ambientBanter.speaker2Id)) : null;
 
+  // Environmental clues matching the current stage's locationId
+  const availableCluesInLocation = Object.values(CANONICAL_CLUES).filter(c => c.locationId === stage.locationId);
+  const undiscoveredClues = availableCluesInLocation.filter(c => !ws.investigationJournal?.clues?.[c.id]);
+
   return (
     <div 
       onWheel={handleModalWheel}
@@ -158,6 +168,12 @@ export const StageView: React.FC<StageViewProps> = ({
             <span className="text-stone-200 font-medium">{locationName}</span>
           </div>
           {renderStageTypeBadge(stage.stageType)}
+          {areaDanger.effectiveThreat > areaDanger.baseThreat && (
+            <span className="flex items-center gap-1 px-1.5 py-0.5 bg-red-950 border border-red-500 text-red-300 font-pixel text-[9px] uppercase animate-pulse shadow">
+              <AlertTriangle className="w-3 h-3 text-red-400" />
+              <span>{isTh ? `วิกฤตอันตราย +${areaDanger.effectiveThreat - areaDanger.baseThreat}` : `THREAT SURGE +${areaDanger.effectiveThreat - areaDanger.baseThreat}`}</span>
+            </span>
+          )}
         </div>
 
         <button
@@ -291,6 +307,59 @@ export const StageView: React.FC<StageViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* 2.5 Environmental Storytelling & Clue Investigation Leads */}
+      {undiscoveredClues.length > 0 && (
+        <div className="bg-[#120803] border-2 border-cyan-700/60 p-3.5 rounded-lg flex flex-col gap-2.5 shadow-lg animate-fade-in">
+          <div className="flex items-center justify-between border-b border-[#2b170c] pb-1.5">
+            <span className="text-[11px] font-pixel text-cyan-300 font-bold uppercase flex items-center gap-1.5">
+              <Search className="w-3.5 h-3.5 text-cyan-400" />
+              <span>{isTh ? 'สืบสวนสิ่งแวดล้อม & ร่องรอยหลักฐาน' : 'ENVIRONMENTAL INVESTIGATION & EVIDENCE'}</span>
+            </span>
+            <span className="text-[9px] font-pixel text-amber-400">
+              {undiscoveredClues.length} {isTh ? 'เบาะแสที่ยังไม่ตรวจสอบ' : 'Unchecked Lead'}
+            </span>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            {undiscoveredClues.map(clue => (
+              <div key={clue.id} className="p-3 bg-[#180e07] border border-cyan-800/40 flex items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <span className="text-xl shrink-0 mt-0.5">{clue.icon || '🔍'}</span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-pixel text-xs font-bold text-amber-200 block truncate">
+                        {isTh ? clue.titleTh : clue.titleEn}
+                      </span>
+                      <span className="px-1.5 py-0.2 bg-stone-900 border border-stone-700 text-stone-400 font-pixel text-[8px] uppercase">
+                        {clue.category}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-stone-300 font-['Noto_Sans_Thai',sans-serif] line-clamp-2 mt-0.5">
+                      {isTh ? clue.descTh : clue.descEn}
+                    </p>
+                  </div>
+                </div>
+
+                {onDiscoverClue && (
+                  <button
+                    type="button"
+                    disabled={isProcessing}
+                    onClick={() => {
+                      soundManager.playClick();
+                      onDiscoverClue(clue.id);
+                    }}
+                    className="px-3 py-1.5 pixel-btn-wood text-[10px] text-cyan-300 border border-cyan-500 font-pixel shrink-0 hover:text-white cursor-pointer shadow flex items-center gap-1"
+                  >
+                    <Search className="w-3 h-3 text-cyan-400" />
+                    <span>{isTh ? 'ตรวจสอบ' : 'Inspect'}</span>
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* 3. Action Choices Section */}
       <div className="flex flex-col gap-2.5 pt-1">

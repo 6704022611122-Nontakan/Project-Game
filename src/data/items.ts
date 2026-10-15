@@ -70,6 +70,72 @@ export const GAME_ITEMS: Record<string, Item> = {
     curesStatus: 'poison',
     price: 12
   },
+  purifying_salve: {
+    id: 'purifying_salve',
+    nameKey: 'item_purifying_salve',
+    nameFallbackEn: 'Purifying Herbal Salve',
+    nameFallbackTh: 'ยาสมุนไพรชำระล้างสถานะ (Purifying Salve)',
+    descriptionKey: 'desc_purifying_salve',
+    descFallbackEn: 'Cleanses all debilitating status effects, curses, and debuffs from the body.',
+    descFallbackTh: 'ชำระล้างสถานะผิดปกติและคำสาปทั้งหมดออกจากร่างกาย',
+    loreEn: 'An aromatic balm made of star-sage and consecrated clover oils that expels dark ailments.',
+    loreTh: 'ยาหม่องสมุนไพรผสมเสจดวงดาวและโคลเวอร์ศักดิ์สิทธิ์ ขับพิษและผลึกมนตร์ดำออกจากผิวหนัง',
+    type: 'consumable',
+    rarity: 'uncommon',
+    icon: '✨',
+    curesStatus: 'all',
+    price: 25
+  },
+
+  trail_rations: {
+    id: 'trail_rations',
+    nameKey: 'item_trail_rations',
+    nameFallbackEn: 'Ironfield Trail Rations',
+    nameFallbackTh: 'เสบียงแห้งนักเดินทาง (Trail Rations)',
+    descriptionKey: 'desc_trail_rations',
+    descFallbackEn: 'Preserved dried meats, oat bread, and nuts. Sustains a traveler for one full day of travel or hearty rest.',
+    descFallbackTh: 'เนื้อรมควัน ขนมปังข้าวโอ๊ต และถั่วอบแห้ง เลี้ยงดูนักผจญภัยได้ 1 วันเต็มระหว่างเดินทางหรือพักผ่อน',
+    loreEn: 'Standard iron-ration packed by the Adventurers Guild for long wilderness expeditions.',
+    loreTh: 'เสบียงมาตรฐานที่กิลด์นักผจญภัยจัดเตรียมไว้สำหรับการสำรวจป่าลึกระยะยาว',
+    type: 'consumable',
+    rarity: 'common',
+    icon: '🍞',
+    hpRestore: 8,
+    price: 6
+  },
+  healing_bandages: {
+    id: 'healing_bandages',
+    nameKey: 'item_healing_bandages',
+    nameFallbackEn: 'Herbal Linen Bandages',
+    nameFallbackTh: 'ผ้าพันแผลสมุนไพร (Herbal Bandages)',
+    descriptionKey: 'desc_healing_bandages',
+    descFallbackEn: 'Clean linen strips steeped in soothing marigold extract. Treats bleeding, sprains, and open wounds.',
+    descFallbackTh: 'ผ้าลินินสะอาดชุบสารสกัดดอกดาวเรือง สมานแผลสด บรรเทาอาการเคล็ดขัดยอก และห้ามเลือด',
+    loreEn: 'Woven by village weavers and blessed by apothecary herbalists.',
+    loreTh: 'ทอขึ้นโดยชาวบ้านเอลเดอร์มัวร์และปลุกเสกด้วยสมุนไพรสมานเนื้อ',
+    type: 'consumable',
+    rarity: 'common',
+    icon: '🩹',
+    curesStatus: 'bleeding',
+    hpRestore: 5,
+    price: 8
+  },
+  survival_kit: {
+    id: 'survival_kit',
+    nameKey: 'item_survival_kit',
+    nameFallbackEn: 'Adventurer\'s Field Survival Kit',
+    nameFallbackTh: 'ชุดอุปกรณ์ยังชีพภาคสนาม (Survival Kit)',
+    descriptionKey: 'desc_survival_kit',
+    descFallbackEn: 'Flint, salt tablets, snare wire, and compass. Reduces travel hazard check DC by 2 and prevents hunger in the wild.',
+    descFallbackTh: 'หินเหล็กไฟ เม็ดยาทำน้ำสะอาด ลวดดักสัตว์ และเข็มทิศ ช่วยลดความยากในการเดินทางและป้องกันการอดอาหาร',
+    loreEn: 'Essential gear for any ranger venturing beyond civilized borders.',
+    loreTh: 'อุปกรณ์จำเป็นสำหรับพรานป่าและนักผจญภัยที่ต้องเดินทางข้ามแนวเขาไร้ผู้คน',
+    type: 'accessory',
+    rarity: 'uncommon',
+    icon: '🧰',
+    defBonus: 1,
+    price: 35
+  },
 
   // Weapons
   iron_sword: {

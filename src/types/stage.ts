@@ -50,12 +50,13 @@ export interface StageDiceCheck {
   descriptionTh: string;
   advantageCondition?: (state: GameSaveData) => boolean;
   disadvantageCondition?: (state: GameSaveData) => boolean;
+  failureConsequence?: string;
 }
 
 export interface StageCombatConfig {
   enemyId: string;
   enemyIds?: string[];
-  onVictoryStageId: string;
+  onVictoryStageId?: string;
   onDefeatStageId?: string;
   bossTheme?: boolean;
 }
@@ -114,6 +115,10 @@ export interface StageOutcome {
     unlockedLocationId?: string;
     unlockedShortcutId?: string;
     setStoryFlags?: Record<string, boolean | number | string>;
+    discoveredClueId?: string;
+    discoveredSubLocationId?: string;
+    unlockedRumorId?: string;
+    advancedEventChainId?: string;
   };
   companionEffects?: {
     companionId: string;
@@ -128,6 +133,7 @@ export interface StageOutcome {
     codex?: string[];
     quests?: string[];
   };
+  delayedConsequence?: import('./worldState').DelayedConsequence;
 }
 
 export interface StageChoice {

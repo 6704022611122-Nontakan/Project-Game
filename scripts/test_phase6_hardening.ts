@@ -165,7 +165,7 @@ console.log('\n--- 4. Testing Save/Load Hardening & Legacy Migration ---');
     currentNodeId: 'village_hub',
     party: [
       {
-        ...COMPANION_TEMPLATES.lyra_swiftbow,
+        ...(COMPANION_TEMPLATES.lyra || COMPANION_TEMPLATES.aria),
         statusEffects: [
           { type: 'slowed', duration: 1, power: 0 },
           { type: 'slowed', duration: 3, power: 0 }

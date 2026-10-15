@@ -108,7 +108,8 @@ export class PartySessionManager {
       personalQuests: [],
       relationships: [],
       worldState: defaultWorld,
-      recentPings: []
+      recentPings: [],
+      coopCooldowns: {}
     };
   }
 
@@ -347,9 +348,11 @@ export class PartySessionManager {
           const room = JSON.parse(event.data);
           const pCode = room.partyCode || room.roomCode || this.partyCode || roomCode;
           this.partyCode = pCode;
+          const mergedCds = room.combatState?.coopCooldowns || room.coopCooldowns || this.currentSession.coopCooldowns || {};
           this.currentSession = { 
             ...this.currentSession, 
             ...room,
+            coopCooldowns: mergedCds,
             partyCode: pCode
           };
           this.notify();
@@ -363,9 +366,11 @@ export class PartySessionManager {
           const room = JSON.parse(event.data);
           const pCode = room.partyCode || room.roomCode || this.partyCode || roomCode;
           this.partyCode = pCode;
+          const mergedCds = room.combatState?.coopCooldowns || room.coopCooldowns || this.currentSession.coopCooldowns || {};
           this.currentSession = { 
             ...this.currentSession, 
             ...room,
+            coopCooldowns: mergedCds,
             partyCode: pCode
           };
           this.notify();
@@ -396,9 +401,12 @@ export class PartySessionManager {
 
       this.eventSource.addEventListener('COMBAT_ACTION_SYNC', (event: any) => {
         try {
-          const { nextTurnPlayerId, turnCountdown } = JSON.parse(event.data);
+          const { nextTurnPlayerId, turnCountdown, coopCooldowns } = JSON.parse(event.data);
           this.currentSession.currentTurnPlayerId = nextTurnPlayerId;
           this.currentSession.turnCountdown = turnCountdown;
+          if (coopCooldowns) {
+            this.currentSession.coopCooldowns = coopCooldowns;
+          }
           this.notify();
         } catch (e) {
           console.error('Failed to parse COMBAT_ACTION_SYNC:', e);
@@ -469,7 +477,11 @@ export class PartySessionManager {
         try {
           const { combatState } = JSON.parse(event.data);
           if (combatState) {
+            if (combatState.coopCooldowns) {
+              this.currentSession.coopCooldowns = combatState.coopCooldowns;
+            }
             this.onCombatStateSync?.(combatState);
+            this.notify();
           }
         } catch (e) {
           console.error('Failed to parse COMBAT_STATE_SYNC:', e);

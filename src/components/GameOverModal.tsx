@@ -2,11 +2,12 @@ import React from 'react';
 import { Language } from '../types/game';
 import { translations } from '../localization/translations';
 import { soundManager } from '../audio/audioManager';
-import { Skull, RotateCcw, FolderOpen } from 'lucide-react';
+import { Skull, RotateCcw, FolderOpen, Swords } from 'lucide-react';
 
 interface GameOverModalProps {
   language: Language;
   onRetry: () => void;
+  onRetryEncounter?: () => void;
   onRestart: () => void;
   hasSave: boolean;
 }
@@ -14,10 +15,12 @@ interface GameOverModalProps {
 export const GameOverModal: React.FC<GameOverModalProps> = ({
   language,
   onRetry,
+  onRetryEncounter,
   onRestart,
   hasSave
 }) => {
   const t = translations[language];
+  const isTh = language === 'th';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-sm animate-fade-in select-none">
@@ -45,6 +48,16 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
         </div>
 
         <div className="w-full flex flex-col gap-2.5 pt-2">
+          {onRetryEncounter && (
+            <button
+              onClick={() => { soundManager.playClick(); onRetryEncounter(); }}
+              className="w-full py-2.5 px-4 pixel-btn-wood text-amber-200 font-bold text-xs shadow-lg transition flex items-center justify-center gap-2 font-pixel border-2 border-amber-600/70 hover:border-amber-400"
+            >
+              <Swords className="w-4 h-4 text-amber-300" />
+              <span>{isTh ? 'สู้ศึกนี้ใหม่อีกครั้ง (Retry Battle)' : 'Retry Encounter Battle'}</span>
+            </button>
+          )}
+
           {hasSave && (
             <button
               onClick={() => { soundManager.playClick(); onRetry(); }}

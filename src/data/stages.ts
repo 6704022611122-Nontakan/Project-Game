@@ -170,6 +170,7 @@ export const STAGE_REGISTRY: Record<string, StageDefinition> = {
           },
           worldStateEffects: {
             corruptionChange: -5,
+            discoveredClueId: 'clue_glowing_residue',
             legacyDecision: {
               id: 'dec_purified_wells',
               titleEn: 'Purified the Eldermoor Wells',
@@ -182,11 +183,14 @@ export const STAGE_REGISTRY: Record<string, StageDefinition> = {
           }
         },
         failureOutcome: {
-          narrativeEn: 'The corrosive vapor singes your nostrils (Party takes 6 Poison Dmg). You still confirm the poison flows from the east forest shrine.',
-          narrativeTh: 'ไอพิษกรดแสบจมูกจนคุณสูดสำลัก (ปาร์ตี้เสียพลังชีวิต 6 HP) แต่ก็พอยืนยันได้ว่าพิษนี้ไหลมาจากแท่นบูชาในป่าทิศตะวันออก',
+          narrativeEn: 'The corrosive vapor singes your nostrils (Party takes 6 Poison Dmg). You still confirm the poison flows from the east forest shrine, pocketing a broken cult vial from the silt.',
+          narrativeTh: 'ไอพิษกรดแสบจมูกจนคุณสูดสำลัก (ปาร์ตี้เสียพลังชีวิต 6 HP) แต่ก็พอยืนยันได้ว่าพิษนี้ไหลมาจากแท่นบูชาในป่าทิศตะวันออก ทั้งยังเก็บเศษขวดยาลัทธิจากก้นบ่อมาได้',
           penalties: { hpLoss: 6 },
           nextStageId: 'stage_aetherwood_corrupted_shrine',
-          failForward: 'Fail-Forward: You suffer minor poison damage, but successfully discover the lead to the Aetherwood Corrupted Shrine.'
+          failForward: 'Fail-Forward: You suffer minor poison damage, but successfully discover the lead to the Aetherwood Corrupted Shrine.',
+          worldStateEffects: {
+            discoveredClueId: 'clue_cult_vial'
+          }
         }
       },
       {

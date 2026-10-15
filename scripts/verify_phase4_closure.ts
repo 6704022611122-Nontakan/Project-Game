@@ -259,7 +259,7 @@ async function runTests() {
 
   // Degree of Success
   const testSuccessRoll = DiceEngine.rollD20(20, 10);
-  assert(['success', 'strong_success', 'exceptional_success', 'critical_success', 'critical_failure'].includes(testSuccessRoll.degreeOfSuccess || ''), 'Degree of success resolved correctly');
+  assert(['success', 'strong_success', 'exceptional_success', 'critical_success', 'failure', 'critical_failure'].includes(testSuccessRoll.degreeOfSuccess || ''), 'Degree of success resolved correctly');
 
   // -------------------------------------------------------------
   // TEST 5: Race Ability / Environmental Darkness

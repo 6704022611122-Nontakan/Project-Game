@@ -859,24 +859,43 @@ export const CombatView: React.FC<CombatViewProps> = ({
             </div>
             {onExecuteCoopCombo && (
               <div className="flex items-center gap-2 flex-wrap">
-                {availableCoopCombos.map((combo) => (
-                  <button
-                    key={combo.id}
-                    type="button"
-                    onClick={() => {
-                      soundManager.playMagic();
-                      onExecuteCoopCombo(combo);
-                    }}
-                    className="px-3 py-1.5 bg-gradient-to-r from-amber-600 to-purple-600 hover:from-amber-500 hover:to-purple-500 text-stone-950 font-pixel text-xs font-bold border border-amber-300 shadow cursor-pointer flex items-center gap-1.5 active:scale-95 transition"
-                    title={language === 'th' ? combo.descriptionTh : combo.descriptionEn}
-                  >
-                    <span>🔥</span>
-                    <span>{language === 'th' ? combo.nameTh : combo.nameEn}</span>
-                    <span className="text-[9px] bg-black/60 text-amber-300 px-1 py-0.5 rounded">
-                      {combo.powerMultiplier}x
-                    </span>
-                  </button>
-                ))}
+                {availableCoopCombos.map((combo) => {
+                  const isOnCooldown = (combo.currentCooldown || 0) > 0;
+                  return (
+                    <button
+                      key={combo.id}
+                      type="button"
+                      disabled={isOnCooldown || isProcessing}
+                      onClick={() => {
+                        if (isOnCooldown || isProcessing) return;
+                        soundManager.playMagic();
+                        onExecuteCoopCombo(combo);
+                      }}
+                      className={`px-3 py-1.5 font-pixel text-xs font-bold border shadow flex items-center gap-1.5 transition ${
+                        isOnCooldown
+                          ? 'bg-stone-800/80 border-stone-600 text-stone-400 cursor-not-allowed opacity-60'
+                          : 'bg-gradient-to-r from-amber-600 to-purple-600 hover:from-amber-500 hover:to-purple-500 text-stone-950 border-amber-300 cursor-pointer active:scale-95'
+                      }`}
+                      title={
+                        isOnCooldown
+                          ? (language === 'th' ? `ติดคูลดาวน์ ${combo.currentCooldown} เทิร์น` : `On cooldown for ${combo.currentCooldown} turn(s)`)
+                          : (language === 'th' ? combo.descriptionTh : combo.descriptionEn)
+                      }
+                    >
+                      <span>{isOnCooldown ? '⏳' : '🔥'}</span>
+                      <span>{language === 'th' ? combo.nameTh : combo.nameEn}</span>
+                      {isOnCooldown ? (
+                        <span className="text-[9px] bg-red-950/80 text-red-300 px-1 py-0.5 rounded border border-red-700 font-mono">
+                          {combo.currentCooldown}T
+                        </span>
+                      ) : (
+                        <span className="text-[9px] bg-black/60 text-amber-300 px-1 py-0.5 rounded">
+                          {combo.powerMultiplier}x
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>

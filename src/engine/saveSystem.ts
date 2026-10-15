@@ -3,14 +3,27 @@
  * Manages persistent storage with LocalStorage & schema integrity.
  */
 
-import { GameSaveData } from '../types/game';
+import { GameSaveData, Item, Quest } from '../types/game';
 import { StatusEffectEngine } from './statusEffectEngine';
+import { GAME_ITEMS } from '../data/items';
+import { COMPREHENSIVE_QUESTS } from '../data/quests';
+import { COMPANION_TEMPLATES } from '../data/companions';
+import { WorldStateEngine } from './worldStateEngine';
+import { STORY_GRAPH } from '../data/storyGraph';
+import { STAGE_REGISTRY } from '../data/stages';
 
 const SAVE_KEY = 'chronicles_of_aetheria_save_v1';
+export const CURRENT_SAVE_VERSION = 3;
 
 export class SaveSystem {
   public static saveGame(data: GameSaveData): boolean {
     try {
+      // Guard: do not overwrite save file with defeated or dead state
+      if (data.player && (data.player.hp <= 0 || data.player.isDowned)) {
+        console.warn('Blocked attempt to save game while player is downed or dead');
+        return false;
+      }
+
       // Normalize status effects prior to persisting
       const normalizedPlayer = data.player ? {
         ...data.player,
@@ -28,8 +41,10 @@ export class SaveSystem {
 
       const payload: GameSaveData = {
         ...data,
+        version: CURRENT_SAVE_VERSION,
         campaignSeed: data.campaignSeed ?? 424242,
         recentDynamicEventIds: recentEventIds,
+        coopCooldowns: data.coopCooldowns || data.combatState?.coopCooldowns || {},
         player: normalizedPlayer,
         party: normalizedParty,
         consumedChoiceIds: Array.isArray(data.consumedChoiceIds) ? data.consumedChoiceIds : [],
@@ -48,45 +63,175 @@ export class SaveSystem {
       const raw = localStorage.getItem(SAVE_KEY);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
-      if (!parsed || typeof parsed !== 'object') return null;
-      if (!parsed.player || !parsed.player.name || !parsed.currentNodeId) {
-        console.warn('Corrupted save file detected; ignoring.');
-        return null;
-      }
-      // Ensure arrays are initialized for backward compatibility
+      return this.migrateSaveData(parsed);
+    } catch (e) {
+      console.error('Load failed (corrupted data):', e);
+      return null;
+    }
+  }
+
+  public static migrateSaveData(raw: any): GameSaveData | null {
+    if (!raw || typeof raw !== 'object') return null;
+    if (!raw.player || !raw.player.name) {
+      console.warn('Corrupted save file detected; ignoring.');
+      return null;
+    }
+
+    const parsed: any = { ...raw };
+
+    // 1. Version Migration Check (Seamless forward compatibility without wiping)
+    if (!parsed.version || parsed.version < CURRENT_SAVE_VERSION) {
+      parsed.version = CURRENT_SAVE_VERSION;
+    }
+
+      // Ensure foundational arrays & primitives are initialized
       if (!Array.isArray(parsed.party)) parsed.party = [];
       if (!Array.isArray(parsed.waitingCompanions)) parsed.waitingCompanions = [];
-      if (!Array.isArray(parsed.inventory)) parsed.inventory = [];
       if (!Array.isArray(parsed.unlockedCodexIds)) parsed.unlockedCodexIds = ['codex_aetheria', 'codex_eldermoor'];
       if (!Array.isArray(parsed.consumedChoiceIds)) parsed.consumedChoiceIds = [];
       if (!Array.isArray(parsed.recentDynamicEventIds)) parsed.recentDynamicEventIds = [];
       parsed.recentDynamicEventIds = parsed.recentDynamicEventIds.slice(0, 10);
       if (typeof parsed.campaignSeed !== 'number') parsed.campaignSeed = 424242;
+      if (!parsed.reputation || typeof parsed.reputation !== 'object') {
+        parsed.reputation = { village: 20, guild: 10, outlaws: 0, cult: -40 };
+      }
+      if (!parsed.guildRank) parsed.guildRank = 'novice';
+      if (!Array.isArray(parsed.unlockedLocations)) parsed.unlockedLocations = ['eldermoor', 'aetherwood'];
+      
+      // Ensure currentNodeId is valid in STORY_GRAPH or STAGE_REGISTRY; gracefully fall back if obsolete
+      if (!parsed.currentNodeId || (!STORY_GRAPH[parsed.currentNodeId] && !STAGE_REGISTRY[parsed.currentNodeId])) {
+        parsed.currentNodeId = 'village_hub';
+      }
+      if (!Array.isArray(parsed.visitedNodes)) parsed.visitedNodes = [parsed.currentNodeId];
+
+      // Validate activeStageId if present
+      if (parsed.activeStageId && !STAGE_REGISTRY[parsed.activeStageId]) {
+        parsed.activeStageId = undefined;
+        parsed.gameMode = 'story';
+      }
+
+      // Preserve Co-op Cooldowns
+      parsed.coopCooldowns = parsed.coopCooldowns || parsed.combatState?.coopCooldowns || {};
+
+      // 2. Authoritative Rehydration for Inventory (Merges latest GAME_ITEMS while preserving quantity & state)
+      if (Array.isArray(parsed.inventory)) {
+        parsed.inventory = parsed.inventory.map((savedItem: any) => {
+          if (!savedItem || !savedItem.id) return savedItem;
+          const registryItem = GAME_ITEMS[savedItem.id];
+          if (registryItem) {
+            return {
+              ...registryItem,
+              quantity: savedItem.quantity ?? 1,
+              isEquipped: savedItem.isEquipped ?? false
+            };
+          }
+          return savedItem;
+        }).filter(Boolean);
+      } else {
+        parsed.inventory = [];
+      }
+
+      // Rehydrate player equipment slots with fresh item definitions
+      if (parsed.player?.equipment) {
+        for (const slot of Object.keys(parsed.player.equipment)) {
+          const eq = (parsed.player.equipment as any)[slot];
+          if (eq && eq.id && GAME_ITEMS[eq.id]) {
+            (parsed.player.equipment as any)[slot] = {
+              ...GAME_ITEMS[eq.id],
+              quantity: eq.quantity ?? 1
+            };
+          }
+        }
+      }
+
+      // Rehydrate equippedWeapon and equippedArmor directly
+      if (parsed.player?.equippedWeapon && parsed.player.equippedWeapon.id && GAME_ITEMS[parsed.player.equippedWeapon.id]) {
+        parsed.player.equippedWeapon = {
+          ...GAME_ITEMS[parsed.player.equippedWeapon.id],
+          quantity: parsed.player.equippedWeapon.quantity ?? 1
+        };
+      }
+      if (parsed.player?.equippedArmor && parsed.player.equippedArmor.id && GAME_ITEMS[parsed.player.equippedArmor.id]) {
+        parsed.player.equippedArmor = {
+          ...GAME_ITEMS[parsed.player.equippedArmor.id],
+          quantity: parsed.player.equippedArmor.quantity ?? 1
+        };
+      }
 
       // Normalize player status effects
       if (parsed.player) {
         parsed.player.statusEffects = StatusEffectEngine.normalizeStatusEffects(parsed.player.statusEffects);
       }
 
-      // Ensure companions have Phase 5 properties initialized and normalized status effects
-      const sanitizeCompanion = (comp: any) => ({
-        ...comp,
-        relationship: comp.relationship ?? 20,
-        approvalRating: comp.approvalRating ?? (comp.relationship ?? 20),
-        currentMood: comp.currentMood ?? 'content',
-        memories: Array.isArray(comp.memories) ? comp.memories : [],
-        dialogueHistory: Array.isArray(comp.dialogueHistory) ? comp.dialogueHistory : [],
-        statusEffects: StatusEffectEngine.normalizeStatusEffects(comp.statusEffects)
-      });
+      // 3. Authoritative Rehydration for Companions (Merges COMPANION_TEMPLATES definitions with player progress)
+      const sanitizeAndRehydrateCompanion = (comp: any) => {
+        if (!comp || typeof comp !== 'object') return comp;
+        const tmpl = comp.id ? COMPANION_TEMPLATES[comp.id] : undefined;
+        return {
+          ...(tmpl || {}),
+          ...comp,
+          id: comp.id || tmpl?.id || 'companion_unknown',
+          name: tmpl?.name ?? comp.name ?? 'Companion',
+          classId: tmpl?.classId ?? comp.classId ?? 'fighter',
+          portrait: tmpl?.portrait ?? comp.portrait ?? '🛡️',
+          personalityEn: tmpl?.personalityEn ?? comp.personalityEn,
+          personalityTh: tmpl?.personalityTh ?? comp.personalityTh,
+          likesEn: tmpl?.likesEn ?? comp.likesEn,
+          likesTh: tmpl?.likesTh ?? comp.likesTh,
+          dislikesEn: tmpl?.dislikesEn ?? comp.dislikesEn,
+          dislikesTh: tmpl?.dislikesTh ?? comp.dislikesTh,
+          goalEn: tmpl?.goalEn ?? comp.goalEn,
+          goalTh: tmpl?.goalTh ?? comp.goalTh,
+          synergyPartnerId: tmpl?.synergyPartnerId ?? comp.synergyPartnerId,
+          combatRole: tmpl?.combatRole ?? comp.combatRole ?? 'dps',
+          level: comp.level ?? tmpl?.level ?? 1,
+          hp: comp.hp ?? tmpl?.hp ?? 30,
+          maxHp: comp.maxHp ?? tmpl?.maxHp ?? 30,
+          relationship: comp.relationship ?? 20,
+          approvalRating: comp.approvalRating ?? (comp.relationship ?? 20),
+          currentMood: comp.currentMood ?? 'content',
+          memories: Array.isArray(comp.memories) ? comp.memories : [],
+          dialogueHistory: Array.isArray(comp.dialogueHistory) ? comp.dialogueHistory : [],
+          statusEffects: StatusEffectEngine.normalizeStatusEffects(comp.statusEffects)
+        };
+      };
 
-      parsed.party = parsed.party.map(sanitizeCompanion);
-      parsed.waitingCompanions = parsed.waitingCompanions.map(sanitizeCompanion);
+      parsed.party = parsed.party.map(sanitizeAndRehydrateCompanion);
+      parsed.waitingCompanions = parsed.waitingCompanions.map(sanitizeAndRehydrateCompanion);
+
+      // 4. Authoritative Rehydration for Quests (Merges COMPREHENSIVE_QUESTS definitions with player progress)
+      const rehydratedQuests: Record<string, Quest> = {};
+      const savedQuests = parsed.quests || {};
+      for (const [qid, qDef] of Object.entries(COMPREHENSIVE_QUESTS)) {
+        const savedQ = savedQuests[qid];
+        if (savedQ) {
+          rehydratedQuests[qid] = {
+            ...qDef,
+            status: savedQ.status ?? qDef.status,
+            currentStage: savedQ.currentStage ?? qDef.currentStage,
+            completedObjectives: Array.isArray(savedQ.completedObjectives) ? savedQ.completedObjectives : [],
+            chosenBranch: savedQ.chosenBranch,
+            outcome: savedQ.outcome,
+            consequenceEn: savedQ.consequenceEn,
+            consequenceTh: savedQ.consequenceTh
+          };
+        } else {
+          rehydratedQuests[qid] = { ...qDef };
+        }
+      }
+
+      // Preserve any custom or non-standard quests present in saved game
+      for (const [qid, savedQ] of Object.entries(savedQuests)) {
+        if (!rehydratedQuests[qid] && savedQ && typeof savedQ === 'object') {
+          rehydratedQuests[qid] = savedQ as Quest;
+        }
+      }
+      parsed.quests = rehydratedQuests;
+
+      // 5. Ensure World State integrity
+      parsed.worldState = WorldStateEngine.ensureWorldState(parsed);
 
       return parsed as GameSaveData;
-    } catch (e) {
-      console.error('Load failed (corrupted data):', e);
-      return null;
-    }
   }
 
   public static hasSave(): boolean {

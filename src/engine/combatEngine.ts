@@ -14,7 +14,8 @@ import {
   CombatLogEntry,
   Item,
   SynergySkill,
-  Skill
+  Skill,
+  StatusEffectType
 } from '../types/game';
 import { GAME_ITEMS } from '../data/items';
 import { ENEMY_TEMPLATES } from '../data/enemies';
@@ -37,6 +38,10 @@ export interface CombatActionResolution {
   xpGained?: number;
   goldGained?: number;
   levelUpOccurred?: boolean;
+  success?: boolean;
+  failReason?: 'not_downed' | 'target_downed' | 'full_hp' | 'full_mp' | 'no_effect' | 'not_found';
+  failMessageEn?: string;
+  failMessageTh?: string;
 }
 
 export interface InitiativeEntry {
@@ -572,6 +577,11 @@ export class CombatEngine {
     let hitPenalty = 0;
     if (player.statusEffects.some(s => s.type === 'poison')) hitPenalty -= 3;
     if (player.statusEffects.some(s => s.type === 'slowed')) hitPenalty -= 2;
+    if (player.statusEffects.some(s => s.type === 'malnourished')) hitPenalty -= 2;
+    if (player.statusEffects.some(s => s.type === 'exhausted')) hitPenalty -= 2;
+    if (player.statusEffects.some(s => s.type === 'injury_fractured_arm')) hitPenalty -= 2;
+    if (player.statusEffects.some(s => s.type === 'injury_concussion')) hitPenalty -= 2;
+    if (player.statusEffects.some(s => s.type === 'well_fed')) hitPenalty += 1;
 
     // If enemy is slowed, their effective AC is reduced by 2
     const isEnemySlowed = enemy.statusEffects.some(s => s.type === 'slowed');
@@ -632,6 +642,13 @@ export class CombatEngine {
       const damageRoll = DiceEngine.rollDamage(8, player.atk + atkMod, isCrit);
       const effectiveDef = enemy.guarding ? enemy.def * 2 : enemy.def;
       let finalDmg = Math.max(1, damageRoll.total - effectiveDef);
+
+      if (player.statusEffects.some(s => s.type === 'well_fed')) {
+        finalDmg += 2;
+      }
+      if (player.statusEffects.some(s => s.type === 'malnourished')) {
+        finalDmg = Math.max(1, Math.floor(finalDmg * 0.85));
+      }
 
       if (enemy.isBroken) {
         finalDmg = Math.floor(finalDmg * 1.5);
@@ -1201,19 +1218,96 @@ export class CombatEngine {
       return {
         actionNameEn: 'Use Item',
         actionNameTh: 'ใช้ไอเทม',
+        success: false,
+        failReason: 'not_found',
+        failMessageEn: 'Item not found in inventory.',
+        failMessageTh: 'ไม่พบไอเทมในกระเป๋าเก็บของ',
         logEntries: logs
       };
     }
 
     const item = inventory[itemIdx];
     const target = targetPartyMember || player;
+    const isTargetDowned = Boolean(target.isDowned || target.hp <= 0);
+
+    const DEBUFF_STATUS_TYPES: StatusEffectType[] = [
+      'poison',
+      'burning',
+      'bleeding',
+      'corrosion',
+      'slowed',
+      'frozen',
+      'stunned',
+      'cursed',
+      'feared',
+      'shocked',
+      'malnourished',
+      'exhausted',
+      'injury_sprained_ankle',
+      'injury_deep_gash',
+      'injury_concussion',
+      'injury_fractured_arm'
+    ];
+
+    // Rule 1: Revival items can only be used on downed targets
+    if (item.revivesDowned && !isTargetDowned) {
+      return {
+        actionNameEn: 'Use Item',
+        actionNameTh: 'ใช้ไอเทม',
+        success: false,
+        failReason: 'not_downed',
+        failMessageEn: `${target.name} is conscious and does not need revival.`,
+        failMessageTh: `${target.name} มีสติอยู่ จึงไม่จำเป็นต้องใช้ไอเทมชุบชีวิต`,
+        logEntries: logs
+      };
+    }
+
+    // Rule 2: Standard potions cannot revive downed targets unless item.revivesDowned is true
+    if (!item.revivesDowned && isTargetDowned) {
+      return {
+        actionNameEn: 'Use Item',
+        actionNameTh: 'ใช้ไอเทม',
+        success: false,
+        failReason: 'target_downed',
+        failMessageEn: `Standard potions cannot revive a downed ally. Use a Phoenix Feather or revival item.`,
+        failMessageTh: `น้ำยาทั่วไปไม่สามารถชุบชีวิตผู้หมดสติได้ จำเป็นต้องใช้ขนนกฟีนิกซ์หรือไอเทมชุบชีวิต`,
+        logEntries: logs
+      };
+    }
+
+    // Rule 3: Check if item has any effect
+    const canHeal = Boolean(item.hpRestore && target.hp < target.maxHp);
+    const canRestoreMp = Boolean(item.mpRestore && target.mp < target.maxMp);
+    let canCureStatus = false;
+    if (item.curesStatus === 'all' || item.curesStatus === 'debuffs') {
+      canCureStatus = Boolean(target.statusEffects && target.statusEffects.some(s => DEBUFF_STATUS_TYPES.includes(s.type)));
+    } else if (item.id === 'healing_bandages') {
+      canCureStatus = Boolean(target.statusEffects && target.statusEffects.some(s => s.type === 'bleeding' || s.type.startsWith('injury_')));
+    } else if (item.curesStatus) {
+      canCureStatus = Boolean(target.statusEffects && target.statusEffects.some(s => s.type === item.curesStatus));
+    }
+    const canBuff = Boolean(item.atkBonus || item.defBonus || item.acBonus);
+
+    if (!item.revivesDowned && !canHeal && !canRestoreMp && !canCureStatus && !canBuff) {
+      return {
+        actionNameEn: 'Use Item',
+        actionNameTh: 'ใช้ไอเทม',
+        success: false,
+        failReason: 'no_effect',
+        failMessageEn: `No effect: ${target.name} is already at full health/mana with no afflicting status.`,
+        failMessageTh: `ไม่มีผลลัพธ์: ${target.name} มีพลังชีวิตและมานาเต็มอยู่แล้ว และไม่มีสถานะผิดปกติ`,
+        logEntries: logs
+      };
+    }
+
     let healed = 0;
 
-    if (item.revivesDowned && target.isDowned) {
+    // Apply revival
+    if (item.revivesDowned && isTargetDowned) {
       soundManager.playLevelUp();
       target.isDowned = false;
       const reviveAmount = item.hpRestore || Math.max(15, Math.floor(target.maxHp * 0.5));
-      target.hp = Math.min(target.maxHp, Math.max(target.hp, reviveAmount));
+      target.hp = Math.min(target.maxHp, Math.max(1, reviveAmount));
       healed = target.hp;
 
       logs.push({
@@ -1223,11 +1317,10 @@ export class CombatEngine {
         textTh: `🪶 ${target.name} ได้รับการชุบชีวิตด้วยไออุ่นศักดิ์สิทธิ์ของ ${item.nameFallbackTh}! (${target.hp}/${target.maxHp} HP)`,
         timestamp: Date.now()
       });
-    } else if (item.hpRestore) {
+    } else if (item.hpRestore && canHeal) {
       soundManager.playHeal();
       const prevHp = target.hp;
       target.hp = Math.min(target.maxHp, target.hp + item.hpRestore);
-      if (target.isDowned) target.isDowned = false;
       healed = target.hp - prevHp;
 
       logs.push({
@@ -1239,7 +1332,8 @@ export class CombatEngine {
       });
     }
 
-    if (item.mpRestore) {
+    // Apply MP restoration
+    if (item.mpRestore && canRestoreMp) {
       soundManager.playHeal();
       const prevMp = target.mp;
       target.mp = Math.min(target.maxMp, target.mp + item.mpRestore);
@@ -1253,18 +1347,46 @@ export class CombatEngine {
       });
     }
 
-    if (item.curesStatus) {
-      target.statusEffects = target.statusEffects.filter(s => s.type !== item.curesStatus);
-      logs.push({
-        id: Math.random().toString(),
-        type: 'status',
-        textEn: `🌿 Cured status effect: ${item.curesStatus} on ${target.name}!`,
-        textTh: `🌿 ขจัดสถานะผิดปกติ ${item.curesStatus} ของ ${target.name}!`,
-        timestamp: Date.now()
-      });
+    // Apply status cure
+    if (item.curesStatus === 'all' || item.curesStatus === 'debuffs') {
+      const removed = (target.statusEffects || []).filter(s => DEBUFF_STATUS_TYPES.includes(s.type));
+      target.statusEffects = (target.statusEffects || []).filter(s => !DEBUFF_STATUS_TYPES.includes(s.type));
+      if (removed.length > 0) {
+        logs.push({
+          id: Math.random().toString(),
+          type: 'status',
+          textEn: `✨ Cleansed all negative status effects from ${target.name}!`,
+          textTh: `✨ ชำระล้างสถานะผิดปกติทั้งหมดของ ${target.name}!`,
+          timestamp: Date.now()
+        });
+      }
+    } else if (item.id === 'healing_bandages') {
+      const removed = (target.statusEffects || []).filter(s => s.type === 'bleeding' || s.type.startsWith('injury_'));
+      target.statusEffects = (target.statusEffects || []).filter(s => s.type !== 'bleeding' && !s.type.startsWith('injury_'));
+      if (removed.length > 0) {
+        logs.push({
+          id: Math.random().toString(),
+          type: 'status',
+          textEn: `🩹 Bandaged wounds and treated lingering injuries on ${target.name}!`,
+          textTh: `🩹 พันแผลและรักษาอาการบาดเจ็บสะสมของ ${target.name}!`,
+          timestamp: Date.now()
+        });
+      }
+    } else if (item.curesStatus) {
+      const hadStatus = (target.statusEffects || []).some(s => s.type === item.curesStatus);
+      target.statusEffects = (target.statusEffects || []).filter(s => s.type !== item.curesStatus);
+      if (hadStatus) {
+        logs.push({
+          id: Math.random().toString(),
+          type: 'status',
+          textEn: `🌿 Cured status effect: ${item.curesStatus} on ${target.name}!`,
+          textTh: `🌿 ขจัดสถานะผิดปกติ ${item.curesStatus} ของ ${target.name}!`,
+          timestamp: Date.now()
+        });
+      }
     }
 
-    // Decrement quantity
+    // Deduct quantity strictly on success
     if ((item.quantity || 1) > 1) {
       item.quantity = (item.quantity || 1) - 1;
     } else {
@@ -1275,6 +1397,7 @@ export class CombatEngine {
       playerHealed: healed,
       actionNameEn: 'Use Item',
       actionNameTh: 'ใช้ไอเทม',
+      success: true,
       logEntries: logs
     };
   }

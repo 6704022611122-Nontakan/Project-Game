@@ -5,9 +5,10 @@
  */
 
 import { StoryVoteSession } from '../types/multiplayer';
+import { StageOutcome } from '../types/stage';
 
 export interface DynamicEventOutcome {
-  outcomeType: 'combat' | 'buff' | 'reward' | 'safe_retreat' | 'reputation_shift';
+  outcomeType?: 'combat' | 'buff' | 'reward' | 'safe_retreat' | 'reputation_shift';
   goldChange?: number;
   xpGained?: number;
   hpDelta?: number;
@@ -19,6 +20,14 @@ export interface DynamicEventOutcome {
   combatEnemyIds?: string[];
   toastEn: string;
   toastTh: string;
+  items?: string[];
+  skillPoints?: number;
+  questProgress?: StageOutcome['questProgress'];
+  worldStateEffects?: StageOutcome['worldStateEffects'];
+  companionEffects?: StageOutcome['companionEffects'];
+  unlocks?: StageOutcome['unlocks'];
+  failForward?: boolean | string;
+  actionType?: string;
 }
 
 export interface DynamicWorldEvent {
@@ -43,6 +52,7 @@ export interface DynamicWorldEvent {
   requiredQuest?: { questId: string; status?: 'active' | 'completed' };
   voteSession: StoryVoteSession;
   outcomes?: Record<string, DynamicEventOutcome>;
+  failureOutcomes?: Record<string, DynamicEventOutcome>;
 }
 
 export const DYNAMIC_WORLD_EVENTS: DynamicWorldEvent[] = [
@@ -73,7 +83,14 @@ export const DYNAMIC_WORLD_EVENTS: DynamicWorldEvent[] = [
           textTh: '🛡️ ตั้งกำแพงโล่แล้วค่อยๆ เดินฝ่าข้ามสะพาน (นักรบ/พาลาดินนำหน้า)',
           recommendedByClass: 'fighter',
           perceivedBonusEn: '+4 Armor against arrows, safe crossing',
-          perceivedBonusTh: 'เกราะ +4 ป้องกันธนู ข้ามสะพานได้อย่างปลอดภัย'
+          perceivedBonusTh: 'เกราะ +4 ป้องกันธนู ข้ามสะพานได้อย่างปลอดภัย',
+          diceCheck: {
+            abilityKey: 'str',
+            dc: 11,
+            descriptionEn: 'STR Athletics check to lock shields against piercing volleys',
+            descriptionTh: 'การทดสอบพละกำลังเพื่อตั้งกำแพงโล่ต้านทานห่ากระสุนธนู',
+            failureConsequence: 'Shield line buckles partially under arrow volley'
+          }
         },
         {
           id: 'opt_snipe_archers',
@@ -81,7 +98,13 @@ export const DYNAMIC_WORLD_EVENTS: DynamicWorldEvent[] = [
           textTh: '🏹 ระดมยิงและร่ายมนตร์สวนกลับใส่พลซุ่มยิงบนหน้าผา (พราน/จอมเวท)',
           recommendedByClass: 'ranger',
           perceivedBonusEn: 'Eliminates archers before crossing',
-          perceivedBonusTh: 'กำจัดพลซุ่มยิงก่อนข้ามสะพาน'
+          perceivedBonusTh: 'กำจัดพลซุ่มยิงก่อนข้ามสะพาน',
+          diceCheck: {
+            abilityKey: 'dex',
+            dc: 12,
+            descriptionEn: 'DEX Archery check to neutralize ridge snipers',
+            descriptionTh: 'การทดสอบความแม่นยำเพื่อกำจัดพลธนูบนหน้าผา'
+          }
         },
         {
           id: 'opt_flank_ravine',
@@ -131,6 +154,24 @@ export const DYNAMIC_WORLD_EVENTS: DynamicWorldEvent[] = [
         hpDelta: 0,
         toastEn: '🏃 Disciplined retreat preserves party strength and avoids ambush.',
         toastTh: '🏃 การถอยร่นอย่างมีระเบียบช่วยรักษาพลังชีวิตของปาร์ตี้'
+      }
+    },
+    failureOutcomes: {
+      opt_shield_wall: {
+        outcomeType: 'reward',
+        xpGained: 25,
+        hpDelta: -6,
+        failForward: true,
+        toastEn: '🛡️ Fail-Forward: Arrow volley pierces outer shield edge (-6 HP), but party crosses safely (+25 XP).',
+        toastTh: '🛡️ Fail-Forward: ลูกธนูทะลุขอบโล่ (-6 HP) แต่ปาร์ตี้ข้ามสะพานได้สำเร็จ (+25 XP)'
+      },
+      opt_snipe_archers: {
+        outcomeType: 'reward',
+        xpGained: 30,
+        hpDelta: -8,
+        failForward: true,
+        toastEn: '🏹 Fail-Forward: Counter-fire forces archers back, but returning arrow grazes party (-8 HP, +30 XP).',
+        toastTh: '🏹 Fail-Forward: การยิงสวนทำให้พลธนูถอย แต่ถูกลูกธนูเฉียด (-8 HP, +30 XP)'
       }
     }
   },
@@ -244,7 +285,13 @@ export const DYNAMIC_WORLD_EVENTS: DynamicWorldEvent[] = [
           textTh: '🗝️ ให้จอมโจรตรวจสอบรูกุญแจดูว่ามีฟันหรือลมหายใจหรือไม่',
           recommendedByClass: 'rogue',
           perceivedBonusEn: 'Safe inspection without triggering trap',
-          perceivedBonusTh: 'ตรวจสอบได้อย่างปลอดภัยไร้ความเสี่ยง'
+          perceivedBonusTh: 'ตรวจสอบได้อย่างปลอดภัยไร้ความเสี่ยง',
+          diceCheck: {
+            abilityKey: 'dex',
+            dc: 12,
+            descriptionEn: 'DEX Sleight of Hand / Thieves Tools check',
+            descriptionTh: 'การทดสอบความคล่องแคล่วและการสะเดาะกุญแจ'
+          }
         },
         {
           id: 'opt_blast_from_range',
@@ -276,9 +323,10 @@ export const DYNAMIC_WORLD_EVENTS: DynamicWorldEvent[] = [
         outcomeType: 'reward',
         goldChange: 35,
         xpGained: 40,
+        items: ['health_potion'],
         companionApprovalDelta: [{ companionId: 'mira', delta: 3 }],
-        toastEn: '🗝️ Cautious lockpicking disarms the hidden needle! 35 Gold recovered safely (+40 XP)!',
-        toastTh: '🗝️ การสะเดาะกุญแจอย่างระมัดระวังปลดเข็มพิษได้สำเร็จ! ได้รับ 35 Gold (+40 XP)!'
+        toastEn: '🗝️ Cautious lockpicking disarms the hidden needle! 35 Gold and Health Potion recovered safely (+40 XP)!',
+        toastTh: '🗝️ การสะเดาะกุญแจอย่างระมัดระวังปลดเข็มพิษได้สำเร็จ! ได้รับ 35 Gold และ Health Potion (+40 XP)!'
       },
       opt_blast_from_range: {
         outcomeType: 'combat',
@@ -300,6 +348,18 @@ export const DYNAMIC_WORLD_EVENTS: DynamicWorldEvent[] = [
         outcomeType: 'safe_retreat',
         toastEn: '🚫 The party leaves the eerie alcove untouched, risking nothing.',
         toastTh: '🚫 ปาร์ตี้เลือกที่จะไม่เสี่ยงและเดินผ่านเวิ้งหินไปอย่างปลอดภัย'
+      }
+    },
+    failureOutcomes: {
+      opt_inspect_lock_rogue: {
+        outcomeType: 'reward',
+        goldChange: 15,
+        xpGained: 20,
+        hpDelta: -5,
+        statusInfliction: { type: 'poison', duration: 3, power: 4 },
+        failForward: true,
+        toastEn: '⚠️ Fail-Forward: Poison needle pricks your finger (-5 HP, Poisoned)! But the lock clicks open and you salvage 15 Gold.',
+        toastTh: '⚠️ Fail-Forward: เข็มพิษทิ่มนิ้วมือ (-5 HP, ติดพิษ)! แต่กลไกสะเดาะหลุดและยังเก็บกู้ทองได้ 15 Gold'
       }
     }
   },

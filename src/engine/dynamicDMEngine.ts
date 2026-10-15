@@ -14,10 +14,14 @@ import {
   DynamicEventRecord
 } from '../types/dynamicDM';
 import { GameSaveData, PlayerStats, Companion, Language, StoryChoice } from '../types/game';
+import { StageOutcome, StageChoice } from '../types/stage';
+import { VoteOption } from '../types/multiplayer';
 import { ChoiceResolutionEngine } from './choiceResolutionEngine';
 import { StatusEffectEngine } from './statusEffectEngine';
 import { CompanionIntelligenceEngine } from './companionIntelligenceEngine';
 import { CombatRoleEngine } from './combatRoleEngine';
+import { StageEngine } from './stageEngine';
+import { WorldStateEngine } from './worldStateEngine';
 import { ENEMY_TEMPLATES } from '../data/enemies';
 
 export class DynamicDMEngine {
@@ -595,8 +599,114 @@ export class DynamicDMEngine {
   }
 
   /**
-   * Converts DynamicWorldEvent options into standard StoryChoices,
-   * enabling seamless integration with the existing ChoiceResolutionEngine pipeline.
+   * Evaluates if a Dynamic Event option satisfies prerequisites against current gameState.
+   */
+  public static isOptionEligible(
+    option: VoteOption,
+    gameState: GameSaveData
+  ): { eligible: boolean; reason?: string } {
+    if (option.isOneTime) {
+      if (gameState.consumedChoiceIds?.includes(option.id)) {
+        return { eligible: false, reason: 'Already completed this choice' };
+      }
+    }
+
+    if (!option.prerequisites) return { eligible: true };
+    const prereq = option.prerequisites;
+
+    if (prereq.minLevel && gameState.player.level < prereq.minLevel) {
+      return { eligible: false, reason: `Requires Level ${prereq.minLevel}` };
+    }
+
+    if (prereq.requiredCompanionId) {
+      const hasComp = gameState.party.some(c => c.id === prereq.requiredCompanionId);
+      if (!hasComp) {
+        return { eligible: false, reason: `Requires Companion "${prereq.requiredCompanionId}"` };
+      }
+    }
+
+    if (prereq.minFactionRep) {
+      const rep = gameState.reputation?.[prereq.minFactionRep.factionId] ?? 0;
+      if (rep < prereq.minFactionRep.minRep) {
+        return { eligible: false, reason: `Requires ${prereq.minFactionRep.factionId} Rep >= ${prereq.minFactionRep.minRep}` };
+      }
+    }
+
+    if (prereq.maxFactionRep) {
+      const rep = gameState.reputation?.[prereq.maxFactionRep.factionId] ?? 0;
+      if (rep > prereq.maxFactionRep.maxRep) {
+        return { eligible: false, reason: `Requires ${prereq.maxFactionRep.factionId} Rep <= ${prereq.maxFactionRep.maxRep}` };
+      }
+    }
+
+    if (prereq.requiredQuestId) {
+      const q = gameState.quests?.[prereq.requiredQuestId];
+      if (!q) return { eligible: false, reason: `Requires Quest "${prereq.requiredQuestId}"` };
+      if (prereq.requiredQuestStatus && q.status !== prereq.requiredQuestStatus) {
+        return { eligible: false, reason: `Requires Quest "${prereq.requiredQuestId}" to be ${prereq.requiredQuestStatus}` };
+      }
+    }
+
+    if (prereq.requiredItemId) {
+      const hasItem = gameState.inventory.some(i => i.id === prereq.requiredItemId && (i.quantity ?? 1) > 0);
+      if (!hasItem) {
+        return { eligible: false, reason: `Requires Item "${prereq.requiredItemId}"` };
+      }
+    }
+
+    return { eligible: true };
+  }
+
+  /**
+   * Adapts DynamicEventOutcome into the authoritative StageOutcome format,
+   * enabling full World State, Quest, Inventory, Status, and Companion resolution.
+   */
+  public static convertDynamicOutcomeToStageOutcome(
+    outcome: DynamicEventOutcome,
+    defaultToastEn: string,
+    defaultToastTh: string
+  ): StageOutcome {
+    return {
+      narrativeEn: outcome.toastEn || defaultToastEn,
+      narrativeTh: outcome.toastTh || defaultToastTh,
+      failForward: outcome.failForward,
+      rewards: {
+        xp: outcome.xpGained,
+        gold: outcome.goldChange && outcome.goldChange > 0 ? outcome.goldChange : undefined,
+        items: outcome.items,
+        skillPoints: outcome.skillPoints
+      },
+      penalties: {
+        hpLoss: outcome.hpDelta && outcome.hpDelta < 0 ? -outcome.hpDelta : undefined,
+        mpLoss: outcome.mpDelta && outcome.mpDelta < 0 ? -outcome.mpDelta : undefined,
+        goldLoss: outcome.goldChange && outcome.goldChange < 0 ? -outcome.goldChange : undefined,
+        inflictStatus: outcome.statusInfliction?.type
+      },
+      factionEffects: outcome.reputationShift
+        ? Object.entries(outcome.reputationShift).map(([factionId, change]) => ({ factionId, change }))
+        : undefined,
+      companionEffects: outcome.companionApprovalDelta
+        ? outcome.companionApprovalDelta.map(c => ({
+            companionId: c.companionId,
+            relationshipChange: c.delta,
+            dialogueEn: outcome.toastEn,
+            dialogueTh: outcome.toastTh
+          }))
+        : outcome.companionEffects,
+      worldStateEffects: outcome.worldStateEffects,
+      questProgress: outcome.questProgress,
+      unlocks: outcome.unlocks,
+      combatEncounter: outcome.combatEnemyId
+        ? {
+            enemyId: outcome.combatEnemyId,
+            enemyIds: outcome.combatEnemyIds || [outcome.combatEnemyId]
+          }
+        : undefined
+    };
+  }
+
+  /**
+   * Converts DynamicWorldEvent options into standard StoryChoices.
    */
   public static convertEventToStoryChoices(
     event: DynamicWorldEvent,
@@ -612,23 +722,73 @@ export class DynamicDMEngine {
   }
 
   /**
-   * Executes a selected Dynamic Event Option safely through ChoiceResolutionEngine.
-   * Guarantees atomic lock, idempotency, bounded recent history, and proper outcome resolution.
+   * Converts DynamicWorldEvent options into standard StageChoices for interchangeable UI rendering.
+   */
+  public static convertEventToStageChoices(
+    event: DynamicWorldEvent,
+    gameState: GameSaveData,
+    language: Language
+  ): StageChoice[] {
+    return event.voteSession.options.map(opt => {
+      const outcome = event.outcomes?.[opt.id] || {
+        toastEn: event.titleEn,
+        toastTh: event.titleTh
+      };
+      const failureOutcome = event.failureOutcomes?.[opt.id];
+
+      return {
+        id: `${event.id}__${opt.id}`,
+        textEn: opt.textEn,
+        textTh: opt.textTh,
+        descriptionEn: opt.perceivedBonusEn,
+        descriptionTh: opt.perceivedBonusTh,
+        tag: opt.diceCheck
+          ? `[D20 + ${opt.diceCheck.abilityKey.toUpperCase()} (DC ${opt.diceCheck.dc})]`
+          : (opt.recommendedByClass ? `[${opt.recommendedByClass.toUpperCase()}]` : undefined),
+        diceCheck: opt.diceCheck,
+        prerequisites: opt.prerequisites,
+        companionDisagreement: opt.companionDisagreement,
+        hideIfConsumed: opt.isOneTime,
+        successOutcome: this.convertDynamicOutcomeToStageOutcome(outcome, event.titleEn, event.titleTh),
+        failureOutcome: failureOutcome
+          ? this.convertDynamicOutcomeToStageOutcome(failureOutcome, event.titleEn, event.titleTh)
+          : undefined
+      };
+    });
+  }
+
+  /**
+   * Unified authoritative execution of a Dynamic DM Choice.
+   * Seamlessly resolves state mutations through StageEngine, records companion reactions,
+   * updates recent event memory, tracks consumed choices, and persists through ChoiceResolutionEngine.
    */
   public static executeDynamicChoice(
     eventId: string,
     optionId: string,
     gameState: GameSaveData,
-    events: DynamicWorldEvent[] = DYNAMIC_WORLD_EVENTS
+    events: DynamicWorldEvent[] = DYNAMIC_WORLD_EVENTS,
+    forcedOutcome?: DynamicEventOutcome
   ): {
     success: boolean;
     updatedState?: GameSaveData;
     outcome?: DynamicEventOutcome;
+    toastMessage?: string;
+    combatConfig?: any;
     error?: string;
   } {
     const event = events.find(e => e.id === eventId);
     if (!event) {
       return { success: false, error: 'Event not found' };
+    }
+
+    const option = event.voteSession.options.find(o => o.id === optionId);
+
+    // Verify option eligibility before resolving
+    if (option) {
+      const eligibility = this.isOptionEligible(option, gameState);
+      if (!eligibility.eligible) {
+        return { success: false, error: eligibility.reason || 'Option prerequisites not met' };
+      }
     }
 
     // Acquire lock from hardened ChoiceResolutionEngine
@@ -637,72 +797,72 @@ export class DynamicDMEngine {
     }
 
     try {
-      const outcome = event.outcomes?.[optionId];
+      const outcome = forcedOutcome || event.outcomes?.[optionId];
       if (!outcome) {
         ChoiceResolutionEngine.completeResolution(eventId, optionId);
         return { success: true };
       }
 
-      let updatedPlayer = { ...gameState.player };
-      let updatedParty = [...gameState.party];
-      let updatedRep = { ...gameState.reputation };
-
-      if (outcome.goldChange) {
-        updatedPlayer.gold = Math.max(0, updatedPlayer.gold + outcome.goldChange);
-      }
-      if (outcome.xpGained) {
-        updatedPlayer.xp += outcome.xpGained;
-      }
-      if (outcome.hpDelta) {
-        updatedPlayer.hp = Math.max(1, Math.min(updatedPlayer.maxHp, updatedPlayer.hp + outcome.hpDelta));
-      }
-      if (outcome.mpDelta) {
-        updatedPlayer.mp = Math.max(0, Math.min(updatedPlayer.maxMp, updatedPlayer.mp + outcome.mpDelta));
-      }
-      if (outcome.statusInfliction) {
-        StatusEffectEngine.addStatusEffect(updatedPlayer, {
-          type: outcome.statusInfliction.type as any,
-          duration: outcome.statusInfliction.duration,
-          power: outcome.statusInfliction.power
-        });
-      }
-      if (outcome.reputationShift) {
-        Object.entries(outcome.reputationShift).forEach(([fac, shift]) => {
-          updatedRep[fac] = (updatedRep[fac] || 0) + shift;
-        });
-      }
-      if (outcome.companionApprovalDelta && outcome.companionApprovalDelta.length > 0) {
-        updatedParty = updatedParty.map(c => {
-          const shift = outcome.companionApprovalDelta!.find(a => a.companionId === c.id);
-          if (shift) {
-            const nextRel = Math.max(-100, Math.min(100, c.relationship + shift.delta));
-            return CompanionIntelligenceEngine.recordMemory(
-              { ...c, relationship: nextRel },
-              {
-                type: shift.delta > 0 ? 'helped_innocent' : 'disagreement',
-                titleEn: `Dynamic Decision: ${event.titleEn}`,
-                titleTh: `การตัดสินใจ: ${event.titleTh}`,
-                descriptionEn: outcome.toastEn,
-                descriptionTh: outcome.toastTh,
-                approvalDelta: shift.delta
-              }
-            );
+      // Check and apply companion disagreement reaction if present
+      let stateBeforeOutcome = { ...gameState };
+      if (option?.companionDisagreement) {
+        const disag = option.companionDisagreement;
+        stateBeforeOutcome.party = stateBeforeOutcome.party.map(c => {
+          if (c.id === disag.companionId) {
+            const delta = -Math.round(disag.disapprovalPct / 10) || -4;
+            return CompanionIntelligenceEngine.recordMemory(c, {
+              type: 'disagreement',
+              titleEn: `Disagreed: ${option.textEn}`,
+              titleTh: `ความเห็นขัดแย้ง: ${option.textTh}`,
+              descriptionEn: disag.dialogEn,
+              descriptionTh: disag.dialogTh,
+              approvalDelta: delta
+            });
           }
           return c;
         });
       }
 
-      // Record recent dynamic event ID (bounded to max 10)
+      // Single Authoritative Resolution via StageEngine.applyStageOutcome
+      const stageOutcome = this.convertDynamicOutcomeToStageOutcome(outcome, event.titleEn, event.titleTh);
+      const res = StageEngine.applyStageOutcome(stageOutcome, stateBeforeOutcome, gameState.language || 'th');
+
+      // Update recent dynamic event history (bounded to max 10)
       const updatedRecentEvents = [
         event.id,
         ...(gameState.recentDynamicEventIds || []).filter(id => id !== event.id)
       ].slice(0, this.MAX_RECENT_HISTORY_SIZE);
 
+      // Track consumed choice IDs
+      const choiceKey = `${eventId}__${optionId}`;
+      let consumed = res.updatedState.consumedChoiceIds || [];
+      if (option?.isOneTime && !consumed.includes(choiceKey)) {
+        consumed = [...consumed, choiceKey];
+      }
+
+      // Record player decision into World State
+      const nextWs = WorldStateEngine.ensureWorldState(res.updatedState);
+      const nextDecisions = [
+        ...nextWs.playerDecisions,
+        {
+          id: `dec_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+          titleEn: event.titleEn,
+          titleTh: event.titleTh,
+          choiceEn: option?.textEn || optionId,
+          choiceTh: option?.textTh || optionId,
+          consequenceEn: outcome.toastEn,
+          consequenceTh: outcome.toastTh,
+          timestamp: Date.now()
+        }
+      ];
+
       const nextState: GameSaveData = {
-        ...gameState,
-        player: updatedPlayer,
-        party: updatedParty,
-        reputation: updatedRep,
+        ...res.updatedState,
+        worldState: {
+          ...nextWs,
+          playerDecisions: nextDecisions
+        },
+        consumedChoiceIds: consumed,
         recentDynamicEventIds: updatedRecentEvents
       };
 
@@ -711,12 +871,36 @@ export class DynamicDMEngine {
       return {
         success: true,
         updatedState: nextState,
-        outcome
+        outcome,
+        toastMessage: res.toastMessage || (gameState.language === 'th' ? outcome.toastTh : outcome.toastEn),
+        combatConfig: res.combatConfig
       };
     } catch (err) {
       ChoiceResolutionEngine.releaseLock(eventId, optionId);
       return { success: false, error: String(err) };
     }
+  }
+
+  /**
+   * Executes a Dynamic Choice driven by a D20 Dice Roll outcome.
+   * On success: resolves success outcome.
+   * On failure: resolves dedicated failure outcome or fail-forward consequence.
+   */
+  public static executeDynamicDiceRollChoice(
+    eventId: string,
+    optionId: string,
+    rollSuccess: boolean,
+    gameState: GameSaveData,
+    events: DynamicWorldEvent[] = DYNAMIC_WORLD_EVENTS
+  ) {
+    const event = events.find(e => e.id === eventId);
+    if (!event) return { success: false, error: 'Event not found' };
+
+    const outcome = rollSuccess
+      ? event.outcomes?.[optionId]
+      : (event.failureOutcomes?.[optionId] || event.outcomes?.[optionId]);
+
+    return this.executeDynamicChoice(eventId, optionId, gameState, events, outcome);
   }
 }
 

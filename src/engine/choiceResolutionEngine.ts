@@ -102,5 +102,6 @@ export class ChoiceResolutionEngine {
     this.currentState = 'IDLE';
     this.activeLockKey = null;
     this.lockAcquiredAt = 0;
+    this.resolutionLedger.clear();
   }
 }

@@ -106,7 +106,13 @@ export type StatusEffectType =
   | 'corrosion'
   | 'well_fed'
   | 'inspired'
-  | 'dragon_fury';
+  | 'dragon_fury'
+  | 'malnourished'
+  | 'exhausted'
+  | 'injury_sprained_ankle'
+  | 'injury_deep_gash'
+  | 'injury_concussion'
+  | 'injury_fractured_arm';
 
 export interface StatusEffect {
   id?: string;
@@ -564,11 +570,13 @@ export interface GameSaveData {
   worldState?: import('./worldState').WorldState;
   activeStageId?: string;
   gameMode?: 'story' | 'stage' | 'combat';
+  coopCooldowns?: Record<string, number>;
   combatState?: {
     enemy: Enemy;
     isPlayerTurn: boolean;
     turnCount: number;
     log: CombatLogEntry[];
     returnNodeId: string;
+    coopCooldowns?: Record<string, number>;
   };
 }

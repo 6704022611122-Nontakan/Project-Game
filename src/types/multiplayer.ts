@@ -5,6 +5,7 @@
  */
 
 import { PlayerStats, ExpandedClassId, RaceId, Item } from './game';
+import { StageDiceCheck, StagePrerequisites } from './stage';
 
 export type OnlineRole = 'host' | 'client';
 
@@ -32,6 +33,15 @@ export interface VoteOption {
   recommendedByClass?: ExpandedClassId;
   perceivedBonusEn?: string;
   perceivedBonusTh?: string;
+  diceCheck?: StageDiceCheck;
+  prerequisites?: StagePrerequisites;
+  companionDisagreement?: {
+    companionId: string;
+    disapprovalPct: number;
+    dialogEn: string;
+    dialogTh: string;
+  };
+  isOneTime?: boolean;
 }
 
 export interface StoryVoteSession {
@@ -113,6 +123,8 @@ export interface CoopSynergyCombo {
   powerMultiplier: number;
   comboEffect: 'shatter' | 'detonate' | 'holy_sanctuary' | 'ambush_barrage';
   isAvailable: boolean;
+  cooldownTurns?: number;
+  currentCooldown?: number;
 }
 
 export type BattleObjectiveType = 
@@ -189,4 +201,5 @@ export interface OnlinePartySession {
     icon: string;
     timestamp: number;
   }[];
+  coopCooldowns?: Record<string, number>;
 }

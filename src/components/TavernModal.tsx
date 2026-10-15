@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { PlayerStats, Companion, Language } from '../types/game';
+import { PlayerStats, Companion, Language, GameSaveData } from '../types/game';
 import { GAME_ITEMS } from '../data/items';
+import { GATHERABLE_RUMORS } from '../data/explorationData';
 import { PixelItemRenderer } from './PixelItemRenderer';
 import { PixelIcon } from './PixelIcon';
 import { soundManager } from '../audio/audioManager';
 import { DiceEngine } from '../engine/diceEngine';
-import { X, Sparkles, MessageCircle, Utensils, Beer, Dices, Award, Trophy } from 'lucide-react';
+import { X, Sparkles, MessageCircle, Utensils, Beer, Dices, Award, Trophy, MapPin, Search } from 'lucide-react';
 
 interface TavernModalProps {
   isOpen: boolean;
@@ -13,10 +14,12 @@ interface TavernModalProps {
   player: PlayerStats;
   party: Companion[];
   language: Language;
+  gameState?: GameSaveData;
   onPurchaseItem: (itemId: string, consumeNow: boolean) => void;
   onRestParty: () => void;
   onBuyRound: () => void;
   onGamblePayout?: (amount: number) => void;
+  onUnlockRumor?: (rumorId: string) => void;
 }
 
 export const TavernModal: React.FC<TavernModalProps> = ({
@@ -25,10 +28,12 @@ export const TavernModal: React.FC<TavernModalProps> = ({
   player,
   party,
   language,
+  gameState,
   onPurchaseItem,
   onRestParty,
   onBuyRound,
-  onGamblePayout
+  onGamblePayout,
+  onUnlockRumor
 }) => {
   const [activeTab, setActiveTab] = useState<'menu' | 'rumors' | 'services' | 'gamble'>('menu');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -327,19 +332,91 @@ export const TavernModal: React.FC<TavernModalProps> = ({
             </div>
           )}
 
-          {/* TAB 3: RUMORS */}
+          {/* TAB 3: RUMORS & GOSSIP */}
           {activeTab === 'rumors' && (
-            <div className="space-y-2.5">
-              <div className="text-xs text-amber-400 font-pixel">
-                ✦ {isTh ? 'เรื่องเล่าและคำเตือนจากนักดื่มในโรงเตี๊ยม:' : 'Tales & warnings overheard in the tavern:'}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-amber-400 font-pixel">
+                  ✦ {isTh ? 'ข่าวลือลับที่สามารถซื้อหาและสืบสวน (GATHER RUMORS):' : 'SECRET RUMORS & LEADS FOR PURCHASE:'}
+                </span>
+                <span className="text-[10px] text-cyan-300 font-pixel">
+                  {player.gold} Gold
+                </span>
               </div>
+
+              {/* Gatherable rumors list */}
+              <div className="space-y-2">
+                {Object.values(GATHERABLE_RUMORS).map(gr => {
+                  const unlocked = gameState?.worldState?.investigationJournal?.unlockedRumorIds?.includes(gr.id);
+                  const canAfford = player.gold >= gr.requiredGold;
+
+                  return (
+                    <div 
+                      key={gr.id}
+                      className={`p-3 border flex flex-col gap-2 ${
+                        unlocked ? 'bg-[#1a1109] border-emerald-700/60' : 'bg-[#180e07] border-[#452814]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between flex-wrap gap-2">
+                        <div className="flex items-center gap-2">
+                          <MessageCircle className={`w-4 h-4 ${unlocked ? 'text-emerald-400' : 'text-amber-500'}`} />
+                          <div>
+                            <span className="font-pixel text-xs font-bold text-amber-200 block">
+                              {isTh ? gr.titleTh : gr.titleEn}
+                            </span>
+                            <span className="text-[10px] text-stone-400 font-pixel">
+                              {isTh ? gr.speakerTh : gr.speakerEn}
+                            </span>
+                          </div>
+                        </div>
+
+                        {unlocked ? (
+                          <span className="px-2 py-0.5 bg-emerald-950 border border-emerald-500 text-emerald-300 font-pixel text-[9px] uppercase">
+                            ✓ {isTh ? 'ได้ยินแล้ว' : 'UNCOVERED'}
+                          </span>
+                        ) : (
+                          <button
+                            disabled={!canAfford}
+                            onClick={() => {
+                              if (!canAfford) return;
+                              soundManager.playClick();
+                              if (onUnlockRumor) {
+                                onUnlockRumor(gr.id);
+                              }
+                              showToast(isTh ? '👂 ข่าวลือถูกบันทึก! ปลดล็อกจุดสนใจบนแผนที่และเบาะแสในสมุดสืบสวน' : '👂 Rumor documented! Location & clues updated in notebook!');
+                            }}
+                            className="px-2.5 py-1 pixel-btn-gold text-stone-950 font-bold font-pixel text-[10px] disabled:opacity-50 cursor-pointer shadow"
+                          >
+                            {isTh ? `ฟังข่าวลือ (${gr.requiredGold}G)` : `Listen (${gr.requiredGold}G)`}
+                          </button>
+                        )}
+                      </div>
+
+                      {unlocked ? (
+                        <p className="text-xs text-stone-200 italic font-['Noto_Sans_Thai',sans-serif] leading-relaxed pl-2 border-l-2 border-emerald-500">
+                          {isTh ? gr.textTh : gr.textEn}
+                        </p>
+                      ) : (
+                        <p className="text-[11px] text-stone-400 font-['Noto_Sans_Thai',sans-serif]">
+                          {isTh ? 'เลี้ยงเครื่องดื่มแก่ผู้ส่งสารเพื่อฟังเรื่องราวลับ จุดซ่อนสมบัติ หรือแผนการลอบปล้น' : 'Buy a mug for this traveler to unlock valuable leads, secret coves, and investigation clues.'}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="text-xs text-amber-400/80 font-pixel pt-2 border-t border-[#3b1d0c]">
+                ✦ {isTh ? 'คำเตือนทั่วไปจากชาวบ้าน:' : 'General tavern gossip:'}
+              </div>
+
               {rumors.map((r, idx) => (
-                <div key={idx} className="p-3 bg-[#180e07] border border-[#452814] flex flex-col gap-1">
-                  <div className="text-xs font-pixel text-amber-300 font-bold flex items-center gap-1.5">
-                    <MessageCircle className="w-3.5 h-3.5 text-amber-500" />
+                <div key={idx} className="p-2.5 bg-[#120803] border border-[#3b1d0c] flex flex-col gap-1">
+                  <div className="text-[11px] font-pixel text-amber-300 font-bold flex items-center gap-1.5">
+                    <span className="text-xs">💬</span>
                     <span>{isTh ? r.speakerTh : r.speakerEn}</span>
                   </div>
-                  <p className="text-xs text-stone-300 italic font-['Noto_Sans_Thai',sans-serif] leading-relaxed">
+                  <p className="text-[11px] text-stone-300 italic font-['Noto_Sans_Thai',sans-serif] leading-relaxed">
                     {isTh ? r.textTh : r.textEn}
                   </p>
                 </div>

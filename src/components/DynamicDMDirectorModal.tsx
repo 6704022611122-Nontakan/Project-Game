@@ -5,8 +5,9 @@
  */
 
 import React, { useState } from 'react';
-import { Language, ExpandedClassId } from '../types/game';
+import { Language, ExpandedClassId, GameSaveData } from '../types/game';
 import { DynamicDMDelivery } from '../types/dynamicDM';
+import { DynamicDMEngine } from '../engine/dynamicDMEngine';
 import { soundManager } from '../audio/audioManager';
 import { handleModalWheel } from '../utils/scrollHelper';
 import { 
@@ -22,6 +23,8 @@ import {
   Award,
   AlertTriangle,
   Info,
+  Dice5,
+  Lock,
   X
 } from 'lucide-react';
 
@@ -30,6 +33,7 @@ interface DynamicDMDirectorModalProps {
   delivery: DynamicDMDelivery;
   language: Language;
   playerClass: ExpandedClassId;
+  gameState?: GameSaveData;
   isProcessing: boolean;
   isOnlineParty?: boolean;
   isHost?: boolean;
@@ -43,6 +47,7 @@ export const DynamicDMDirectorModal: React.FC<DynamicDMDirectorModalProps> = ({
   delivery,
   language,
   playerClass,
+  gameState,
   isProcessing,
   isOnlineParty,
   isHost,
@@ -272,16 +277,24 @@ export const DynamicDMDirectorModal: React.FC<DynamicDMDirectorModalProps> = ({
             <div className="grid grid-cols-1 gap-2">
               {selectedEvent.voteSession.options.map(option => {
                 const isRecommended = option.recommendedByClass === playerClass;
+                const eligibility = gameState ? DynamicDMEngine.isOptionEligible(option, gameState) : { eligible: true };
+                const isLocked = !eligibility.eligible;
+                const isDisabled = isProcessing || isLocked;
+
                 return (
                   <button
                     key={option.id}
-                    disabled={isProcessing}
+                    disabled={isDisabled}
                     onClick={() => {
+                      if (isDisabled) return;
                       soundManager.playClick();
                       onSelectOption(option.id);
                     }}
-                    className={`pixel-btn group text-left p-3 border-2 border-black transition-all flex flex-col gap-1 ${
-                      isProcessing
+                    title={isLocked ? eligibility.reason : undefined}
+                    className={`pixel-btn group text-left p-3 border-2 border-black transition-all flex flex-col gap-1.5 ${
+                      isLocked
+                        ? 'bg-stone-950/80 text-stone-500 border-stone-850 opacity-60 cursor-not-allowed'
+                        : isProcessing
                         ? 'bg-stone-900/60 text-stone-500 cursor-not-allowed'
                         : isRecommended
                         ? 'bg-gradient-to-r from-amber-950 to-stone-900 hover:from-amber-900 hover:to-stone-850 text-amber-100 border-amber-500 shadow-md'
@@ -289,15 +302,42 @@ export const DynamicDMDirectorModal: React.FC<DynamicDMDirectorModalProps> = ({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-medium leading-snug font-['Noto_Sans_Thai',sans-serif]">
-                        {isTh ? option.textTh : option.textEn}
+                      <span className="text-sm font-medium leading-snug font-['Noto_Sans_Thai',sans-serif] flex items-center gap-1.5">
+                        {isLocked && <Lock className="w-3.5 h-3.5 text-stone-500 shrink-0" />}
+                        <span>{isTh ? option.textTh : option.textEn}</span>
                       </span>
-                      {option.recommendedByClass && (
-                        <span className="shrink-0 text-[9px] px-1.5 py-0.5 bg-purple-950/80 text-purple-200 border border-purple-700 font-pixel uppercase">
-                          {option.recommendedByClass}
-                        </span>
-                      )}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {option.diceCheck && (
+                          <span className="text-[9px] px-1.5 py-0.5 bg-blue-950/90 text-cyan-300 border border-cyan-700/80 font-pixel flex items-center gap-1">
+                            <Dice5 className="w-3 h-3 text-cyan-400" />
+                            <span>D20+{option.diceCheck.abilityKey.toUpperCase()} DC {option.diceCheck.dc}</span>
+                          </span>
+                        )}
+                        {option.recommendedByClass && (
+                          <span className="text-[9px] px-1.5 py-0.5 bg-purple-950/80 text-purple-200 border border-purple-700 font-pixel uppercase">
+                            {option.recommendedByClass}
+                          </span>
+                        )}
+                      </div>
                     </div>
+
+                    {isLocked && eligibility.reason && (
+                      <span className="text-[10px] text-red-400/90 font-mono flex items-center gap-1">
+                        <AlertTriangle className="w-3 h-3 text-red-400 shrink-0" />
+                        <span>{eligibility.reason}</span>
+                      </span>
+                    )}
+
+                    {option.companionDisagreement && (
+                      <span className="text-[10px] text-amber-400/90 font-['Noto_Sans_Thai',sans-serif] flex items-center gap-1">
+                        <AlertTriangle className="w-3 h-3 text-amber-500 shrink-0" />
+                        <span>
+                          {isTh
+                            ? `⚠️ สหายคัดค้าน: ${option.companionDisagreement.dialogTh}`
+                            : `⚠️ Objection: "${option.companionDisagreement.dialogEn}"`}
+                        </span>
+                      </span>
+                    )}
 
                     {(option.perceivedBonusEn || option.perceivedBonusTh) && (
                       <span className="text-[11px] text-amber-400/90 font-['Noto_Sans_Thai',sans-serif] flex items-center gap-1">

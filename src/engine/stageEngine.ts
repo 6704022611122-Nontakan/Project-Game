@@ -5,13 +5,15 @@
  * and maintaining seamless compatibility with D20 rolls, Combat, and Quests.
  */
 
-import { GameSaveData, Language, Companion } from '../types/game';
+import { GameSaveData, Language, Companion, StatusEffectType } from '../types/game';
 import { StageDefinition, StageChoice, StageOutcome } from '../types/stage';
 import { STAGE_REGISTRY } from '../data/stages';
 import { WorldStateEngine } from './worldStateEngine';
 import { GAME_ITEMS } from '../data/items';
 import { COMPREHENSIVE_QUESTS } from '../data/quests';
 import { CompanionIntelligenceEngine } from './companionIntelligenceEngine';
+import { StatusEffectEngine } from './statusEffectEngine';
+import { DelayedConsequenceEngine } from './delayedConsequenceEngine';
 
 export class StageEngine {
   /**
@@ -101,15 +103,40 @@ export class StageEngine {
   }
 
   /**
+   * Mulberry32 PRNG for deterministic wilderness encounter rolls.
+   */
+  public static createDeterministicRNG(seed: number): () => number {
+    let s = (seed | 0) + 0x6D2B79F5;
+    return () => {
+      s = Math.imul(s ^ (s >>> 15), 1 | s);
+      s = (s + Math.imul(s ^ (s >>> 7), 61 | s)) ^ s;
+      return ((s ^ (s >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  /**
    * Evaluates contextual conditions to determine if a dynamic random encounter should trigger.
+   * Uses deterministic PRNG driven by Campaign Seed + Region to prevent re-render flicker.
    */
   public static getContextualRandomEncounter(
     gameState: GameSaveData,
-    regionId: string
+    regionId: string,
+    deterministicRng?: () => number
   ): StageDefinition | null {
     const ws = WorldStateEngine.ensureWorldState(gameState);
     const perks = WorldStateEngine.getFactionPerks(gameState.reputation);
-    const roll = Math.random() * 100;
+    
+    let roll: number;
+    if (deterministicRng) {
+      roll = deterministicRng() * 100;
+    } else {
+      let seed = (gameState.campaignSeed ?? 1337) ^ ((gameState.campConversationIndex || 1) * 31);
+      for (let i = 0; i < regionId.length; i++) {
+        seed = (Math.imul(seed, 37) + regionId.charCodeAt(i)) | 0;
+      }
+      const rng = this.createDeterministicRNG(seed >>> 0);
+      roll = rng() * 100;
+    }
 
     // 1. Hostile Syndicate ambush (Triggered if syndicate hostile and in dangerous regions)
     if (perks.syndicateHostile && (regionId === 'black_hollow' || regionId === 'aetherwood')) {
@@ -234,11 +261,15 @@ export class StageEngine {
         toasts.push(`-${mpLoss} MP`);
       }
       if (inflictStatus) {
-        const statusType = inflictStatus as any;
+        const rawType = inflictStatus as string;
+        const statusType: StatusEffectType = (rawType === 'poisoned' ? 'poison' : rawType) as StatusEffectType;
         const currentEffects = nextState.player.statusEffects || [];
         nextState.player = {
           ...nextState.player,
-          statusEffects: [...currentEffects.filter(s => s.type !== statusType), { type: statusType, duration: 3, power: 10 }]
+          statusEffects: StatusEffectEngine.addStatusEffect(
+            { statusEffects: [...currentEffects] },
+            { type: statusType, duration: 3, power: 10 }
+          )
         };
         toasts.push(language === 'th' ? `⚠️ ติดสถานะ ${statusType}` : `⚠️ Inflicted with ${statusType}`);
       }
@@ -343,6 +374,30 @@ export class StageEngine {
           ...wse.setStoryFlags
         };
       }
+      if (wse.discoveredSubLocationId) {
+        nextState.worldState = ws;
+        nextState = WorldStateEngine.discoverSubLocation(nextState, wse.discoveredSubLocationId);
+        ws = WorldStateEngine.ensureWorldState(nextState);
+        toasts.push(language === 'th' ? '🗺️ สำรวจและเปิดแผนที่พื้นที่ใหม่!' : '🗺️ Explored new location on map!');
+      }
+      if (wse.discoveredClueId) {
+        nextState.worldState = ws;
+        nextState = WorldStateEngine.discoverClue(nextState, wse.discoveredClueId);
+        ws = WorldStateEngine.ensureWorldState(nextState);
+        toasts.push(language === 'th' ? '🔍 ค้นพบเบาะแสการสืบสวนใหม่!' : '🔍 New investigation clue discovered!');
+      }
+      if (wse.unlockedRumorId) {
+        nextState.worldState = ws;
+        nextState = WorldStateEngine.unlockRumor(nextState, wse.unlockedRumorId);
+        ws = WorldStateEngine.ensureWorldState(nextState);
+        toasts.push(language === 'th' ? '👂 ได้ยินข่าวลือสำคัญในพื้นที่!' : '👂 Uncovered vital local rumor!');
+      }
+      if (wse.advancedEventChainId) {
+        nextState.worldState = ws;
+        nextState = WorldStateEngine.advanceWorldEventChain(nextState, wse.advancedEventChainId);
+        ws = WorldStateEngine.ensureWorldState(nextState);
+        toasts.push(language === 'th' ? '⚡ เหตุการณ์โลกมีความคืบหน้า!' : '⚡ World event advanced!');
+      }
     }
 
     // 6. QUEST PROGRESS
@@ -414,6 +469,14 @@ export class StageEngine {
           ? outcome.failForward
           : (language === 'th' ? '✓ มีทางไปต่อแม้ล้มเหลว (Fail-Forward)' : '✓ Fail-Forward: Progress continues')
       );
+    }
+
+    // 9. DELAYED CONSEQUENCE
+    if (outcome.delayedConsequence) {
+      nextState.worldState = ws;
+      nextState = DelayedConsequenceEngine.registerConsequence(nextState, outcome.delayedConsequence);
+      ws = WorldStateEngine.ensureWorldState(nextState);
+      toasts.push(language === 'th' ? '⏳ การตัดสินใจจะมีผลลัพธ์ตามมาในภายหลัง' : '⏳ Your actions will have lasting consequences...');
     }
 
     nextState.worldState = ws;

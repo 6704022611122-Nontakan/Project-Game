@@ -71,13 +71,14 @@ import { CompanionIntelligenceEngine } from './engine/companionIntelligenceEngin
 import { StageDefinition, StageChoice } from './types/stage';
 import { DETAILED_WORLD_REGIONS } from './data/worldLocations';
 import { PartySessionManager } from './engine/network/partySession';
-import { OnlinePartySession, StoryVoteSession, CoopSynergyCombo } from './types/multiplayer';
-import { findAvailableCoopCombos } from './data/coopSynergies';
-import { DYNAMIC_WORLD_EVENTS } from './data/dynamicEvents';
+import { OnlinePartySession, StoryVoteSession, CoopSynergyCombo, VoteOption } from './types/multiplayer';
+import { findAvailableCoopCombos, canExecuteCoopCombo, applyCoopCooldown, tickCoopCooldowns } from './data/coopSynergies';
+import { DYNAMIC_WORLD_EVENTS, DynamicWorldEvent } from './data/dynamicEvents';
 import { COMPREHENSIVE_QUESTS } from './data/quests';
 import { WorldStateEngine } from './engine/worldStateEngine';
 import { ChoiceResolutionEngine } from './engine/choiceResolutionEngine';
 import { StatusEffectEngine } from './engine/statusEffectEngine';
+import { GATHERABLE_RUMORS, CANONICAL_CLUES } from './data/explorationData';
 import { DynamicDMEngine } from './engine/dynamicDMEngine';
 import { DynamicDMDirectorModal } from './components/DynamicDMDirectorModal';
 import { DynamicDMDelivery } from './types/dynamicDM';
@@ -115,6 +116,7 @@ export default function App() {
   // Data-driven Stage Architecture State
   const [activeStageId, setActiveStageId] = useState<string | null>(null);
   const [activeStageRoll, setActiveStageRoll] = useState<{ stage: StageDefinition; choice: StageChoice } | null>(null);
+  const [activeDynamicRoll, setActiveDynamicRoll] = useState<{ event: DynamicWorldEvent; option: VoteOption } | null>(null);
 
   // Online Multiplayer Co-op State
   const [sessionManager] = useState(() => PartySessionManager.getInstance());
@@ -340,8 +342,11 @@ export default function App() {
       ...gameState.party.map(c => c.id),
       ...onlineSession.players.filter(p => p.id !== sessionManager.localPlayerId).map(p => p.id)
     ];
-    return findAvailableCoopCombos(partyClasses, partyIds);
-  }, [onlineSession, gameState.player.classId, gameState.player.id, gameState.party, sessionManager.localPlayerId]);
+    const activeCds = sessionManager.isOnline
+      ? (onlineSession.coopCooldowns || {})
+      : (gameState.coopCooldowns || gameState.combatState?.coopCooldowns || {});
+    return findAvailableCoopCombos(partyClasses, partyIds, activeCds);
+  }, [onlineSession, gameState.player.classId, gameState.player.id, gameState.party, gameState.coopCooldowns, gameState.combatState?.coopCooldowns, sessionManager.localPlayerId]);
 
   // Play Background Music
   useEffect(() => {
@@ -377,8 +382,10 @@ export default function App() {
 
     setTimeout(() => {
       setGameState(prev => {
-        let updated = {
+        let updated: GameSaveData = {
           ...prev,
+          activeStageId: undefined,
+          gameMode: 'story' as const,
           currentNodeId: targetNode.id,
           visitedNodes: prev.visitedNodes.includes(targetNode.id)
             ? prev.visitedNodes
@@ -424,14 +431,28 @@ export default function App() {
     setIsProcessing(true);
 
     // Contextual random encounter check during wilderness travel (25% chance if encounter available)
-    const encounter = StageEngine.getContextualRandomEncounter(gameState, stage.regionId);
-    const targetStage = encounter && encounter.id !== stageId && Math.random() < 0.25
+    const travelSeed = (gameState.campaignSeed ?? 1337) ^ ((gameState.campConversationIndex || 1) * 41);
+    const travelRng = StageEngine.createDeterministicRNG(travelSeed);
+    const encounter = StageEngine.getContextualRandomEncounter(gameState, stage.regionId, travelRng);
+    const targetStage = encounter && encounter.id !== stageId && travelRng() < 0.25
       ? encounter
       : stage;
 
     setTimeout(() => {
       setActiveStageId(targetStage.id);
       setGameMode('stage');
+      setGameState(prev => {
+        const discovered = WorldStateEngine.discoverSubLocation(prev, targetStage.locationId);
+        return {
+          ...discovered,
+          activeStageId: targetStage.id,
+          gameMode: 'stage',
+          currentNodeId: targetStage.id,
+          visitedNodes: discovered.visitedNodes.includes(targetStage.id)
+            ? discovered.visitedNodes
+            : [...discovered.visitedNodes, targetStage.id]
+        };
+      });
       setIsProcessing(false);
 
       if (sessionManager.isOnline) {
@@ -464,7 +485,15 @@ export default function App() {
                   ? (language === 'th' ? `✨ ${c.name} ชื่นชมการตัดสินใจของคุณ (+${effect.change})` : `✨ ${c.name} appreciated your choice (+${effect.change})`)
                   : (language === 'th' ? `⚠️ ${c.name} ไม่เห็นด้วยกับการตัดสินใจนี้ (${effect.change})` : `⚠️ ${c.name} disapproved of your choice (${effect.change})`)
               );
-              return { ...c, relationship: nextRel };
+              const compWithMemory = CompanionIntelligenceEngine.recordMemory(c, {
+                type: effect.change >= 0 ? 'quest_outcome' : 'disagreement',
+                titleEn: `Reaction: ${choice.textEn}`,
+                titleTh: `ปฏิกิริยา: ${choice.textTh}`,
+                descriptionEn: effect.change >= 0 ? `${c.name} approved of your decision.` : `${c.name} questioned your action.`,
+                descriptionTh: effect.change >= 0 ? `${c.name} เห็นชอบกับการตัดสินใจของคุณ` : `${c.name} เคลือบแคลงในการกระทำของคุณ`,
+                approvalDelta: effect.change
+              });
+              return { ...compWithMemory, relationship: nextRel, approvalRating: nextRel };
             }
             return c;
           });
@@ -472,12 +501,14 @@ export default function App() {
         });
       }
 
-      // Apply faction reputation shifts
+      // Apply faction reputation shifts & sync with WorldState
       if (choice.reputationEffects && choice.reputationEffects.length > 0) {
         setGameState(prev => {
           const nextRep = { ...prev.reputation };
+          const nextWs = WorldStateEngine.ensureWorldState(prev);
           choice.reputationEffects!.forEach(eff => {
             nextRep[eff.factionId] = (nextRep[eff.factionId] || 0) + eff.change;
+            nextWs.factionInfluence[eff.factionId] = (nextWs.factionInfluence[eff.factionId] || 0) + eff.change;
             const facName = eff.factionId === 'village' ? (language === 'th' ? 'ชาวบ้านเอลเดอร์มัวร์' : 'Eldermoor Villagers')
               : eff.factionId === 'guild' ? (language === 'th' ? 'กิลด์นักผจญภัย' : 'Adventurers Guild')
               : eff.factionId === 'outlaws' ? (language === 'th' ? 'สมาคมเงามืด' : 'Black Hollow Syndicate')
@@ -488,7 +519,7 @@ export default function App() {
                 : `⚠️ ${facName} (${eff.change})`
             );
           });
-          return { ...prev, reputation: nextRep };
+          return { ...prev, reputation: nextRep, worldState: nextWs };
         });
 
         // Synchronize with Authoritative Session World State
@@ -513,6 +544,19 @@ export default function App() {
           };
         });
       }
+
+      // Record narrative decision into unified legacy history
+      setGameState(prev => {
+        return WorldStateEngine.recordLegacyDecision(prev, {
+          id: `legacy_${contextId}_${choice.id}`,
+          titleEn: choice.textEn,
+          titleTh: choice.textTh,
+          choiceEn: choice.textEn,
+          choiceTh: choice.textTh,
+          consequenceEn: (choice as any).descriptionEn || 'Choice etched into campaign history.',
+          consequenceTh: (choice as any).descriptionTh || 'การตัดสินใจได้รับการบันทึกในประวัติศาสตร์แคมเปญ'
+        });
+      });
 
       // Mark choice consumed ONLY if it is a one-time choice or recruit
       if (choice.hideIfConsumed || choice.once || choice.isOneTime || choice.type === 'companion_recruit') {
@@ -788,6 +832,41 @@ export default function App() {
       return;
     }
 
+    if (activeDynamicRoll) {
+      const { event, option } = activeDynamicRoll;
+      setActiveDynamicRoll(null);
+      setActiveRollRequest(null);
+
+      try {
+        const res = DynamicDMEngine.executeDynamicDiceRollChoice(
+          event.id,
+          option.id,
+          result.success,
+          gameState,
+          DYNAMIC_WORLD_EVENTS
+        );
+
+        if (res.success && res.updatedState) {
+          setGameState(res.updatedState);
+          if (sessionManager.isOnline && res.updatedState.worldState) {
+            sessionManager.syncWorldState(res.updatedState.worldState);
+          }
+          if (res.toastMessage) showToast(res.toastMessage);
+          if (res.combatConfig) {
+            const enemyTemplate = ENEMY_TEMPLATES[res.combatConfig.enemyId] || ENEMY_TEMPLATES['shadow_wolf'];
+            initiateCombat(enemyTemplate, gameState.currentNodeId, res.combatConfig.enemyIds);
+          }
+        } else if (res.error) {
+          showToast(res.error);
+        }
+      } catch (err) {
+        console.error('Error resolving dynamic dice roll consequence:', err);
+      } finally {
+        setIsProcessing(false);
+      }
+      return;
+    }
+
     if (!activeRollRequest) return;
     const req = activeRollRequest;
     setActiveRollRequest(null);
@@ -1053,6 +1132,59 @@ export default function App() {
     }));
   };
 
+  const handleUnlockRumor = (rumorId: string) => {
+    const rumor = GATHERABLE_RUMORS[rumorId];
+    if (!rumor || gameState.player.gold < rumor.requiredGold) {
+      showToast(language === 'th' ? 'เหรียญทองไม่เพียงพอ' : 'Not enough gold');
+      return;
+    }
+
+    setGameState(prev => {
+      const withGoldDeducted = {
+        ...prev,
+        player: {
+          ...prev.player,
+          gold: Math.max(0, prev.player.gold - rumor.requiredGold)
+        }
+      };
+      return WorldStateEngine.unlockRumor(withGoldDeducted, rumorId);
+    });
+    soundManager.playLevelUp();
+  };
+
+  const handleDeduceMystery = (mysteryId: string, deductionId: string) => {
+    setGameState(prev => {
+      const res = WorldStateEngine.deduceMystery(prev, mysteryId, deductionId);
+      if (res) {
+        soundManager.playLevelUp();
+        showToast(language === 'th' ? `💡 คลี่คลายคดี: ${res.deduction.titleTh}` : `💡 Mystery Resolved: ${res.deduction.titleEn}`);
+        return res.updatedState;
+      }
+      return prev;
+    });
+  };
+
+  const handleDiscoverClue = (clueId: string) => {
+    const clue = CANONICAL_CLUES[clueId];
+    setGameState(prev => {
+      const updated = WorldStateEngine.discoverClue(prev, clueId);
+      if (updated !== prev) {
+        soundManager.playLevelUp();
+        if (clue) {
+          showToast(
+            language === 'th'
+              ? `🔍 ค้นพบเบาะแสใหม่: ${clue.titleTh}`
+              : `🔍 New Clue Uncovered: ${clue.titleEn}`
+          );
+        }
+        if (sessionManager.isOnline && updated.worldState) {
+          sessionManager.syncWorldState(updated.worldState);
+        }
+      }
+      return updated;
+    });
+  };
+
   // =================== MULTI-PARTY & MULTI-MONSTER COMBAT ORCHESTRATION ===================
 
   const initiateCombat = (enemyTemplate: Enemy, returnNodeId: string, explicitEnemyIds?: string[]) => {
@@ -1102,15 +1234,44 @@ export default function App() {
       ...prev
     ]);
 
+    // Combat Timeout Management to prevent lingering callbacks across deaths/restarts
     if (!playerFirst) {
-      setTimeout(() => executeEnemyMobTurn(mob), 900);
+      scheduleCombatTimeout(() => executeEnemyMobTurn(mob), 900);
     }
+
+    setGameState(prev => ({
+      ...prev,
+      coopCooldowns: {},
+      combatState: {
+        enemy: mob[0],
+        isPlayerTurn: playerFirst,
+        turnCount: 1,
+        log: [],
+        returnNodeId,
+        coopCooldowns: {}
+      }
+    }));
 
     setGameMode('combat');
   };
 
-  // Combat Watchdog to prevent any stalling or infinite awaiting
+  // Combat Watchdog and Timers to prevent any stalling or lingering async actions
   const combatWatchdogRef = useRef<NodeJS.Timeout | null>(null);
+  const combatTimeoutsRef = useRef<NodeJS.Timeout[]>([]);
+
+  const clearCombatTimeouts = () => {
+    combatTimeoutsRef.current.forEach(t => clearTimeout(t));
+    combatTimeoutsRef.current = [];
+  };
+
+  const scheduleCombatTimeout = (cb: () => void, delayMs: number) => {
+    const id = setTimeout(() => {
+      combatTimeoutsRef.current = combatTimeoutsRef.current.filter(t => t !== id);
+      cb();
+    }, delayMs);
+    combatTimeoutsRef.current.push(id);
+    return id;
+  };
 
   const resetCombatWatchdog = () => {
     if (combatWatchdogRef.current) {
@@ -1308,6 +1469,14 @@ export default function App() {
     armCombatWatchdog();
 
     const resolution = CombatEngine.executeUseItem(gameState.player, itemId, gameState.inventory, targetMember);
+    if (!resolution.success) {
+      setIsProcessing(false);
+      resetCombatWatchdog();
+      const failMsg = language === 'th' ? resolution.failMessageTh : resolution.failMessageEn;
+      if (failMsg) showToast(failMsg);
+      return;
+    }
+
     setCombatLog(prev => [...resolution.logEntries, ...prev]);
 
     setGameState(prev => ({
@@ -1418,7 +1587,7 @@ export default function App() {
     const allMembers = [gameState.player, ...gameState.party];
 
     gameState.party.forEach((companion) => {
-      setTimeout(() => {
+      scheduleCombatTimeout(() => {
         try {
           const aliveTargets = updatedMob.filter(e => e.hp > 0);
           if (aliveTargets.length === 0) {
@@ -1470,7 +1639,7 @@ export default function App() {
       delay += 600;
     });
 
-    setTimeout(() => {
+    scheduleCombatTimeout(() => {
       try {
         const aliveRemaining = updatedMob.filter(e => e.hp > 0);
         if (aliveRemaining.length > 0) {
@@ -1503,7 +1672,7 @@ export default function App() {
 
     let delay = 250;
     livingEnemies.forEach((actingEnemy) => {
-      setTimeout(() => {
+      scheduleCombatTimeout(() => {
         try {
           if (actingEnemy.hp > 0) {
             const res = CombatEngine.executeEnemyTurn(actingEnemy, gameState.player, gameState.party);
@@ -1517,10 +1686,12 @@ export default function App() {
 
             const partyWiped = (gameState.player.isDowned || gameState.player.hp <= 0) && gameState.party.every(c => c.isDowned || c.hp <= 0);
             if (partyWiped) {
+              clearCombatTimeouts();
+              resetCombatWatchdog();
+              setIsProcessing(false);
               soundManager.playCriticalFailure();
               setGameMode('game_over');
-              setIsProcessing(false);
-              resetCombatWatchdog();
+              return;
             }
           }
         } catch (err) {
@@ -1540,7 +1711,7 @@ export default function App() {
       delay += 650;
     });
 
-    setTimeout(() => {
+    scheduleCombatTimeout(() => {
       try {
         // Player turn start hooks (tick DoTs, decrement status effects)
         const turnStartRes = CombatEngine.executePlayerTurnStart(gameState.player, gameState.party);
@@ -1562,25 +1733,38 @@ export default function App() {
           return;
         }
 
-        setGameState(prev => ({
-          ...prev,
-          player: { ...prev.player },
-          party: [...prev.party]
-        }));
+        setGameState(prev => {
+          const currentCds = prev.coopCooldowns || prev.combatState?.coopCooldowns || {};
+          const decremented = tickCoopCooldowns(currentCds);
+          return {
+            ...prev,
+            coopCooldowns: decremented,
+            combatState: prev.combatState ? { ...prev.combatState, coopCooldowns: decremented } : undefined,
+            player: { ...prev.player },
+            party: [...prev.party]
+          };
+        });
 
         setCurrentEnemies([...enemiesToAct]);
 
         // Priority 6C: Check if player turn must be skipped due to incapacitation
         if (turnStartRes.isTurnSkipped) {
+          if (turnStartRes.reason === 'downed') {
+            // Player is downed, but it is their turn to roll Death Save or Pass Turn!
+            // Yield turn to player - do NOT auto-advance or loop!
+            setIsPlayerTurn(true);
+            setIsProcessing(false);
+            resetCombatWatchdog();
+            return;
+          }
+
           const skipMsg = turnStartRes.reason === 'frozen'
             ? (language === 'th' ? '❄️ คุณถูกแช่แข็ง ข้ามเทิร์นนี้!' : '❄️ Frozen solid! Your turn is skipped.')
-            : turnStartRes.reason === 'stunned'
-            ? (language === 'th' ? '💫 คุณติดสตั๊น ข้ามเทิร์นนี้!' : '💫 Stunned! Your turn is skipped.')
-            : (language === 'th' ? '💀 ฮีโร่หมดสติ ส่งเทิร์นต่อ' : '💀 Hero is down! Passing turn.');
+            : (language === 'th' ? '💫 คุณติดสตั๊น ข้ามเทิร์นนี้!' : '💫 Stunned! Your turn is skipped.');
           showToast(skipMsg);
 
           // Auto-advance turn to companion/enemy mob sequence so combat never stalls!
-          setTimeout(() => {
+          scheduleCombatTimeout(() => {
             runPartyAndEnemyTurnSequence(enemiesToAct);
           }, 800);
           return;
@@ -1773,10 +1957,44 @@ export default function App() {
     setShowDynamicDMModal(false);
     if (!currentDynamicDelivery) return;
 
+    const event = currentDynamicDelivery.selectedEvent;
+    const option = event.voteSession.options.find(o => o.id === chosenOptionId);
+
+    // If option has a D20 dice check, route to DiceRollModal!
+    if (option?.diceCheck) {
+      const stageContext = {
+        id: event.id,
+        regionId: currentDynamicDelivery.allBreakdowns[0] ? 'eldermoor' : 'eldermoor'
+      } as any;
+      const modEval = RacialAbilityEngine.evaluateCheckModifiers(
+        stageContext,
+        option.diceCheck,
+        gameState
+      );
+      setActiveDynamicRoll({ event, option });
+      setActiveRollRequest({
+        id: `${event.id}__${option.id}`,
+        reasonEn: option.diceCheck.descriptionEn,
+        reasonTh: option.diceCheck.descriptionTh,
+        abilityKey: option.diceCheck.abilityKey,
+        dc: option.diceCheck.dc,
+        advantage: modEval.advantage,
+        disadvantage: modEval.disadvantage,
+        environmentalModifierNoteEn: modEval.environmentalNoteEn,
+        environmentalModifierNoteTh: modEval.environmentalNoteTh,
+        racialTraitNoteEn: modEval.racialTraitNoteEn,
+        racialTraitNoteTh: modEval.racialTraitNoteTh,
+        lightingCondition: modEval.lightingCondition,
+        onSuccessNodeId: gameState.currentNodeId,
+        onFailureNodeId: gameState.currentNodeId
+      });
+      return;
+    }
+
     setIsProcessing(true);
     try {
       const res = DynamicDMEngine.executeDynamicChoice(
-        currentDynamicDelivery.selectedEvent.id,
+        event.id,
         chosenOptionId,
         gameState,
         DYNAMIC_WORLD_EVENTS
@@ -1789,29 +2007,18 @@ export default function App() {
 
       if (res.updatedState) {
         setGameState(res.updatedState);
+        if (sessionManager.isOnline && res.updatedState.worldState) {
+          sessionManager.syncWorldState(res.updatedState.worldState);
+        }
       }
 
-      // Sync with Authoritative Session World State
-      sessionManager.updateWorldState(ws => ({
-        ...ws,
-        decisionsHistory: [
-          ...ws.decisionsHistory,
-          {
-            nodeId: gameState.currentNodeId,
-            choiceTextEn: currentDynamicDelivery.selectedEvent.titleEn,
-            choiceTextTh: currentDynamicDelivery.selectedEvent.titleTh,
-            chosenBy: sessionManager.isOnline ? 'leader' : 'single_player',
-            timestamp: Date.now()
-          }
-        ]
-      }));
+      if (res.toastMessage) {
+        showToast(res.toastMessage);
+      }
 
-      if (res.outcome) {
-        showToast(language === 'th' ? res.outcome.toastTh : res.outcome.toastEn);
-        if (res.outcome.combatEnemyId) {
-          const enemyTemplate = ENEMY_TEMPLATES[res.outcome.combatEnemyId] || ENEMY_TEMPLATES['shadow_wolf'];
-          initiateCombat(enemyTemplate, gameState.currentNodeId, res.outcome.combatEnemyIds);
-        }
+      if (res.combatConfig) {
+        const enemyTemplate = ENEMY_TEMPLATES[res.combatConfig.enemyId] || ENEMY_TEMPLATES['shadow_wolf'];
+        initiateCombat(enemyTemplate, gameState.currentNodeId, res.combatConfig.enemyIds);
       }
     } finally {
       setIsProcessing(false);
@@ -1826,104 +2033,30 @@ export default function App() {
     const dynamicEvent = DYNAMIC_WORLD_EVENTS.find(e => e.id === eventId);
 
     if (dynamicEvent && eventId) {
-      if (!ChoiceResolutionEngine.acquireLock(eventId, chosenOptionId)) {
-        return;
-      }
       setIsProcessing(true);
-
       try {
-        const outcome = dynamicEvent.outcomes?.[chosenOptionId];
-        if (outcome) {
-          setGameState(prev => {
-            let updatedPlayer = { ...prev.player };
-            let updatedParty = [...prev.party];
-            let updatedRep = { ...prev.reputation };
+        const res = DynamicDMEngine.executeDynamicChoice(
+          eventId,
+          chosenOptionId,
+          gameState,
+          DYNAMIC_WORLD_EVENTS
+        );
 
-            if (outcome.goldChange) {
-              updatedPlayer.gold = Math.max(0, updatedPlayer.gold + outcome.goldChange);
-            }
-            if (outcome.xpGained) {
-              updatedPlayer.xp += outcome.xpGained;
-            }
-            if (outcome.hpDelta) {
-              updatedPlayer.hp = Math.max(1, Math.min(updatedPlayer.maxHp, updatedPlayer.hp + outcome.hpDelta));
-            }
-            if (outcome.mpDelta) {
-              updatedPlayer.mp = Math.max(0, Math.min(updatedPlayer.maxMp, updatedPlayer.mp + outcome.mpDelta));
-            }
-            if (outcome.statusInfliction) {
-              StatusEffectEngine.addStatusEffect(updatedPlayer, {
-                type: outcome.statusInfliction.type as any,
-                duration: outcome.statusInfliction.duration,
-                power: outcome.statusInfliction.power
-              });
-            }
-            if (outcome.reputationShift) {
-              Object.entries(outcome.reputationShift).forEach(([fac, shift]) => {
-                updatedRep[fac] = (updatedRep[fac] || 0) + shift;
-              });
-            }
-            if (outcome.companionApprovalDelta && outcome.companionApprovalDelta.length > 0) {
-              updatedParty = updatedParty.map(c => {
-                const shift = outcome.companionApprovalDelta!.find(a => a.companionId === c.id);
-                if (shift) {
-                  const nextRel = Math.max(-100, Math.min(100, c.relationship + shift.delta));
-                  return CompanionIntelligenceEngine.recordMemory(
-                    { ...c, relationship: nextRel },
-                    {
-                      type: shift.delta > 0 ? 'helped_innocent' : 'disagreement',
-                      titleEn: `Dynamic Decision: ${dynamicEvent.titleEn}`,
-                      titleTh: `การตัดสินใจ: ${dynamicEvent.titleTh}`,
-                      descriptionEn: outcome.toastEn,
-                      descriptionTh: outcome.toastTh,
-                      approvalDelta: shift.delta
-                    }
-                  );
-                }
-                return c;
-              });
-            }
-
-            const updatedRecentEvents = [
-              dynamicEvent.id,
-              ...(prev.recentDynamicEventIds || []).filter(id => id !== dynamicEvent.id)
-            ].slice(0, 10);
-
-            return {
-              ...prev,
-              player: updatedPlayer,
-              party: updatedParty,
-              reputation: updatedRep,
-              recentDynamicEventIds: updatedRecentEvents
-            };
-          });
-
-          // Sync with Authoritative Session World State
-          sessionManager.updateWorldState(ws => ({
-            ...ws,
-            decisionsHistory: [
-              ...ws.decisionsHistory,
-              {
-                nodeId: gameState.currentNodeId,
-                choiceTextEn: currentVoteSession?.titleEn || dynamicEvent.titleEn,
-                choiceTextTh: currentVoteSession?.titleTh || dynamicEvent.titleTh,
-                chosenBy: 'vote' as const,
-                timestamp: Date.now()
-              }
-            ]
-          }));
-
-          showToast(language === 'th' ? outcome.toastTh : outcome.toastEn);
-
-          if (outcome.combatEnemyId) {
-            const enemyTemplate = ENEMY_TEMPLATES[outcome.combatEnemyId] || ENEMY_TEMPLATES['shadow_wolf'];
-            initiateCombat(enemyTemplate, gameState.currentNodeId, outcome.combatEnemyIds);
+        if (res.success && res.updatedState) {
+          setGameState(res.updatedState);
+          if (sessionManager.isOnline && res.updatedState.worldState) {
+            sessionManager.syncWorldState(res.updatedState.worldState);
           }
+          if (res.toastMessage) showToast(res.toastMessage);
+          if (res.combatConfig) {
+            const enemyTemplate = ENEMY_TEMPLATES[res.combatConfig.enemyId] || ENEMY_TEMPLATES['shadow_wolf'];
+            initiateCombat(enemyTemplate, gameState.currentNodeId, res.combatConfig.enemyIds);
+          }
+        } else if (res.error) {
+          showToast(res.error);
         }
-        ChoiceResolutionEngine.completeResolution(eventId, chosenOptionId);
       } catch (err) {
         console.error('Error resolving dynamic event outcome:', err);
-        ChoiceResolutionEngine.releaseLock(eventId, chosenOptionId);
       } finally {
         setIsProcessing(false);
       }
@@ -1966,10 +2099,21 @@ export default function App() {
     const target = aliveTargets.find(e => e.id === selectedEnemyId) || aliveTargets[0];
     if (!target || !isPlayerTurn || isProcessing) return;
 
+    const activeCds = sessionManager.isOnline
+      ? (onlineSession.coopCooldowns || {})
+      : (gameState.coopCooldowns || gameState.combatState?.coopCooldowns || {});
+
+    const validation = canExecuteCoopCombo(combo.id, activeCds, gameState.player.mp);
+    if (!validation.allowed) {
+      showToast(language === 'th' ? validation.reasonTh! : validation.reasonEn!);
+      return;
+    }
+
     setIsProcessing(true);
     armCombatWatchdog();
     soundManager.playCriticalHit();
 
+    const nextCds = applyCoopCooldown(combo.id, activeCds);
     const baseDamage = Math.round((gameState.player.atk * 2.2) * combo.powerMultiplier);
     target.hp = Math.max(0, target.hp - baseDamage);
 
@@ -1986,13 +2130,24 @@ export default function App() {
 
     setGameState(prev => ({
       ...prev,
+      coopCooldowns: nextCds,
+      combatState: prev.combatState ? { ...prev.combatState, coopCooldowns: nextCds } : undefined,
       player: {
         ...prev.player,
         mp: Math.max(0, prev.player.mp - combo.apCost)
       }
     }));
 
-    sessionManager.sendPartyPing('⚡', `Executed ${combo.nameEn}!`, `ปลดปล่อยคอมโบ: ${combo.nameTh}!`);
+    if (sessionManager.isOnline) {
+      sessionManager.dispatchCombatAction('COMBO', {
+        comboId: combo.id,
+        cooldownTurns: combo.cooldownTurns ?? 3,
+        apCost: combo.apCost,
+        targetId: target.id,
+        damage: baseDamage
+      });
+      sessionManager.sendPartyPing('⚡', `Executed ${combo.nameEn}!`, `ปลดปล่อยคอมโบ: ${combo.nameTh}!`);
+    }
 
     if (target.hp <= 0) {
       soundManager.playLevelUp();
@@ -2017,6 +2172,11 @@ export default function App() {
   const handleCombatVictory = (mobsToReward?: Enemy[]) => {
     resetCombatWatchdog();
     setIsProcessing(false);
+    setGameState(prev => ({
+      ...prev,
+      coopCooldowns: {},
+      combatState: undefined
+    }));
     const finalMobs = mobsToReward || currentEnemies;
     const oldLevel = gameState.player.level;
     let totalXp = 0;
@@ -2353,14 +2513,20 @@ export default function App() {
   const handleUseItemFromModal = (itemId: string, targetCharacterId: string = 'player') => {
     setGameState(prev => {
       const targetComp = targetCharacterId !== 'player' ? prev.party.find(c => c.id === targetCharacterId) : undefined;
-      CombatEngine.executeUseItem(prev.player, itemId, prev.inventory, targetComp);
+      const updatedInventory = [...prev.inventory];
+      const resolution = CombatEngine.executeUseItem(prev.player, itemId, updatedInventory, targetComp);
+      if (!resolution.success) {
+        const failMsg = language === 'th' ? resolution.failMessageTh : resolution.failMessageEn;
+        if (failMsg) showToast(failMsg);
+        return prev;
+      }
       const updatedParty = targetComp ? prev.party.map(c => c.id === targetComp.id ? { ...targetComp } : c) : prev.party;
       showToast(language === 'th' ? 'ใช้งานไอเทมเรียบร้อยแล้ว' : 'Item consumed.');
       return {
         ...prev,
         player: { ...prev.player },
         party: updatedParty,
-        inventory: [...prev.inventory]
+        inventory: updatedInventory
       };
     });
   };
@@ -2407,10 +2573,110 @@ export default function App() {
     }
   };
 
-  const handleLoadGame = () => {
-    ChoiceResolutionEngine.forceReset();
-    setIsProcessing(false);
+  const handleRetryEncounter = () => {
+    clearCombatTimeouts();
     resetCombatWatchdog();
+    setIsProcessing(false);
+    ChoiceResolutionEngine.forceReset();
+
+    // Revive and restore player & party to full health, remove downed and status effects
+    setGameState(prev => ({
+      ...prev,
+      player: {
+        ...prev.player,
+        hp: prev.player.maxHp,
+        mp: prev.player.maxMp,
+        isDowned: false,
+        guarding: false,
+        statusEffects: []
+      },
+      party: prev.party.map(c => ({
+        ...c,
+        hp: c.maxHp,
+        mp: c.maxMp,
+        isDowned: false,
+        statusEffects: []
+      })),
+      coopCooldowns: {},
+      combatState: prev.combatState ? {
+        ...prev.combatState,
+        coopCooldowns: {},
+        turnCount: 1,
+        isPlayerTurn: true
+      } : undefined
+    }));
+
+    // Reset enemies to full HP and clear statuses
+    setCurrentEnemies(prev => prev.map(e => ({
+      ...e,
+      hp: e.maxHp,
+      statusEffects: []
+    })));
+
+    setCombatLog([
+      {
+        id: Math.random().toString(),
+        type: 'info',
+        textEn: '⚔️ Re-engaging the encounter with renewed determination!',
+        textTh: '⚔️ เริ่มการต่อสู้อีกครั้งด้วยความมุ่งมั่น!',
+        timestamp: Date.now()
+      }
+    ]);
+
+    setIsPlayerTurn(true);
+    setGameMode('combat');
+  };
+
+  const handleGameOverRestart = () => {
+    clearCombatTimeouts();
+    resetCombatWatchdog();
+    setIsProcessing(false);
+    ChoiceResolutionEngine.forceReset();
+
+    // Clear combat session state
+    setCurrentEnemies([]);
+    setCurrentEnemy(null);
+    setSelectedEnemyId('');
+    setCombatLog([]);
+    setCombatReturnNodeId('village_hub');
+
+    // Sanitize in-memory state so returning to title/new game does not bleed dead/downed state
+    setGameState(prev => ({
+      ...prev,
+      player: {
+        ...prev.player,
+        hp: prev.player.maxHp,
+        mp: prev.player.maxMp,
+        isDowned: false,
+        guarding: false,
+        statusEffects: []
+      },
+      party: prev.party.map(c => ({
+        ...c,
+        hp: c.maxHp,
+        mp: c.maxMp,
+        isDowned: false,
+        statusEffects: []
+      })),
+      coopCooldowns: {},
+      combatState: undefined
+    }));
+
+    setGameMode('title');
+  };
+
+  const handleLoadGame = () => {
+    clearCombatTimeouts();
+    resetCombatWatchdog();
+    setIsProcessing(false);
+    ChoiceResolutionEngine.forceReset();
+
+    setCurrentEnemies([]);
+    setCurrentEnemy(null);
+    setSelectedEnemyId('');
+    setCombatLog([]);
+    setCombatReturnNodeId('village_hub');
+
     const saved = SaveSystem.loadGame();
     if (saved) {
       setGameState(saved);
@@ -2429,9 +2695,17 @@ export default function App() {
   };
 
   const handleStartNewGame = (hero: PlayerStats) => {
-    ChoiceResolutionEngine.forceReset();
-    setIsProcessing(false);
+    clearCombatTimeouts();
     resetCombatWatchdog();
+    setIsProcessing(false);
+    ChoiceResolutionEngine.forceReset();
+
+    setCurrentEnemies([]);
+    setCurrentEnemy(null);
+    setSelectedEnemyId('');
+    setCombatLog([]);
+    setCombatReturnNodeId('village_hub');
+
     // Add starting item from background if available
     const bgDef = hero.backgroundId ? BACKGROUNDS[hero.backgroundId] : undefined;
     const bgStartingItems: Item[] = [];
@@ -2604,6 +2878,7 @@ export default function App() {
               onOpenMap={() => setShowMap(true)}
               isProcessing={isProcessing}
               onTriggerDynamicDMEvent={handleTriggerDynamicDMEvent}
+              onDiscoverClue={handleDiscoverClue}
             />
           </main>
         </>
@@ -2684,7 +2959,8 @@ export default function App() {
         <GameOverModal
           language={language}
           onRetry={handleLoadGame}
-          onRestart={() => setGameMode('title')}
+          onRetryEncounter={currentEnemies.length > 0 ? handleRetryEncounter : undefined}
+          onRestart={handleGameOverRestart}
           hasSave={SaveSystem.hasSaveGame()}
         />
       )}
@@ -2754,6 +3030,7 @@ export default function App() {
             }
           }}
           onSelectStage={(stageId) => navigateToStage(stageId)}
+          onDeduceMystery={handleDeduceMystery}
         />
       )}
 
@@ -2910,10 +3187,12 @@ export default function App() {
           player={gameState.player}
           party={gameState.party}
           language={language}
+          gameState={gameState}
           onPurchaseItem={handlePurchaseTavernItem}
           onRestParty={handleTavernRestParty}
           onBuyRound={handleTavernBuyRound}
           onGamblePayout={handleGamblePayout}
+          onUnlockRumor={handleUnlockRumor}
         />
       )}
 
@@ -2947,6 +3226,7 @@ export default function App() {
           delivery={currentDynamicDelivery}
           language={language}
           playerClass={gameState.player.classId}
+          gameState={gameState}
           isProcessing={isProcessing}
           isOnlineParty={sessionManager.isOnline}
           isHost={sessionManager.isHost || !sessionManager.isOnline}

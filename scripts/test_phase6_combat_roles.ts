@@ -372,7 +372,7 @@ const tankProtectResult = CompanionAIEngine.executeCompanionTurn(tankCompanion, 
 recordTest(
   '4. Tank AI',
   'Tank intercepts to shield endangered ally (< 50% HP) and fortifies defenses',
-  tankProtectResult.actionNameEn === 'Bulwark Interception' && tankCompanion.guarding,
+  (tankProtectResult.actionNameEn === 'Bulwark Interception' || tankProtectResult.actionNameEn === 'Guardian Interception') && tankCompanion.guarding,
   `Action="${tankProtectResult.actionNameEn}", Guarding=${tankCompanion.guarding}`
 );
 

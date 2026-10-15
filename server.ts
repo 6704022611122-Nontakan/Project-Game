@@ -71,6 +71,7 @@ export interface AuthoritativeRoom {
     enemies: any[];
     round: number;
     log: any[];
+    coopCooldowns?: Record<string, number>;
   };
   createdAt: number;
   lastActive: number;
@@ -520,15 +521,26 @@ app.post('/api/multiplayer/rooms/:code/heartbeat', (req, res) => {
   });
 });
 
+// Concurrency lock for authoritative combat actions
+const roomActionLocks = new Set<string>();
+
 // Authoritative Combat Action Dispatcher (Server-Validated)
 app.post('/api/multiplayer/rooms/:code/action', (req, res) => {
+  const room = findRoomByAnyCode(req.params.code);
+  if (!room) {
+    res.status(404).json({ error: 'Room not found' });
+    return;
+  }
+  const roomCode = room.roomCode;
+
+  // Concurrent request / double-click protection per room
+  if (roomActionLocks.has(roomCode)) {
+    res.status(409).json({ error: 'Another combat action is currently resolving; please wait.' });
+    return;
+  }
+  roomActionLocks.add(roomCode);
+
   try {
-    const room = findRoomByAnyCode(req.params.code);
-    if (!room) {
-      res.status(404).json({ error: 'Room not found' });
-      return;
-    }
-    const roomCode = room.roomCode;
     const { playerId, actionType, payload } = req.body;
 
     // Turn authorization check
@@ -541,6 +553,38 @@ app.post('/api/multiplayer/rooms/:code/action', (req, res) => {
 
     // Handle and server-validate combat action
     if (actionType === 'ATTACK' || actionType === 'SKILL' || actionType === 'COMBO') {
+      if (actionType === 'COMBO') {
+        const comboId = payload?.comboId;
+        if (!room.combatState) {
+          room.combatState = { enemies: [], round: 1, log: [], coopCooldowns: {} };
+        } else if (!room.combatState.coopCooldowns) {
+          room.combatState.coopCooldowns = {};
+        }
+
+        const currentCd = room.combatState?.coopCooldowns?.[comboId] || 0;
+        if (currentCd > 0) {
+          res.status(400).json({ error: `Co-op skill is currently on cooldown (${currentCd} turns remaining)` });
+          return;
+        }
+
+        // Validate player MP resource
+        const actorPlayer = room.players.find(p => p.id === playerId);
+        const apCost = payload?.apCost ?? 3;
+        if (actorPlayer?.character && actorPlayer.character.mp !== undefined && actorPlayer.character.mp < apCost) {
+          res.status(400).json({ error: `Insufficient MP for Co-op combo (Required: ${apCost}, Available: ${actorPlayer.character.mp})` });
+          return;
+        }
+        if (actorPlayer?.character && actorPlayer.character.mp !== undefined) {
+          actorPlayer.character.mp = Math.max(0, actorPlayer.character.mp - apCost);
+        }
+
+        // Apply authoritative cooldown
+        const cdTurns = payload?.cooldownTurns || 3;
+        if (room.combatState?.coopCooldowns) {
+          room.combatState.coopCooldowns[comboId] = cdTurns;
+        }
+      }
+
       // Advance to next living player
       const activePlayers = room.players.filter(p => p.status !== 'disconnected' && p.character?.hp > 0);
       const currentIdx = activePlayers.findIndex(p => p.id === playerId);
@@ -548,13 +592,35 @@ app.post('/api/multiplayer/rooms/:code/action', (req, res) => {
       room.currentTurnPlayerId = activePlayers[nextIdx]?.id || playerId;
       room.turnCountdown = 30;
 
+      // Tick down all coop cooldowns when a round passes
+      if (room.combatState?.coopCooldowns && nextIdx === 0) {
+        room.combatState.round = (room.combatState.round || 1) + 1;
+        for (const cid in room.combatState.coopCooldowns) {
+          // Never decrement the combo that was executed in this very action
+          if (actionType === 'COMBO' && payload?.comboId === cid) {
+            continue;
+          }
+          if (room.combatState.coopCooldowns[cid] > 0) {
+            room.combatState.coopCooldowns[cid] -= 1;
+          }
+        }
+      }
+
+      // Authoritative persistence to disk
+      saveRoomsToDisk();
+
       broadcastRoomUpdate(roomCode, 'COMBAT_ACTION_SYNC', {
         actionType,
         actorPlayerId: playerId,
         payload,
         nextTurnPlayerId: room.currentTurnPlayerId,
-        turnCountdown: 30
+        turnCountdown: 30,
+        coopCooldowns: room.combatState?.coopCooldowns
       });
+      broadcastRoomUpdate(roomCode, 'ROOM_STATE_SYNC', room);
+
+      res.json({ success: true, nextTurnPlayerId: room.currentTurnPlayerId, coopCooldowns: room.combatState?.coopCooldowns });
+      return;
     } else if (actionType === 'TURN_PASS') {
       const activePlayers = room.players.filter(p => p.status !== 'disconnected');
       const currentIdx = activePlayers.findIndex(p => p.id === playerId);
@@ -562,10 +628,26 @@ app.post('/api/multiplayer/rooms/:code/action', (req, res) => {
       room.currentTurnPlayerId = activePlayers[nextIdx]?.id || playerId;
       room.turnCountdown = 30;
 
+      // Tick down all coop cooldowns when a round passes
+      if (room.combatState?.coopCooldowns && nextIdx === 0) {
+        room.combatState.round = (room.combatState.round || 1) + 1;
+        for (const cid in room.combatState.coopCooldowns) {
+          if (room.combatState.coopCooldowns[cid] > 0) {
+            room.combatState.coopCooldowns[cid] -= 1;
+          }
+        }
+      }
+
+      saveRoomsToDisk();
+
       broadcastRoomUpdate(roomCode, 'TURN_ADVANCED', {
         currentTurnPlayerId: room.currentTurnPlayerId,
-        turnCountdown: 30
+        turnCountdown: 30,
+        coopCooldowns: room.combatState?.coopCooldowns
       });
+      broadcastRoomUpdate(roomCode, 'ROOM_STATE_SYNC', room);
+      res.json({ success: true, nextTurnPlayerId: room.currentTurnPlayerId, coopCooldowns: room.combatState?.coopCooldowns });
+      return;
     }
 
     saveRoomsToDisk();
@@ -573,6 +655,8 @@ app.post('/api/multiplayer/rooms/:code/action', (req, res) => {
     res.json({ success: true, room });
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'Action execution error' });
+  } finally {
+    roomActionLocks.delete(roomCode);
   }
 });
 

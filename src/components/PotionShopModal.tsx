@@ -20,6 +20,7 @@ export const POTION_SHOP_CATALOG: { itemId: string; basePrice: number }[] = [
   { itemId: 'mana_potion', basePrice: 20 },
   { itemId: 'greater_mana_potion', basePrice: 45 },
   { itemId: 'antidote', basePrice: 15 },
+  { itemId: 'purifying_salve', basePrice: 25 },
   { itemId: 'potion_strength', basePrice: 50 },
   { itemId: 'potion_iron_skin', basePrice: 50 },
   { itemId: 'phoenix_feather', basePrice: 60 },
