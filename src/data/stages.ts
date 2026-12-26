@@ -83,7 +83,7 @@ export const STAGE_REGISTRY: Record<string, StageDefinition> = {
         successOutcome: {
           narrativeEn: 'Cheered by your resolute voice, local bakers hand you fresh crusty bread and an herbal draught (+15 Village Rep).',
           narrativeTh: 'ชาวบ้านมีขวัญกำลังใจขึ้นอย่างเห็นได้ชัด แม่ค้านำขนมปังอบใหม่และยาบำรุงมามอบให้แก่ปาร์ตี้ของคุณ (+15 ชื่อเสียงชาวบ้าน)',
-          rewards: { xp: 50, items: ['potion_health'] },
+          rewards: { xp: 50, items: ['health_potion'] },
           factionEffects: [{ factionId: 'village', change: 15 }],
           worldStateEffects: { villageStatus: 'saved' }
         },
@@ -112,7 +112,7 @@ export const STAGE_REGISTRY: Record<string, StageDefinition> = {
         icon: '🧪',
         successOutcome: {
           narrativeEn: 'A faint blue vapor hovers over the cobblestones as you approach the apothecary gardens.',
-          narrativeTh: 'ละอองไอสีฟ้าจางๆ ลอยปกคลุมพื้นหินเมื่อคุณก้าวเข้าสู่สวนสมุนไพรของมิรา',
+          narrativeTh: 'ละอองไอสีฟ้าจางๆ ลอยปกคลุมพื้นหินเมื่อคุณก้าวเข้าสู่สวนสมุนไพรของเมอร์เทิล',
           nextStageId: 'stage_eldermoor_investigate_wells'
         }
       }
@@ -125,12 +125,12 @@ export const STAGE_REGISTRY: Record<string, StageDefinition> = {
     locationId: 'loc_eldermoor_wells',
     titleEn: 'Investigating the Tainted Wellspring',
     titleTh: 'สืบสวนบ่อน้ำและสายแร่เอเธอร์แปดเปื้อน',
-    descriptionEn: 'Mira the herbalist stands beside the stone bucket crank, weeping softly. The water drawn from thirty paces deep sparkles with violet crystalline sludge. The village livestock has begun falling violently ill.',
-    descriptionTh: 'มิรา นักสมุนไพรยืนอยู่ข้างรอกถังน้ำหินด้วยสีหน้ากังวล น้ำที่สาวขึ้นมาจากก้นบ่อลึกสามสิบก้าวมีตะกอนผลึกสีม่วงเปล่งแสงระยิบระยับ สัตว์เลี้ยงในคอกเริ่มล้มป่วยอย่างไม่ทราบสาเหตุ',
+    descriptionEn: 'Myrtle the herbalist stands beside the stone bucket crank, weeping softly. The water drawn from thirty paces deep sparkles with violet crystalline sludge. The village livestock has begun falling violently ill.',
+    descriptionTh: 'เมอร์เทิล นักสมุนไพรยืนอยู่ข้างรอกถังน้ำหินด้วยสีหน้ากังวล น้ำที่สาวขึ้นมาจากก้นบ่อลึกสามสิบก้าวมีตะกอนผลึกสีม่วงเปล่งแสงระยิบระยับ สัตว์เลี้ยงในคอกเริ่มล้มป่วยอย่างไม่ทราบสาเหตุ',
     stageType: 'investigation',
     background: 'eldermoor_village',
-    speakerEn: 'Mira the Herbalist',
-    speakerTh: 'มิรา นักสมุนไพร',
+    speakerEn: 'Myrtle the Herbalist',
+    speakerTh: 'เมอร์เทิล นักสมุนไพร',
     speakerPortrait: '🌿',
     bgmMood: 'mystery',
     objectivesEn: ['Examine the tainted water sample', 'Purify the well or trace the underground seepage'],
@@ -156,10 +156,10 @@ export const STAGE_REGISTRY: Record<string, StageDefinition> = {
           descriptionTh: 'ตรวจวัดคลื่นความถี่ของพิษผลึกที่แทรกซึมในน้ำ'
         },
         successOutcome: {
-          narrativeEn: 'Brilliant deduction! You isolate the contaminant as a corrupted residue from the Sunken Citadel. Mira crafts three concentrated antidotes with your guidance.',
-          narrativeTh: 'การวิเคราะห์ยอดเยี่ยม! คุณระบุได้ชัดเจนว่าเป็นเศษตะกอนพิษจากปราการซันเคน มิราจึงสามารถปรุงยาต้านพิษเข้มข้นได้สำเร็จ 3 ขวด',
+          narrativeEn: 'Brilliant deduction! You isolate the contaminant as a corrupted residue from the Sunken Citadel. Myrtle crafts three concentrated antidotes with your guidance.',
+          narrativeTh: 'การวิเคราะห์ยอดเยี่ยม! คุณระบุได้ชัดเจนว่าเป็นเศษตะกอนพิษจากปราการซันเคน เมอร์เทิลจึงสามารถปรุงยาต้านพิษเข้มข้นได้สำเร็จ 3 ขวด',
           nextStageId: 'stage_eldermoor_square',
-          rewards: { xp: 60, items: ['potion_antidote', 'potion_antidote'] },
+          rewards: { xp: 60, items: ['antidote', 'antidote'] },
           questProgress: {
             questId: 'main_missing_villagers',
             advanceStage: 1,
@@ -201,8 +201,8 @@ export const STAGE_REGISTRY: Record<string, StageDefinition> = {
         icon: '🔥',
         requiredCompanionId: 'morwenna',
         successOutcome: {
-          narrativeEn: 'Morwenna chants ancient hexes into the depths. Violet flames erupt and cleanse the basin. Mira gazes at her with a mix of awe and terror.',
-          narrativeTh: 'มอร์เวนนาสวดมนตร์โบราณ เปลวไฟสีม่วงลุกโชติช่วงเผาผลาญตะกอนผลึกจนน้ำกลับมาใสสะอาด มิรามองดูด้วยความทึ่งปนหวาดเกรง',
+          narrativeEn: 'Morwenna chants ancient hexes into the depths. Violet flames erupt and cleanse the basin. Myrtle gazes at her with a mix of awe and terror.',
+          narrativeTh: 'มอร์เวนนาสวดมนตร์โบราณ เปลวไฟสีม่วงลุกโชติช่วงเผาผลาญตะกอนผลึกจนน้ำกลับมาใสสะอาด เมอร์เทิลมองดูด้วยความทึ่งปนหวาดเกรง',
           rewards: { xp: 50 },
           companionEffects: [{ companionId: 'morwenna', relationshipChange: 15, dialogueEn: 'Childs play. But at least the sheep will live.', dialogueTh: 'เวทพื้นๆ... แต่อย่างน้อยแกะพวกนี้ก็คงไม่ตายแล้วล่ะ' }],
           worldStateEffects: { corruptionChange: -10 }
@@ -338,7 +338,7 @@ export const STAGE_REGISTRY: Record<string, StageDefinition> = {
         successOutcome: {
           narrativeEn: 'Dirk winks and hands you a phial of Wyvern Venom. He marks the secret pass to Black Hollow on your map (-15 Village, +25 Outlaws).',
           narrativeTh: 'เดิร์กยิ้มกริ่ม ส่งขวดยาพิษไวเวิร์นให้คุณ และขีดเขียนเส้นทางลับสู่หุบผาแบล็คฮอลโลว์ลงในแผนที่ (-15 ชาวบ้าน, +25 สมาคมเงามืด)',
-          rewards: { xp: 60, items: ['potion_poison_coating'] },
+          rewards: { xp: 60, items: ['potion_strength'] },
           factionEffects: [
             { factionId: 'village', change: -15 },
             { factionId: 'outlaws', change: 25 }
@@ -616,7 +616,7 @@ export const STAGE_REGISTRY: Record<string, StageDefinition> = {
         successOutcome: {
           narrativeEn: 'Tomas returns to his family in tears of joy. The whole village celebrates your heroism (+30 Village Rep).',
           narrativeTh: 'โทมัสได้กลับไปสู่อ้อมกอดของครอบครัวอย่างปลอดภัย ชาวบ้านเอลเดอร์มัวร์ต่างยกย่องความกล้าหาญของคุณ (+30 ชื่อเสียงชาวบ้าน)',
-          rewards: { xp: 100, gold: 50, items: ['potion_health', 'potion_health'] },
+          rewards: { xp: 100, gold: 50, items: ['health_potion', 'health_potion'] },
           factionEffects: [{ factionId: 'village', change: 30 }],
           worldStateEffects: {
             npcStatusUpdate: {
@@ -754,7 +754,7 @@ export const STAGE_REGISTRY: Record<string, StageDefinition> = {
         successOutcome: {
           narrativeEn: 'The Treant rumbles with deep satisfaction. He bestows the Ancient Bark Shield and opens the path northward to the Ancient Ruins!',
           narrativeTh: 'พฤกษาโบราณส่งเสียงคำรามด้วยความพึงพอใจ มอบโล่ไม้พฤกษาพันปีและเปิดเส้นทางลับขึ้นเหนือสู่ซากปรักหักพังแอสตราลิส!',
-          rewards: { xp: 150, gold: 80, items: ['shield_iron'] },
+          rewards: { xp: 150, gold: 80, items: ['iron_buckler'] },
           worldStateEffects: {
             unlockedLocationId: 'ancient_ruins',
             unlockedShortcutId: 'shortcut_ancient_ruins'
@@ -932,7 +932,7 @@ export const STAGE_REGISTRY: Record<string, StageDefinition> = {
         successOutcome: {
           narrativeEn: 'Keeper Orin presents a velvet coffer containing an enchanted Ring of Protection (+2 AC bonus).',
           narrativeTh: 'ผู้เฝ้าห้องนิรภัยมอบหีบกำมะหยี่บรรจุแหวนพิทักษ์มนตรา (+2 AC ป้องกันการโจมตี) ให้แก่คุณ',
-          rewards: { xp: 100, items: ['ring_protection'] },
+          rewards: { xp: 100, items: ['ring_of_protection'] },
           nextStageId: 'stage_guild_bounty_board'
         }
       }
@@ -1084,7 +1084,7 @@ export const STAGE_REGISTRY: Record<string, StageDefinition> = {
         successOutcome: {
           narrativeEn: 'Click. The tension release holds. You harvest two pots of unstable explosive grease (+2 Grenades)!',
           narrativeTh: 'กริ๊ก... กลไกปลดล็อคอย่างเงียบเชียบ คุณเก็บกู้ไหระเบิดน้ำมันดินมาได้ 2 ลูก!',
-          rewards: { xp: 80, items: ['potion_health'] },
+          rewards: { xp: 80, items: ['health_potion'] },
           nextStageId: 'stage_dungeon_flooded_corridor'
         },
         failureOutcome: {
@@ -1247,8 +1247,8 @@ export const STAGE_REGISTRY: Record<string, StageDefinition> = {
         icon: '🧠',
         hideIfConsumed: true,
         successOutcome: {
-          narrativeEn: 'Starlight streams into your mind. You now comprehend the weakness of the Hollow Warden and the secret of purifying the realm!',
-          narrativeTh: 'แสงดวงดาวหลั่งไหลเข้าสู่ห้วงคำนึง คุณล่วงรู้จุดอ่อนที่แท้จริงของผู้พิทักษ์กลวงเปล่าและวิธีชำระล้างแผ่นดิน!',
+          narrativeEn: 'Starlight streams into your mind. The last entry is a drawing of one star with a net around it, and a note: \"It is only a fire.\" Somebody has crossed the note out.',
+          narrativeTh: 'แสงดวงดาวหลั่งไหลเข้าสู่ห้วงคำนึง บันทึกหน้าสุดท้ายเป็นรูปดาวดวงหนึ่งมีตาข่ายล้อมรอบ กับข้อความว่า "มันก็แค่ไฟ" แล้วมีคนขีดฆ่าข้อความนั้นทิ้ง',
           rewards: { xp: 200, skillPoints: 1 },
           unlocks: { codex: ['codex_astralis_lore'] },
           worldStateEffects: {
@@ -1258,8 +1258,8 @@ export const STAGE_REGISTRY: Record<string, StageDefinition> = {
               titleTh: 'ปลดล็อกคลังความรู้แอสตราลิส',
               choiceEn: 'Communed with the celestial knowledge crystals.',
               choiceTh: 'เชื่อมต่อจิตกับผลึกบันทึกแห่งดวงดาว',
-              consequenceEn: 'Permanent insight into boss mechanics and ancient history.',
-              consequenceTh: 'ล่วงรู้ความลับของบอสและประวัติศาสตร์ที่สาบสูญ'
+              consequenceEn: 'You have seen how proud Astralis was, one page before the end.',
+              consequenceTh: 'คุณได้เห็นว่าแอสตราลิสเคยหยิ่งทะนงแค่ไหน ก่อนหน้าสุดท้ายเพียงหน้าเดียว'
             }
           }
         }
@@ -1347,7 +1347,7 @@ export const STAGE_REGISTRY: Record<string, StageDefinition> = {
         successOutcome: {
           narrativeEn: 'Click! The lock springs open. Sir Joshua drops to one knee and blesses your weapons with Radiant Holy Light (+Divine Smite effect)!',
           narrativeTh: 'กริ๊ก! แม่กุญแจดีดเปิดออก เซอร์โจชัวร์คุกเข่าลงและสวดอวยพรให้แก่อาวุธของปาร์ตี้ด้วยแสงศักดิ์สิทธิ์ (+โบนัสโจมตีธาตุแสงศักดิ์สิทธิ์)!',
-          rewards: { xp: 120, items: ['potion_health'] },
+          rewards: { xp: 120, items: ['health_potion'] },
           factionEffects: [{ factionId: 'guild', change: 25 }],
           nextStageId: 'stage_dungeon_inner_sanctum'
         },
@@ -1366,27 +1366,27 @@ export const STAGE_REGISTRY: Record<string, StageDefinition> = {
     id: 'stage_dungeon_inner_sanctum',
     regionId: 'sunken_dungeon',
     locationId: 'loc_dungeon_sanctum',
-    titleEn: 'The Inner Hollow Sanctum',
-    titleTh: 'โถงวิหารชั้นในสุดแห่งความว่างเปล่า',
-    descriptionEn: 'Pillars of black glass rise toward a vaulted ceiling veiled in dark lightning. At the center stands the Hollow Warden, blade wreathed in screaming violet souls.',
-    descriptionTh: 'เสาแก้วสีดำตั้งตระหง่านค้ำเพดานทรงโค้งที่มีสายฟ้าสีม่วงแล่นผ่าน ณ ใจกลางโถง ผู้พิทักษ์กลวงเปล่ายืนหยัด ดาบศึกในมือลุกโชนด้วยวิญญาณกรีดร้อง',
+    titleEn: 'The Gaoler\'s Furnace',
+    titleTh: 'เตาหลอมของผู้คุม',
+    descriptionEn: 'The lowest cell has no door, because nobody ever walked out of it. The prisoners used to feed the furnace here. When there were no more prisoners the furnace kept the fire, and the keys.',
+    descriptionTh: 'ห้องขังชั้นล่างสุดไม่มีประตู เพราะไม่เคยมีใครเดินออกมา นักโทษเคยต้องคอยเติมไฟให้เตาหลอมที่นี่ พอไม่เหลือนักโทษแล้ว เตาหลอมก็เก็บไฟไว้เอง พร้อมกับกุญแจทุกดอก',
     stageType: 'boss',
     background: 'boss_arena',
-    speakerEn: 'The Hollow Warden',
-    speakerTh: 'ผู้พิทักษ์กลวงเปล่า (Hollow Warden)',
+    speakerEn: 'The Gaoler',
+    speakerTh: 'ผู้คุม',
     speakerPortrait: '💀',
     bgmMood: 'boss',
     availableChoices: [
       {
         id: 'c_fight_warden',
-        textEn: '[Climactic Battle] Engage the Hollow Warden in mortal combat!',
-        textTh: '[ศึกตัดสินชะตากรรม] เข้าประจันหน้ากับผู้พิทักษ์กลวงเปล่า!',
+        textEn: 'Take the keys from it',
+        textTh: 'ชิงกุญแจจากมัน',
         icon: '⚔️',
         successOutcome: {
-          narrativeEn: 'You unsheathe your steel as the boss unleashes a bone-chilling battle roar!',
-          narrativeTh: 'คุณชักดาบขึ้นพร้อมกันทั้งปาร์ตี้ ขณะที่บอสคำรามก้องสะท้านปฐพี!',
+          narrativeEn: 'The furnace stands up. It has been waiting for somebody new to feed it.',
+          narrativeTh: 'เตาหลอมลุกขึ้นยืน มันรอคนใหม่มาเติมไฟให้อยู่นานแล้ว',
           combatEncounter: {
-            enemyId: 'hollow_warden',
+            enemyId: 'magma_fiend',
             onVictoryStageId: 'stage_eldermoor_festival_hall'
           }
         }
@@ -1448,23 +1448,23 @@ export const STAGE_REGISTRY: Record<string, StageDefinition> = {
     locationId: 'loc_scar_monolith',
     titleEn: 'The Abyssal Spire Core',
     titleTh: 'แกนกลางเสาผลึกศิลากลืนวิญญาณ',
-    descriptionEn: 'The kilometer-high violet needle pierces the clouds. Cultist zealots in obsidian robes kneel in worship around the pulsing epicenter of corruption.',
-    descriptionTh: 'เสาเข็มผลึกสีม่วงสูงเสียดฟ้าแทงทะลุม่านเมฆ นักบวชลัทธิคลั่งในชุดคลุมสีดำกำลังคุกเข่าสวดมนตร์รอบศูนย์กลางการแพร่กระจายความเสื่อมทราม',
+    descriptionEn: 'The kilometer-high violet needle pierces the clouds. Every miner who came here to cut it has become part of it, and it has begun to stand up.',
+    descriptionTh: 'เสาเข็มผลึกสีม่วงสูงเสียดฟ้าแทงทะลุม่านเมฆ คนงานทุกคนที่มาตัดผลึกจากมันกลายเป็นส่วนหนึ่งของมันไปหมดแล้ว และตอนนี้มันกำลังลุกขึ้นยืน',
     stageType: 'boss',
     background: 'crystal_grove',
-    speakerEn: 'Cult Archon Malakor',
-    speakerTh: 'อัครสาวกลัทธิ มาลาคอร์',
+    speakerEn: 'Narrator',
+    speakerTh: 'ผู้ดำเนินเรื่องราว',
     speakerPortrait: '🌑',
     bgmMood: 'boss',
     availableChoices: [
       {
         id: 'c_scar_shatter_spire',
-        textEn: '[Climactic Raid] Strike down Archon Malakor and shatter the continental beacon',
-        textTh: '[การบุกจู่โจมครั้งประวัติศาสตร์] สังหารมาลาคอร์และทำลายเสาส่งสัญญาณมืดระดับทวีป',
+        textEn: 'Break the needle before it learns to walk',
+        textTh: 'ทุบเสาผลึกก่อนที่มันจะเดินเป็น',
         icon: '⚔️',
         successOutcome: {
-          narrativeEn: 'Malakor roars with fanatic frenzy as dark lightning erupts from his staff!',
-          narrativeTh: 'มาลาคอร์คำรามด้วยความบ้าคลั่ง ขณะที่สายฟ้าสีดำระเบิดออกจากไม้เท้าของเขา!',
+          narrativeEn: 'A hand the size of a barn comes loose from the rock, then another.',
+          narrativeTh: 'มือขนาดเท่ายุ้งข้าวหลุดออกจากหิน แล้วก็ตามมาอีกข้าง',
           combatEncounter: {
             enemyId: 'corrupted_aether_colossus',
             onVictoryStageId: 'stage_eldermoor_festival_hall'
@@ -1572,7 +1572,7 @@ export const STAGE_REGISTRY: Record<string, StageDefinition> = {
         successOutcome: {
           narrativeEn: 'Lightning swirls into the bottle! You harvest an Overcharged Aether Battery (+100 XP, rare item)!',
           narrativeTh: 'สายฟ้าหมุนวนเข้าไปในขวดแก้ว! คุณเก็บเกี่ยวผลึกพลังงานเอเธอร์ประจุเต็มเปี่ยมได้สำเร็จ (+100 XP, ไอเทมหายาก)!',
-          rewards: { xp: 100, items: ['potion_mana'] },
+          rewards: { xp: 100, items: ['mana_potion'] },
           worldStateEffects: { aetherChange: 15 },
           nextStageId: 'stage_aetherwood_whispering_grove'
         },
@@ -1622,7 +1622,7 @@ export const STAGE_REGISTRY: Record<string, StageDefinition> = {
         failureOutcome: {
           narrativeEn: 'You bandage the ankle awkwardly, but he gives you a healing draft as thanks before limping away.',
           narrativeTh: 'คุณพันผ้าพันแผลอย่างทุลักทุเล แต่เขาก็มอบยารักษาแผลให้เป็นการตอบแทนก่อนจะกะเผลกจากไป',
-          rewards: { items: ['potion_health'] },
+          rewards: { items: ['health_potion'] },
           failForward: 'Fail-Forward: You gain medicine rewards without unlocking the cultist key.'
         }
       }

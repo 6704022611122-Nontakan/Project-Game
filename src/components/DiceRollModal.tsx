@@ -1,23 +1,29 @@
 import React, { useState, useEffect } from 'react';
-import { DiceRollRequest, DiceRollResult, AbilityScores, Language } from '../types/game';
+import { nameOf } from '../data/companyPowers';
+import { Portrait } from './Portrait';
+import { dressed } from '../art/dress';
+import { Companion, DiceRollRequest, DiceRollResult, Language, PlayerStats } from '../types/game';
 import { DiceEngine } from '../engine/diceEngine';
+import { isProficient, proficiencyBonus } from '../engine/rules';
+import { powerOf } from '../engine/powers';
 import { translations } from '../localization/translations';
 import { soundManager } from '../audio/audioManager';
 import { Dices, Sparkles, CheckCircle2, XCircle, AlertTriangle } from 'lucide-react';
 
 interface DiceRollModalProps {
   request: DiceRollRequest;
-  abilities: AbilityScores;
+  hero: PlayerStats;
   language: Language;
-  isHalflingLucky?: boolean;
-  onRollComplete: (result: DiceRollResult) => void;
+  /** Companions who could make this roll instead. */
+  team?: Companion[];
+  onRollComplete: (result: DiceRollResult, rollerId: string) => void;
 }
 
 export const DiceRollModal: React.FC<DiceRollModalProps> = ({
   request,
-  abilities,
+  hero: leader,
   language,
-  isHalflingLucky = false,
+  team = [],
   onRollComplete
 }) => {
   const t = translations[language];
@@ -25,9 +31,17 @@ export const DiceRollModal: React.FC<DiceRollModalProps> = ({
   const [displayNumber, setDisplayNumber] = useState<number | null>(null);
   const [result, setResult] = useState<DiceRollResult | null>(null);
 
-  const abilityScore = abilities[request.abilityKey] || 10;
+  const [rollerId, setRollerId] = useState('player');
+  const hero = team.find(c => c.id === rollerId) || leader;
+  const isHalflingLucky = hero.raceId === 'halfling' || !!powerOf(hero).lucky;
+  const bonusOf = (h: PlayerStats | Companion) => DiceEngine.getAbilityModifier(h.abilities[request.abilityKey] || 10) +
+    (isProficient(h.classId, request.abilityKey) ? proficiencyBonus(h.level) : 0) + (powerOf(h).checks?.[request.abilityKey] || 0);
+
+  const abilityScore = hero.abilities[request.abilityKey] || 10;
+  const proficiency = isProficient(hero.classId, request.abilityKey) ? proficiencyBonus(hero.level) : 0;
   const abilityMod = DiceEngine.getAbilityModifier(abilityScore);
-  const modString = DiceEngine.formatModifier(abilityMod);
+  const extra = powerOf(hero).checks?.[request.abilityKey] || 0;
+  const modString = DiceEngine.formatModifier(abilityMod + proficiency + extra);
 
   const abilityName = {
     str: t.abilityStr,
@@ -53,7 +67,7 @@ export const DiceRollModal: React.FC<DiceRollModalProps> = ({
         const finalResult = DiceEngine.rollD20(abilityScore, request.dc, {
           advantage: request.advantage,
           disadvantage: request.disadvantage,
-          proficiencyBonus: 2,
+          proficiencyBonus: proficiency + extra,
           isHalflingLucky
         });
         setDisplayNumber(finalResult.chosenRoll);
@@ -74,8 +88,8 @@ export const DiceRollModal: React.FC<DiceRollModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-fade-in select-none">
-      <div className="w-full max-w-md pixel-box-wood border-4 border-[#120803] p-5 sm:p-6 shadow-2xl flex flex-col items-center gap-4 text-center relative overflow-hidden">
+    <div className="fixed inset-0 z-50 flex overflow-y-auto p-4 bg-black/85 backdrop-blur-sm animate-fade-in select-none">
+      <div className="m-auto w-full max-w-md pixel-box-wood border-4 border-[#120803] p-5 sm:p-6 shadow-2xl flex flex-col items-center gap-4 text-center relative overflow-hidden">
         {/* Four Medieval Iron Corner Rivets */}
         <div className="pixel-rivet absolute top-2 left-2" />
         <div className="pixel-rivet absolute top-2 right-2" />
@@ -105,6 +119,30 @@ export const DiceRollModal: React.FC<DiceRollModalProps> = ({
             </span>
           </div>
         </div>
+
+        {team.length > 0 && !result && (
+          <div className="w-full flex flex-col gap-1.5">
+            <p className="text-sm text-stone-200">{language === 'th' ? 'ให้ใครทอย' : 'Who makes the roll?'}</p>
+            <div className="flex flex-wrap justify-center gap-1.5">
+              {[leader, ...team].map(h => (
+                <button key={h.id} type="button" disabled={isRolling} aria-pressed={hero.id === h.id} data-roller={h.id} onClick={() => { soundManager.playClick(); setRollerId(h.id); }}
+                  className={`flex items-center gap-1.5 pr-2.5 border-2 text-sm cursor-pointer ${hero.id === h.id ? 'border-amber-300 bg-[#4a2509] text-amber-50' : 'border-[#452814] bg-[#170c06] text-stone-200'}`}>
+                  <Portrait config={dressed(h)} fallback={h.portrait} size={34} />{h.id === 'player' ? h.name : nameOf(h.id)[language === 'th' ? 1 : 0]} <b className="tabular-nums">{DiceEngine.formatModifier(bonusOf(h))}</b>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <p className="text-xs text-stone-300">
+          {language === 'th' ? 'โบนัส' : 'Bonus'}: {DiceEngine.formatModifier(abilityMod)} {request.abilityKey.toUpperCase()}
+          {proficiency > 0
+            ? ` ${DiceEngine.formatModifier(proficiency)} ${language === 'th' ? 'ความชำนาญของอาชีพ' : 'class proficiency'}`
+            : ` (${language === 'th' ? 'อาชีพนี้ไม่ชำนาญด้านนี้' : 'not proficient'})`}
+          {extra !== 0 && ` ${DiceEngine.formatModifier(extra)} ${language === 'th' ? 'ของสวมใส่และตัวตน' : 'gear and character'}`}
+          {' • '}
+          {language === 'th' ? 'ต้องทอยได้' : 'You need'} {Math.max(2, Math.min(20, request.dc - abilityMod - proficiency - extra))}{language === 'th' ? ' ขึ้นไป' : ' or more'}
+        </p>
 
         {/* Advantage / Disadvantage Notice */}
         {request.advantage && (
@@ -375,7 +413,7 @@ export const DiceRollModal: React.FC<DiceRollModalProps> = ({
             <button
               onClick={() => {
                 soundManager.playClick();
-                onRollComplete(result);
+                onRollComplete(result, hero.id);
               }}
               className="w-full pixel-btn-gold py-3 text-xs sm:text-sm font-pixel font-bold tracking-wider uppercase cursor-pointer flex items-center justify-center gap-2"
             >

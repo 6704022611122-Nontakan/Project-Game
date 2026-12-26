@@ -89,9 +89,9 @@ export const DETAILED_WORLD_REGIONS: Record<string, DetailedWorldRegion> = {
         id: 'loc_eldermoor_wells',
         regionId: 'eldermoor',
         nameEn: 'Apothecary & Eastern Wellspring',
-        nameTh: 'เรือนสมุนไพรมิรา & บ่อน้ำตะวันออก',
+        nameTh: 'เรือนสมุนไพรเมอร์เทิล & บ่อน้ำตะวันออก',
         descEn: 'Ancient crystal-clear spring now showing faint signs of cerulean luminescence.',
-        descTh: 'บ่อน้ำโบราณที่เริ่มมีประกายแสงสีครามเร้นลับและเรือนสมุนไพรของมิรา',
+        descTh: 'บ่อน้ำโบราณที่เริ่มมีประกายแสงสีครามเร้นลับและเรือนสมุนไพรของเมอร์เทิล',
         icon: '🧪',
         dangerLevel: 2,
         stageIds: ['stage_eldermoor_investigate_wells']
@@ -425,10 +425,10 @@ export const DETAILED_WORLD_REGIONS: Record<string, DetailedWorldRegion> = {
       {
         id: 'loc_dungeon_sanctum',
         regionId: 'sunken_dungeon',
-        nameEn: 'The Inner Hollow Sanctum',
-        nameTh: 'วิหารชั้นในสุดแห่งความว่างเปล่า',
-        descEn: 'The pulsating central chamber where the Hollow Warden communes with the Abyss.',
-        descTh: 'โถงวิหารแกนกลางที่ผู้พิทักษ์กลวงเปล่าทำการเชื่อมต่อกับมิติอเวจี',
+        nameEn: 'The Gaoler\'s Furnace',
+        nameTh: 'เตาหลอมของผู้คุม',
+        descEn: 'The lowest cell. The fire in it has never needed anybody.',
+        descTh: 'ห้องขังชั้นล่างสุด ไฟในนั้นไม่เคยต้องการให้ใครเติม',
         icon: '👁️',
         dangerLevel: 5,
         stageIds: ['stage_dungeon_inner_sanctum']

@@ -1,19 +1,29 @@
 import React from 'react';
-import { Quest, Language } from '../types/game';
+import { GameSaveData, Quest, Language } from '../types/game';
+import { storyJournal } from '../data/storyJournal';
 import { translations } from '../localization/translations';
 import { soundManager } from '../audio/audioManager';
 import { X, Scroll, CheckCircle2, Clock, Award, Sparkles } from 'lucide-react';
 import { handleModalWheel } from '../utils/scrollHelper';
 
 interface QuestModalProps {
+  gameState: GameSaveData;
   quests: Record<string, Quest>;
   language: Language;
   onClose: () => void;
 }
 
-export const QuestModal: React.FC<QuestModalProps> = ({ quests, language, onClose }) => {
+export const QuestModal: React.FC<QuestModalProps> = ({ gameState, quests, language, onClose }) => {
   const t = translations[language];
-  const questList = Object.values(quests);
+  const isTh = language === 'th';
+  const journal = storyJournal(gameState, isTh ? 'th' : 'en');
+  // The main story is told by the journal above; the list shows everything else that has been started.
+  const questList = Object.values(quests).filter(q => !q.isMainQuest && q.status !== 'not_started');
+  const sections: [string, string[]][] = [
+    [isTh ? 'เรื่องที่ผ่านมา' : 'So far', journal.past],
+    [isTh ? 'เบาะแสที่รู้แล้ว' : 'What you have noticed', journal.clues],
+    [isTh ? 'เรื่องที่ยังค้างอยู่' : 'Left undone', journal.loose]
+  ];
 
   return (
     <div 
@@ -47,11 +57,18 @@ export const QuestModal: React.FC<QuestModalProps> = ({ quests, language, onClos
 
         {/* Quest List */}
         <div className="p-4 sm:p-6 flex-1 min-h-0 overflow-y-auto flex flex-col gap-4 touch-scroll overscroll-contain bg-[#140b06]">
-          {questList.length === 0 ? (
-            <div className="text-center py-10 text-stone-500 text-xs font-pixel">
-              {language === 'th' ? 'ยังไม่มีภารกิจในขณะนี้' : 'No active quests in your journal.'}
-            </div>
-          ) : (
+          <section data-journal className="p-4 sm:p-5 bg-[#1a0f07] border-2 border-amber-500/80 flex flex-col gap-4 text-sm leading-relaxed font-['Noto_Sans_Thai',sans-serif]">
+            <p className="text-base text-amber-100"><span className="font-bold text-amber-400">{isTh ? 'ตอนนี้: ' : 'Now: '}</span>{journal.goal}</p>
+            {sections.filter(([, lines]) => lines.length).map(([title, lines]) => (
+              <div key={title}>
+                <h3 className="font-bold text-amber-300 mb-1.5">{title}</h3>
+                <ul className="flex flex-col gap-1.5 text-stone-200">
+                  {lines.map(l => <li key={l} className="pl-3 border-l-2 border-[#5c371d]">{l}</li>)}
+                </ul>
+              </div>
+            ))}
+          </section>
+          {(
             questList.map(quest => {
               const title = language === 'th' ? quest.titleTh : quest.titleEn;
               const desc = language === 'th' ? quest.descTh : quest.descEn;
@@ -148,13 +165,8 @@ export const QuestModal: React.FC<QuestModalProps> = ({ quests, language, onClos
                   )}
 
                   {/* Chosen Branch & Persistent Consequence */}
-                  {(quest.chosenBranch || quest.consequenceEn) && (
+                  {quest.consequenceEn && (
                     <div className="bg-[#26140a] p-2.5 border border-[#5c371d] text-xs flex flex-col gap-1">
-                      {quest.chosenBranch && (
-                        <div className="text-[11px] text-amber-300 font-pixel">
-                          ✦ {language === 'th' ? `แนวทางที่เลือก: ${quest.chosenBranch}` : `Path chosen: ${quest.chosenBranch}`}
-                        </div>
-                      )}
                       {quest.consequenceEn && (
                         <div className="text-[11px] text-amber-200/90 italic font-['Noto_Sans_Thai',sans-serif]">
                           📜 {language === 'th' ? quest.consequenceTh : quest.consequenceEn}

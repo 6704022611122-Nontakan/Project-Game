@@ -1,8 +1,19 @@
 import React, { useState } from 'react';
+import { StoryStage } from './StoryStage';
+import { Portrait } from './Portrait';
 import { StoryNode, StoryChoice, Language, GameSaveData } from '../types/game';
 import { translations } from '../localization/translations';
 import { Sparkles, Dices, Swords, MessageSquare, ArrowRight, Compass } from 'lucide-react';
+import { storyJournal } from '../data/storyJournal';
 import { soundManager } from '../audio/audioManager';
+
+const GROUPS: Record<NonNullable<StoryChoice['group']>, [en: string, th: string]> = {
+  story: ['The story', 'เรื่องหลัก'],
+  side: ['Things to do', 'เรื่องอื่นที่น่าไปดู'],
+  people: ['People', 'ผู้คน'],
+  places: ['Shops and roads', 'ร้านค้าและการเดินทาง'],
+  self: ['Yourself', 'ฝึกฝนตัวเอง']
+};
 
 interface StoryViewProps {
   currentNode: StoryNode;
@@ -27,7 +38,11 @@ export const StoryView: React.FC<StoryViewProps> = ({
 }) => {
   const t = translations[language];
 
-  const narration = language === 'th' ? currentNode.narrationTh : currentNode.narrationEn;
+  const retold = currentNode.retold?.find(r => r.when(gameState));
+  const narration = retold ? (language === 'th' ? retold.th : retold.en) : language === 'th' ? currentNode.narrationTh : currentNode.narrationEn;
+  // Paragraphs that only appear because of something the player did earlier
+  const echoes = (currentNode.echoes || []).filter(e => e.when(gameState)).map(e => (language === 'th' ? e.th : e.en));
+  const look = currentNode.later?.when(gameState) ? currentNode.later : currentNode;
   const sceneName = language === 'th' ? currentNode.sceneNameTh : currentNode.sceneNameEn;
   const speaker = language === 'th' ? (currentNode.speakerTh || t.dmNarrator) : (currentNode.speakerEn || t.dmNarrator);
 
@@ -72,76 +87,55 @@ export const StoryView: React.FC<StoryViewProps> = ({
         },
         {
           id: 'fallback_enter_tavern',
-          textEn: '✦ Enter the Gilded Gryphon Tavern',
-          textTh: '✦ เข้าสู่โรงเตี๊ยมกริฟฟอนทองคำ',
+          textEn: '✦ Enter the Hearthfire Inn',
+          textTh: '✦ เข้าสู่โรงเตี๊ยมไฟอุ่น',
           type: 'narrative',
-          nextNodeId: 'eldermoor_tavern',
+          nextNodeId: 'hearthfire_inn',
           tag: 'Rest & Rumors'
         }
       );
     }
   }
 
-  const displayedChoices = validChoices.length > 0 ? validChoices : fallbackChoices;
+  const available = validChoices.length > 0 ? validChoices : fallbackChoices;
+  // A long list (the village square) is sorted under headings; scenes keep the order they were written in.
+  const isGrouped = available.some(c => c.group);
+  const order = Object.keys(GROUPS);
+  const displayedChoices = isGrouped ? [...available].sort((a, b) => order.indexOf(a.group || 'side') - order.indexOf(b.group || 'side')) : available;
+  const goal = isGrouped ? storyJournal(gameState, language === 'th' ? 'th' : 'en').goal : null;
 
   return (
-    <div className="relative z-10 w-full max-w-4xl mx-auto flex flex-col gap-4 py-4 px-3 sm:px-6 select-none">
-      {/* Scene Location Banner - Medieval Engraved Wood Plaque */}
-      <div className="pixel-box-wood flex items-center justify-between px-4 py-2 relative">
-        <div className="pixel-rivet absolute -top-1 -left-1" />
-        <div className="pixel-rivet absolute -top-1 -right-1" />
-        <div className="pixel-rivet absolute -bottom-1 -left-1" />
-        <div className="pixel-rivet absolute -bottom-1 -right-1" />
+    <div data-node={currentNode.id} className="relative z-10 w-full max-w-4xl mx-auto shrink-0 flex flex-col gap-3 py-2 px-1 sm:px-6 select-none">
+      <StoryStage
+        key={currentNode.id}
+        background={look.background}
+        weather={look.weather}
+        speaker={currentNode.speakerEn}
+        guest={currentNode.guest}
+        player={gameState.player}
+        party={gameState.party}
+        realm={gameState.realm}
+        title={sceneName}
+        subtitle={language === 'th' ? `บทที่ ${currentNode.chapter}` : `Chapter ${currentNode.chapter}`}
+      />
 
-        <div className="flex items-center gap-2.5 text-xs text-amber-200">
-          <Compass className="w-4 h-4 text-amber-400 animate-spin-slow shrink-0" />
-          <span className="font-pixel text-[11px] font-bold tracking-wider uppercase">
-            {language === 'th' ? `องก์ที่ ${currentNode.act} • ตอนที่ ${currentNode.chapter}` : `Act ${currentNode.act} • Chapter ${currentNode.chapter}`}
-          </span>
-          <span className="text-amber-600 font-pixel">◆</span>
-          <span className="text-stone-300 font-pixel text-xs">{sceneName}</span>
-        </div>
-      </div>
-
-      {/* Main RPG Dialogue & Narration Window: Heavy Wooden Frame + Parchment Interior */}
-      <div className="pixel-box-wood p-5 sm:p-7 shadow-2xl relative overflow-hidden border-4 border-[#140b05]">
-        <div className="pixel-rivet absolute top-2.5 left-2.5" />
-        <div className="pixel-rivet absolute top-2.5 right-2.5" />
-        <div className="pixel-rivet absolute bottom-2.5 left-2.5" />
-        <div className="pixel-rivet absolute bottom-2.5 right-2.5" />
-
-        {/* Decorative corner rune */}
-        <div className="absolute top-2 right-4 text-amber-500/10 text-5xl font-serif select-none pointer-events-none">
-          ⚔️
-        </div>
-
-        {/* Speaker Nameplate & Portrait Badge */}
-        <div className="flex items-center gap-3.5 mb-5 pb-3 border-b-2 border-[#3d2414]">
-          <div className="w-14 h-14 bg-[#140a04] border-2 border-[#663b1b] flex items-center justify-center text-3xl shadow-[inset_0_2px_4px_rgba(0,0,0,0.8)] shrink-0 relative">
-            <div className="pixel-rivet absolute -top-1 -left-1 scale-75" />
-            <div className="pixel-rivet absolute -top-1 -right-1 scale-75" />
-            <div className="pixel-rivet absolute -bottom-1 -left-1 scale-75" />
-            <div className="pixel-rivet absolute -bottom-1 -right-1 scale-75" />
-            <span className="drop-shadow">{currentNode.speakerPortrait || '📜'}</span>
-          </div>
-
-          <div>
-            <div className="inline-block px-2.5 py-0.5 bg-[#361c0c] border border-[#78421c] text-xs uppercase tracking-wider text-amber-300 font-bold font-pixel shadow">
-              {speaker}
-            </div>
-            <div className="text-[10px] text-amber-400/70 font-pixel mt-1 flex items-center gap-1">
-              <span>✦</span>
-              <span>{language === 'th' ? 'เรื่องราวกำลังดำเนิน...' : 'The chronicle unfolds...'}</span>
-            </div>
-          </div>
+      {/* Main RPG Dialogue & Narration Window */}
+      <div className="pixel-box-wood p-4 sm:p-6 shadow-2xl relative overflow-hidden border-4 border-[#140b05]">
+        <div className="flex items-center gap-3 mb-4 pb-3 border-b-2 border-[#3d2414]">
+          <Portrait speaker={currentNode.speakerEn} fallback={currentNode.speakerPortrait || '📜'} size={84} />
+          <div className="text-base sm:text-lg font-bold text-amber-300">{speaker}</div>
         </div>
 
         {/* Narration Text Content on Parchment Tone */}
         <div className="text-amber-100 text-base sm:text-lg leading-relaxed space-y-3.5 font-normal font-['Noto_Sans_Thai',sans-serif] text-left">
-          {narration.split('\n\n').map((paragraph, idx) => (
-            <p key={idx} className="first-letter:text-2xl first-letter:font-bold first-letter:text-amber-300 first-letter:font-pixel">
-              {paragraph}
+          {narration.split('\n\n').map((paragraph, idx) => <p key={idx}>{paragraph}</p>)}
+          {goal && (
+            <p className="px-3 py-2 bg-[#140b05] border-2 border-amber-600 text-amber-200 text-base">
+              <span className="font-bold text-amber-400">{language === 'th' ? 'ตอนนี้: ' : 'Now: '}</span>{goal}
             </p>
+          )}
+          {echoes.map((line, idx) => (
+            <p key={`echo-${idx}`} className="pl-3 border-l-4 border-cyan-700 text-cyan-50">{line}</p>
           ))}
         </div>
 
@@ -196,24 +190,29 @@ export const StoryView: React.FC<StoryViewProps> = ({
         {/* Available Choice Buttons - Handcrafted Wooden Plaques with Iron Trim */}
         <div className="grid grid-cols-1 gap-2.5">
           {displayedChoices.length > 0 ? (
-            displayedChoices.map((choice) => {
+            displayedChoices.map((choice, index) => {
+              const group = choice.group || 'side';
+              const heading = isGrouped && group !== (displayedChoices[index - 1]?.group || (index ? 'side' : '')) ? GROUPS[group] : null;
               const text = language === 'th' ? choice.textTh : choice.textEn;
               const isRoll = choice.type === 'roll';
               const isCombat = choice.type === 'combat';
               const isShop = choice.type === 'shop' || choice.type === 'tavern_menu';
               const isFallback = choice.id.startsWith('fallback_');
+              const locked = choice.lockedReason?.(gameState);
 
               return (
+                <React.Fragment key={choice.id}>
+                {heading && <h3 className="mt-2 px-1 text-sm font-bold text-amber-300 font-pixel">{heading[language === 'th' ? 1 : 0]}</h3>}
                 <button
-                  key={choice.id}
-                  disabled={isProcessing}
+                  data-choice={choice.id}
+                  disabled={isProcessing || !!locked}
                   onClick={() => {
                     soundManager.playClick();
                     onSelectChoice(choice);
                   }}
                   className={`pixel-btn group relative text-left p-3.5 sm:p-4 border-2 border-black transition-all flex items-center justify-between gap-3 ${
-                    isProcessing
-                      ? 'bg-stone-900/60 text-stone-500 cursor-not-allowed'
+                    isProcessing || locked
+                      ? 'bg-stone-900/80 text-stone-500 cursor-not-allowed'
                       : isFallback
                       ? 'bg-gradient-to-r from-amber-950 to-stone-900 border-amber-500 text-amber-200'
                       : isCombat
@@ -238,6 +237,7 @@ export const StoryView: React.FC<StoryViewProps> = ({
                     </span>
                     <span className="text-sm sm:text-base font-medium leading-snug font-['Noto_Sans_Thai',sans-serif]">
                       {text}
+                      {locked && <span className="block text-xs text-amber-500/90 mt-1">🔒 {language === 'th' ? locked.th : locked.en}</span>}
                     </span>
                   </div>
 
@@ -247,6 +247,7 @@ export const StoryView: React.FC<StoryViewProps> = ({
                     </span>
                   )}
                 </button>
+                </React.Fragment>
               );
             })
           ) : (

@@ -268,7 +268,7 @@ export class StageEngine {
           ...nextState.player,
           statusEffects: StatusEffectEngine.addStatusEffect(
             { statusEffects: [...currentEffects] },
-            { type: statusType, duration: 3, power: 10 }
+            { type: statusType, duration: 3, power: 3 }
           )
         };
         toasts.push(language === 'th' ? `⚠️ ติดสถานะ ${statusType}` : `⚠️ Inflicted with ${statusType}`);

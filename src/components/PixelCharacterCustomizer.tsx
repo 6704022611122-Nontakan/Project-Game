@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { Portrait } from './Portrait';
 import { PixelCharacterConfig, ExpandedClassId } from '../types/game';
 import { PixelCharacterRenderer } from './PixelCharacterRenderer';
 import { soundManager } from '../audio/audioManager';
@@ -6,6 +7,8 @@ import { Dices, Lock } from 'lucide-react';
 
 interface PixelCharacterCustomizerProps {
   config: PixelCharacterConfig;
+  /** The same person with the gear they start with. */
+  shown?: PixelCharacterConfig;
   onChange: (newConfig: PixelCharacterConfig) => void;
   language: 'th' | 'en';
   classId?: ExpandedClassId;
@@ -35,8 +38,14 @@ export const PRESET_OPTIONS = [
   { id: 'goblin', nameEn: 'Wild Goblin', nameTh: 'ก็อบลินนักรบ', icon: '🧌', held: 'battleaxe', head: 'none', outfit: 'barbarian_fur', hair: 'wild', skin: '#65a30d', hairC: '#1c1917' }
 ];
 
+const EYE_COLORS = ['#6a4a2a', '#4a7a9a', '#3a8a5a', '#8a6ac8', '#b03a4a', '#c8a03a'];
+const HAIR_STYLES: { id: PixelCharacterConfig['hairStyle']; th: string; en: string }[] = [
+  { id: 'short', th: 'สั้น', en: 'Short' }, { id: 'ponytail', th: 'หางม้า', en: 'Ponytail' }, { id: 'wild', th: 'ยุ่งฟู', en: 'Wild' },
+  { id: 'beard_long', th: 'เครายาว', en: 'Long beard' }, { id: 'beard_braided', th: 'เคราถัก', en: 'Braided beard' }, { id: 'bald', th: 'ไม่มีผม', en: 'Bald' }
+];
+
 export const PixelCharacterCustomizer: React.FC<PixelCharacterCustomizerProps> = ({
-  config,
+  config, shown,
   onChange,
   language,
   classId
@@ -61,6 +70,7 @@ export const PixelCharacterCustomizer: React.FC<PixelCharacterCustomizerProps> =
       : (p.held as any);
 
     onChange({
+      ...config,
       presetId: p.id as any,
       heldItem: validHeld,
       headwear: p.head as any,
@@ -83,6 +93,9 @@ export const PixelCharacterCustomizer: React.FC<PixelCharacterCustomizerProps> =
       : (randomPreset.held as any);
 
     onChange({
+      ...config,
+      soft: Math.random() < 0.5,
+      eyes: EYE_COLORS[Math.floor(Math.random() * EYE_COLORS.length)],
       presetId: randomPreset.id as any,
       heldItem: validHeld,
       headwear: randomPreset.head as any,
@@ -126,7 +139,7 @@ export const PixelCharacterCustomizer: React.FC<PixelCharacterCustomizerProps> =
       <div className="pixel-rivet absolute bottom-2 right-2" />
 
       {/* LEFT: Live Preview Canvas */}
-      <div className="lg:col-span-4 flex flex-col items-center justify-between p-4 bg-[#140b06] border-2 border-[#452814] relative overflow-hidden">
+      <div className="lg:col-span-4 flex flex-col items-center gap-2 p-4 bg-[#140b06] border-2 border-[#452814] relative overflow-hidden">
         <div className="relative z-10 text-center w-full">
           <div className="font-pixel text-[10px] text-amber-400 uppercase tracking-widest mb-1">
             {isTh ? '✦ แสดงผลโมเดลพิกเซล ✦' : '✦ LIVE PIXEL CANVAS ✦'}
@@ -137,10 +150,11 @@ export const PixelCharacterCustomizer: React.FC<PixelCharacterCustomizerProps> =
         </div>
 
         {/* Center Character Renderer */}
+        <Portrait config={config} size={150} className="my-2" />
         <div className="relative z-10 my-2 flex items-center justify-center p-4 bg-[#0d0603] border-2 border-[#3d1d0c] shadow-inner">
           <PixelCharacterRenderer
-            config={config}
-            size={140}
+            config={shown || config}
+            size={110}
             animate={true}
           />
         </div>
@@ -298,6 +312,46 @@ export const PixelCharacterCustomizer: React.FC<PixelCharacterCustomizerProps> =
         </div>
 
         {/* 5. Palette (Skin & Hair Color) */}
+        {/* Hair and face */}
+        <div>
+          <span className="text-sm text-amber-300 block mb-2">{isTh ? 'ทรงผมและเครา' : 'Hair and beard'}</span>
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+            {HAIR_STYLES.map(h => (
+              <button key={h.id} type="button" aria-pressed={config.hairStyle === h.id}
+                onClick={() => { soundManager.playClick(); onChange({ ...config, hairStyle: h.id }); }}
+                className={`py-2 px-1 border-2 text-xs cursor-pointer ${config.hairStyle === h.id ? 'bg-amber-600 text-stone-950 border-amber-300 font-bold' : 'bg-[#140b06] text-stone-200 border-[#452814] hover:border-amber-500'}`}>
+                {isTh ? h.th : h.en}
+              </button>
+            ))}
+          </div>
+          {config.headwear !== 'none' && <p className="text-xs text-stone-300 mt-1.5">{isTh ? 'หมวกบางแบบจะบังทรงผม' : 'Some headgear hides the hair'}</p>}
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <span className="text-sm text-amber-300 block mb-2">{isTh ? 'โครงหน้า' : 'Face'}</span>
+            <div className="grid grid-cols-2 gap-2">
+              {[false, true].map(soft => (
+                <button key={String(soft)} type="button" aria-pressed={!!config.soft === soft}
+                  onClick={() => { soundManager.playClick(); onChange({ ...config, soft }); }}
+                  className={`py-2 border-2 text-xs cursor-pointer ${!!config.soft === soft ? 'bg-amber-600 text-stone-950 border-amber-300 font-bold' : 'bg-[#140b06] text-stone-200 border-[#452814] hover:border-amber-500'}`}>
+                  {soft ? (isTh ? 'ละมุน' : 'Soft') : (isTh ? 'คมเข้ม' : 'Sharp')}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <span className="text-sm text-amber-300 block mb-2">{isTh ? 'สีตา' : 'Eyes'}</span>
+            <div className="flex items-center gap-2">
+              {EYE_COLORS.map(c => (
+                <button key={c} type="button" aria-label={c} aria-pressed={config.eyes === c}
+                  onClick={() => { soundManager.playClick(); onChange({ ...config, eyes: c }); }}
+                  style={{ backgroundColor: c }}
+                  className={`w-7 h-7 border-2 border-black cursor-pointer ${config.eyes === c ? 'ring-2 ring-amber-400 scale-110' : ''}`} />
+              ))}
+            </div>
+          </div>
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
           {/* Skin Tone */}
           <div>

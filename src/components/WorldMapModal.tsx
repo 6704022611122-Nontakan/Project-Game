@@ -14,6 +14,8 @@ import {
 } from '../data/worldLocations';
 import { FACTIONS } from '../data/factions';
 import { translations } from '../localization/translations';
+import { WorldMapCanvas } from './WorldMapCanvas';
+import { STAGE_REGISTRY } from '../data/stages';
 import { soundManager } from '../audio/audioManager';
 import { WorldStateEngine } from '../engine/worldStateEngine';
 import { handleModalWheel } from '../utils/scrollHelper';
@@ -73,6 +75,7 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
   const factionPerks = WorldStateEngine.getFactionPerks(gameState.reputation);
 
   const expState = ws.explorationState!;
+  const currentRegionId = (gameState.activeStageId && STAGE_REGISTRY[gameState.activeStageId]?.regionId) || 'eldermoor';
   const journal = ws.investigationJournal!;
   const eventChains = ws.worldEventChains || [];
   const factionDiplomacy = ws.factionDiplomacy || {};
@@ -238,68 +241,17 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
           {activeTab === 'map' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 h-full">
               {/* Interactive Visual Map Canvas (7 cols) */}
-              <div className="lg:col-span-7 relative min-h-[400px] bg-[#080d1a] border-2 border-[#452814] p-4 overflow-hidden flex items-center justify-center shadow-inner">
-                {/* Vintage map grid lines */}
-                <div className="absolute inset-0 bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:24px_24px] opacity-40 pointer-events-none" />
-
-                {/* Compass rose */}
-                <div className="absolute top-3 right-3 opacity-25 pointer-events-none">
-                  <Compass className="w-20 h-20 text-amber-500 animate-spin-slow" />
-                </div>
-
-                {/* Region Nodes */}
-                {Object.values(DETAILED_WORLD_REGIONS).map(region => {
-                  const isUnlocked = isRegionUnlocked(region.id, gameState);
-                  const isSelected = selectedRegion.id === region.id;
-                  const expPct = expState.regionExplorationPct[region.id] || 0;
-                  const hasActiveEvents = ws.activeEvents.some(e => e.affectedRegionId === region.id && e.active);
-
-                  return (
-                    <button
-                      key={region.id}
-                      onClick={() => {
-                        soundManager.playClick();
-                        setSelectedRegionId(region.id);
-                      }}
-                      className={`absolute -translate-x-1/2 -translate-y-1/2 p-2 border-2 transition-all duration-200 flex flex-col items-center gap-1 group shadow-2xl cursor-pointer ${
-                        isSelected
-                          ? 'border-amber-400 ring-2 ring-amber-400/50 scale-110 z-30 bg-[#2b170c]'
-                          : 'hover:scale-105 z-10 bg-[#120803]'
-                      } ${
-                        isUnlocked
-                          ? 'text-stone-100'
-                          : 'border-stone-800 text-stone-500 opacity-60'
-                      }`}
-                      style={{
-                        left: `${region.coordinates.x}%`,
-                        top: `${region.coordinates.y}%`,
-                        borderColor: isSelected ? '#f59e0b' : region.color
-                      }}
-                    >
-                      <div className="relative">
-                        <span className="text-2xl">{region.icon}</span>
-                        {!isUnlocked && (
-                          <div className="absolute -top-1 -right-1 bg-black/80 rounded p-0.5 text-stone-400">
-                            <Lock className="w-3 h-3 text-amber-500" />
-                          </div>
-                        )}
-                        {hasActiveEvents && (
-                          <div className="absolute -bottom-1 -right-1 bg-red-950/90 border border-red-500 rounded p-0.5 animate-pulse text-[10px]">
-                            ⚠️
-                          </div>
-                        )}
-                      </div>
-                      <span className="text-[10px] font-bold font-pixel whitespace-nowrap px-1.5 py-0.5 bg-black/90 border border-[#452814] text-stone-200">
-                        {isTh ? region.nameTh : region.nameEn}
-                      </span>
-                      {isUnlocked && (
-                        <span className="text-[8px] font-pixel px-1 bg-stone-900 border border-stone-700 text-cyan-300">
-                          {expPct}% {isTh ? 'สำรวจ' : 'explored'}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
+              <div className="lg:col-span-7 self-start border-4 border-[#2a180c] shadow-2xl">
+                <WorldMapCanvas
+                  gameState={gameState}
+                  language={language}
+                  selectedId={selectedRegion.id}
+                  currentId={currentRegionId}
+                  corruption={ws.corruptionLevel}
+                  exploredPct={expState.regionExplorationPct}
+                  troubled={new Set(ws.activeEvents.filter(e => e.active).map(e => e.affectedRegionId))}
+                  onSelect={setSelectedRegionId}
+                />
               </div>
 
               {/* Selected Region Detailed Inspector (5 cols) */}

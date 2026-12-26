@@ -52,10 +52,10 @@ export const FACTIONS: Record<string, FactionInfo> = {
     id: 'aether_cult',
     nameEn: 'The Corrupted Crystal Order',
     nameTh: 'ลัทธิผลึกทมิฬ (Aether Cult)',
-    descEn: 'Zealots who believe the corruption is the true evolution of life in Aetheria.',
-    descTh: 'กลุ่มคลั่งลัทธิที่เชื่อว่าความเสื่อมทรามคือวิวัฒนาการขั้นสูงสุดของสรรพชีวิต',
-    leaderEn: 'The Hollow Warden / Faceless Archon',
-    leaderTh: 'ผู้พิทักษ์กลวงเปล่า / อัครสาวกไร้หน้า',
+    descEn: 'People who each lost somebody, and who follow the one man who promised that it would stop.',
+    descTh: 'ผู้คนที่ต่างเสียใครสักคนไป และติดตามชายคนเดียวที่สัญญาว่าเรื่องแบบนั้นจะไม่เกิดขึ้นอีก',
+    leaderEn: 'Malakor',
+    leaderTh: 'มาลาคอร์',
     reputationKey: 'cult',
     icon: '🌑'
   }

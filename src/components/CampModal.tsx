@@ -1,13 +1,16 @@
 import React, { useState } from 'react';
-import { PlayerStats, Companion, Language, Item } from '../types/game';
+import { Portrait } from './Portrait';
+import { CampTalk, SmallTalk } from './CampTalk';
+import { PlayerStats, Companion, GameSaveData, Language, Item } from '../types/game';
 import { translations } from '../localization/translations';
 import { soundManager } from '../audio/audioManager';
 import { Flame, X, MessageSquare, Moon, Sparkles, HeartHandshake, Utensils, Heart, Droplet, Shield, BookOpen, BrainCircuit } from 'lucide-react';
 import { PixelItemRenderer } from './PixelItemRenderer';
 import { handleModalWheel } from '../utils/scrollHelper';
 import { CompanionIntelligenceEngine } from '../engine/companionIntelligenceEngine';
-import { COMPANION_TEMPLATES } from '../data/companions';
-import { CLASS_PERSONAL_QUEST_TEMPLATES } from '../data/personalQuests';
+import { RECIPES, Recipe } from '../data/itemsExtra';
+import { GAME_ITEMS } from '../data/items';
+import { itemEffects, itemName } from './ItemDetails';
 
 interface CampModalProps {
   player: PlayerStats;
@@ -16,9 +19,15 @@ interface CampModalProps {
   language: Language;
   onClose: () => void;
   onLongRest: () => void;
-  onCompanionChat: (companionId: string, replyType: 'supportive' | 'curious' | 'stern') => void;
+  canLongRest: boolean;
+  onShortRest: () => void;
+  shortRestsLeft: number;
+  gameState: GameSaveData;
+  onTalk: (id: string, reply: number) => void;
+  onCompanionChat: (companionId: string, replyType: SmallTalk) => void;
   onShareFood?: (companionId: string, item: Item) => void;
   onReviveCompanion?: (companionId: string) => void;
+  onCraft?: (recipe: Recipe) => void;
 }
 
 export const CampModal: React.FC<CampModalProps> = ({
@@ -28,22 +37,25 @@ export const CampModal: React.FC<CampModalProps> = ({
   language,
   onClose,
   onLongRest,
+  canLongRest,
+  onShortRest,
+  shortRestsLeft,
+  gameState,
+  onTalk,
   onCompanionChat,
   onShareFood,
-  onReviveCompanion
+  onReviveCompanion,
+  onCraft
 }) => {
   const t = translations[language];
   const [selectedCompanionId, setSelectedCompanionId] = useState<string | null>(party[0]?.id || null);
   const [hasRested, setHasRested] = useState(false);
   const [sharedFoodToast, setSharedFoodToast] = useState<string | null>(null);
-  const [companionReply, setCompanionReply] = useState<{ textEn: string; textTh: string; type: string } | null>(null);
 
   const activeCompanion = party.find(c => c.id === selectedCompanionId) || party[0];
 
   const handleSelectCompanion = (id: string) => {
-    soundManager.playClick();
     setSelectedCompanionId(id);
-    setCompanionReply(null);
   };
 
   const handleRest = () => {
@@ -73,16 +85,10 @@ export const CampModal: React.FC<CampModalProps> = ({
     setTimeout(() => setSharedFoodToast(null), 3500);
   };
 
-  const handleChat = (replyType: 'supportive' | 'curious' | 'stern') => {
-    if (!activeCompanion) return;
-    soundManager.playClick();
-    onCompanionChat(activeCompanion.id, replyType);
-    const bondingResult = CompanionIntelligenceEngine.recordCampBonding(activeCompanion, replyType, player.name);
-    setCompanionReply({
-      textEn: bondingResult.responseEn,
-      textTh: bondingResult.responseTh,
-      type: replyType
-    });
+  const handleSmallTalk = (c: Companion, kind: SmallTalk) => {
+    const said = CompanionIntelligenceEngine.recordCampBonding(c, kind, player.name);
+    onCompanionChat(c.id, kind);
+    return { en: said.responseEn, th: said.responseTh };
   };
 
   // Default campfire idle dialogue for all 9 companions, reflecting on recent memories if present
@@ -221,19 +227,61 @@ export const CampModal: React.FC<CampModalProps> = ({
               </div>
             </div>
 
-            <button
-              disabled={hasRested}
-              onClick={handleRest}
-              className={`py-2.5 px-5 rounded-xl font-bold text-xs shadow-md transition flex items-center gap-1.5 cursor-pointer ${
-                hasRested
-                  ? 'bg-slate-900 border border-slate-700 text-slate-500 cursor-not-allowed'
-                  : 'bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 text-slate-950 shadow-[0_0_15px_#f59e0b]'
-              }`}
-            >
-              <Sparkles className="w-4 h-4" />
-              <span>{hasRested ? (language === 'th' ? 'พักแรมเรียบร้อยแล้ว ✓' : 'Rested Successfully ✓') : (language === 'th' ? 'เริ่มพักแรมยาว' : 'Take Long Rest')}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={shortRestsLeft <= 0}
+                onClick={() => { soundManager.playHeal(); onShortRest(); }}
+                className="py-2.5 px-4 font-bold text-xs bg-stone-800 hover:bg-stone-700 border-2 border-amber-800 text-amber-100 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                🔥 {language === 'th' ? `พักสั้น (เหลือ ${shortRestsLeft} ครั้ง)` : `Short rest (${shortRestsLeft} left)`}
+              </button>
+              <button
+                type="button"
+                disabled={hasRested || !canLongRest}
+                onClick={handleRest}
+                className="py-2.5 px-4 font-bold text-xs bg-amber-600 hover:bg-amber-500 border-2 border-black text-stone-950 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                {hasRested
+                  ? (language === 'th' ? 'พักแรมแล้ว ✓' : 'Rested ✓')
+                  : canLongRest
+                  ? (language === 'th' ? '⛺ พักแรมยาว (ใช้เสบียง 1 ชุด)' : '⛺ Long rest (uses 1 rations)')
+                  : (language === 'th' ? '⛺ พักแรมยาว: ไม่มีเสบียงเดินทาง' : '⛺ Long rest: no trail rations')}
+              </button>
+            </div>
           </div>
+
+          {party.length > 0 && <CampTalk gameState={gameState} language={language} idle={getIdleCampfireDialogue} onTalk={onTalk} onSelect={handleSelectCompanion} onSmallTalk={handleSmallTalk} />}
+
+          {/* Crafting from what monsters drop and herbs provide */}
+          {onCraft && (
+            <section className="bg-[#1a0e07] p-4 border-2 border-[#5c371d] flex flex-col gap-3 shrink-0">
+              <div>
+                <h4 className="text-base font-bold text-amber-200">🛠️ {language === 'th' ? 'สร้างของ' : 'Crafting'}</h4>
+                <p className="text-sm text-stone-300">{language === 'th' ? 'วัตถุดิบได้จากศัตรู ร้านยา และเหตุการณ์ในโลก' : 'Materials come from enemies, the apothecary and world events.'}</p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {RECIPES.map(r => {
+                  const made = GAME_ITEMS[r.makes], have = (id: string) => inventory.find(i => i.id === id)?.quantity || 0;
+                  const ready = player.gold >= r.gold && Object.entries(r.needs).every(([id, n]) => have(id) >= n);
+                  return (
+                    <div key={r.id} className={`p-2.5 border-2 flex gap-3 items-center ${ready ? 'border-amber-400 bg-[#3a1f0e]' : 'border-[#452814] bg-[#120904]'}`}>
+                      <PixelItemRenderer itemId={made.id} type={made.type} size={30} />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-bold text-amber-50">{itemName(made, language)}{r.count ? ` x${r.count}` : ''}</p>
+                        <p className="text-xs text-emerald-200">{itemEffects(made, language).join(', ')}</p>
+                        <p className="text-xs text-stone-300">
+                          {Object.entries(r.needs).map(([id, n]) => <span key={id} className={`mr-2 ${have(id) >= n ? 'text-emerald-300' : 'text-red-300'}`}>{GAME_ITEMS[id].icon} {itemName(GAME_ITEMS[id], language)} {have(id)}/{n}</span>)}
+                          {r.gold > 0 && <span className={player.gold >= r.gold ? 'text-amber-200' : 'text-red-300'}>🪙 {r.gold}</span>}
+                        </p>
+                      </div>
+                      <button type="button" disabled={!ready} onClick={() => onCraft(r)} className="shrink-0 px-3 py-2 text-sm font-bold bg-amber-600 border-2 border-black text-stone-950 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed">{language === 'th' ? 'สร้าง' : 'Make'}</button>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
           {/* Downed Companion Revive Action Banner */}
           {party.length > 0 && activeCompanion?.isDowned && (
@@ -328,181 +376,6 @@ export const CampModal: React.FC<CampModalProps> = ({
             </div>
           )}
 
-          {/* Companion Banter & Conversations */}
-          {party.length > 0 && activeCompanion && (
-            <div className="bg-slate-950/85 p-5 rounded-2xl border border-amber-800/40 flex flex-col gap-4">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-3 flex-wrap gap-2">
-                <div className="flex items-center gap-2 text-xs font-bold text-amber-400 uppercase tracking-wider font-['Cinzel',serif]">
-                  <MessageSquare className="w-4 h-4 text-amber-500" />
-                  <span>{t.talkToCompanions}</span>
-                </div>
-
-                {/* Companion Selector Tabs */}
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-                  {party.map(comp => (
-                    <button
-                      key={comp.id}
-                      onClick={() => handleSelectCompanion(comp.id)}
-                      className={`px-3 py-1.5 rounded-lg border text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 font-pixel ${
-                        activeCompanion.id === comp.id
-                          ? 'bg-amber-950 border-amber-500 text-amber-200 shadow-md'
-                          : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      <span className="text-base">{comp.portrait}</span>
-                      <span>{comp.name.split(' ')[0]}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Active Companion Status & Identity Plaque */}
-              {(() => {
-                const compTemplate = COMPANION_TEMPLATES[activeCompanion.id];
-                const relBadge = CompanionIntelligenceEngine.getRelationshipBadge(activeCompanion.relationship || 0, language);
-                const role = language === 'th'
-                  ? (activeCompanion.narrativeRoleTh || compTemplate?.narrativeRoleTh)
-                  : (activeCompanion.narrativeRoleEn || compTemplate?.narrativeRoleEn);
-                const motivation = language === 'th'
-                  ? (activeCompanion.motivationTh || compTemplate?.motivationTh)
-                  : (activeCompanion.motivationEn || compTemplate?.motivationEn);
-                const classQuest = CLASS_PERSONAL_QUEST_TEMPLATES[activeCompanion.classId as keyof typeof CLASS_PERSONAL_QUEST_TEMPLATES];
-
-                return (
-                  <div className="flex flex-col gap-3">
-                    {/* Header line with badge and role */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 bg-[#140b06] p-2.5 rounded-xl border border-amber-900/40 text-xs">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-amber-300 font-pixel">{activeCompanion.name}</span>
-                        <span className="text-stone-400 font-pixel text-[10px] uppercase">
-                          ({activeCompanion.raceId} • {activeCompanion.classId} • Lv.{activeCompanion.level})
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {/* Mood Indicator */}
-                        <span className="text-[10px] px-2 py-0.5 border border-amber-700/60 bg-black/60 text-amber-300 font-pixel flex items-center gap-1">
-                          <span>{activeCompanion.currentMood === 'devoted' ? '🛡️' : activeCompanion.currentMood === 'inspired' ? '✨' : activeCompanion.currentMood === 'frustrated' ? '💢' : activeCompanion.currentMood === 'tense' ? '⚡' : activeCompanion.currentMood === 'thoughtful' ? '📜' : '😊'}</span>
-                          <span>{activeCompanion.currentMood ? (language === 'th' ? (activeCompanion.currentMood === 'devoted' ? 'ภักดี' : activeCompanion.currentMood === 'inspired' ? 'ฮึกเหิม' : activeCompanion.currentMood === 'frustrated' ? 'หงุดหงิด' : activeCompanion.currentMood === 'tense' ? 'ตึงเครียด' : activeCompanion.currentMood === 'thoughtful' ? 'ครุ่นคิด' : 'สบายใจ') : activeCompanion.currentMood) : (language === 'th' ? 'สบายใจ' : 'Content')}</span>
-                        </span>
-                        {/* Relationship status badge */}
-                        <span className={`text-[10px] px-2 py-0.5 border font-pixel font-bold ${relBadge.color}`}>
-                          {relBadge.label} ({activeCompanion.relationship > 0 ? `+${activeCompanion.relationship}` : activeCompanion.relationship})
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Companion Dialogue Box */}
-                    <div className="flex items-start gap-3.5 bg-slate-900/80 p-4 rounded-xl border border-amber-900/50 shadow-inner">
-                      <div className="w-12 h-12 rounded-xl bg-slate-950 border border-amber-600/40 flex items-center justify-center text-3xl shrink-0">
-                        {activeCompanion.portrait}
-                      </div>
-                      <div className="flex-1">
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="text-xs font-bold text-amber-300 font-['Cinzel',serif]">
-                            {activeCompanion.name}
-                          </span>
-                          {companionReply && (
-                            <span className="text-[9px] font-pixel text-emerald-400 bg-emerald-950/80 border border-emerald-600 px-1.5 py-0.5 uppercase tracking-wider">
-                              {language === 'th' ? '✦ ตอบกลับการสนทนา ✦' : '✦ Response ✦'}
-                            </span>
-                          )}
-                        </div>
-
-                        {companionReply ? (
-                          <div className="p-2.5 bg-amber-950/40 border border-amber-700/60 rounded-lg animate-fade-in">
-                            <p className="text-xs sm:text-sm text-amber-100 leading-relaxed italic font-['Noto_Sans_Thai',sans-serif]">
-                              "{language === 'th' ? companionReply.textTh : companionReply.textEn}"
-                            </p>
-                          </div>
-                        ) : (
-                          <p className="text-xs sm:text-sm text-slate-200 leading-relaxed italic font-['Noto_Sans_Thai',sans-serif]">
-                            {getIdleCampfireDialogue(activeCompanion)}
-                          </p>
-                        )}
-
-                        {role && (
-                          <div className="mt-2 pt-2 border-t border-slate-800 text-[11px] text-stone-400 flex flex-wrap gap-2">
-                            <span><strong className="text-amber-400 font-pixel">{language === 'th' ? 'บทบาท:' : 'Role:'}</strong> {role}</span>
-                            {motivation && (
-                              <span>• <strong className="text-amber-400 font-pixel">{language === 'th' ? 'เป้าหมาย:' : 'Goal:'}</strong> {motivation}</span>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Personal Quest / Calling Teaser */}
-                    {classQuest && (
-                      <div className="p-3 bg-[#110904] rounded-xl border border-[#3d200e] text-xs flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-2">
-                          <BookOpen className="w-4 h-4 text-amber-400 shrink-0" />
-                          <div>
-                            <span className="font-pixel text-[10px] text-amber-400 uppercase font-bold block">
-                              ✦ {language === 'th' ? 'ภารกิจและเป้าหมายส่วนตัว (Personal Calling):' : 'Personal Calling & Quest:'}
-                            </span>
-                            <span className="text-stone-300 font-medium font-['Noto_Sans_Thai',sans-serif]">
-                              {language === 'th' ? classQuest.titleTh : classQuest.titleEn}
-                            </span>
-                          </div>
-                        </div>
-                        <span className="text-[10px] font-pixel text-amber-300 bg-amber-950/60 px-2 py-0.5 border border-amber-700/60 shrink-0">
-                          {language === 'th' ? `ขั้นที่ ${classQuest.currentStage}/${classQuest.maxStages}` : `Stage ${classQuest.currentStage}/${classQuest.maxStages}`}
-                        </span>
-                      </div>
-                    )}
-
-                    {/* Interactive Player Reply Choices */}
-                    <div className="flex flex-col sm:flex-row gap-2 pt-1">
-                      <button
-                        onClick={() => handleChat('supportive')}
-                        className="flex-1 py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-amber-950/80 border border-slate-700 hover:border-amber-500 text-slate-200 text-xs text-left transition flex items-center gap-2 cursor-pointer group shadow"
-                      >
-                        <HeartHandshake className="w-4 h-4 text-emerald-400 shrink-0 group-hover:scale-110 transition-transform" />
-                        <div>
-                          <span className="font-bold block text-stone-100 font-pixel text-[11px]">
-                            {language === 'th' ? '1. มิตรภาพอันแน่นแฟ้น (+ความผูกพัน)' : '1. Comradeship (+Approval)'}
-                          </span>
-                          <span className="text-[10px] text-stone-400 font-['Noto_Sans_Thai',sans-serif]">
-                            {language === 'th' ? '"เราคือสหายร่วมเป็นร่วมตาย ข้าไว้ใจเจ้า"' : '"We are comrades through blood and fire. I trust you."'}
-                          </span>
-                        </div>
-                      </button>
-
-                      <button
-                        onClick={() => handleChat('curious')}
-                        className="flex-1 py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-indigo-950/80 border border-slate-700 hover:border-indigo-500 text-slate-200 text-xs text-left transition flex items-center gap-2 cursor-pointer group shadow"
-                      >
-                        <Sparkles className="w-4 h-4 text-cyan-400 shrink-0 group-hover:scale-110 transition-transform" />
-                        <div>
-                          <span className="font-bold block text-stone-100 font-pixel text-[11px]">
-                            {language === 'th' ? '2. เปิดใจถามถึงอดีต (ค้นหาตำนาน)' : '2. Inquire Past (Lore & Calling)'}
-                          </span>
-                          <span className="text-[10px] text-stone-400 font-['Noto_Sans_Thai',sans-serif]">
-                            {language === 'th' ? '"เล่าเรื่องราวอดีตของเจ้าให้ข้าฟังเพิ่มเติมหน่อย"' : '"Tell me more of your past and what drives you."'}
-                          </span>
-                        </div>
-                      </button>
-
-                      <button
-                        onClick={() => handleChat('stern')}
-                        className="flex-1 py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-red-950/80 border border-slate-700 hover:border-red-500 text-slate-200 text-xs text-left transition flex items-center gap-2 cursor-pointer group shadow"
-                      >
-                        <Shield className="w-4 h-4 text-orange-400 shrink-0 group-hover:scale-110 transition-transform" />
-                        <div>
-                          <span className="font-bold block text-stone-100 font-pixel text-[11px]">
-                            {language === 'th' ? '3. เตือนสติเชิงยุทธวิธี (เตรียมพร้อมรบ)' : '3. Tactical Vigilance (Stern)'}
-                          </span>
-                          <span className="text-[10px] text-stone-400 font-['Noto_Sans_Thai',sans-serif]">
-                            {language === 'th' ? '"อันตรายอยู่รอบตัว อย่าให้ความลังเลทำลายเรา"' : '"Danger surrounds us. Keep your blade ready."'}
-                          </span>
-                        </div>
-                      </button>
-                    </div>
-                  </div>
-                );
-              })()}
-            </div>
-          )}
         </div>
       </div>
     </div>

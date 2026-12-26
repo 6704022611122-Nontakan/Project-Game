@@ -1,5 +1,10 @@
+import { itemEffects, itemName } from './ItemDetails';
+import { STATUS_NAMES } from '../engine/combatEngine';
+import { skillCost } from '../engine/rules';
+import { nameOf } from '../data/companyPowers';
+import { TeamMove } from '../hooks/useCombat';
 import React, { useState } from 'react';
-import { 
+import { TeamOrder, 
   Enemy, 
   PlayerStats, 
   Companion, 
@@ -8,22 +13,34 @@ import {
   Item,
   SynergySkill,
   ExpandedClassId,
-  Skill
+  Skill,
+  SceneBackgroundType
 } from '../types/game';
 import { translations } from '../localization/translations';
 import { getAvailableSynergies } from '../data/synergies';
 import { CLASSES } from '../data/classes';
 import { getPlayerActiveSkills } from '../data/skillTrees';
 import { soundManager } from '../audio/audioManager';
-import { PixelCharacterRenderer } from './PixelCharacterRenderer';
-import { PixelMonsterRenderer } from './PixelMonsterRenderer';
+import { Portrait } from './Portrait';
+import { dressed } from '../art/dress';
+import { BattleStage } from './BattleStage';
+import { effectiveAC } from '../engine/rules';
+import { powerOf } from '../engine/powers';
+import { ELITES, kindOf, MONSTER_TRAITS, PHASES } from '../data/monsterMoves';
+import { moveOf, toInterrupt } from '../engine/monsterTurn';
 import { PixelItemRenderer } from './PixelItemRenderer';
 import { PixelIcon } from './PixelIcon';
 import { Heart, Sparkles, X, Target, Users, MessageSquare, Shield, AlertTriangle, Swords } from 'lucide-react';
 import { BattleObjective, BattlefieldHazard, CoopSynergyCombo } from '../types/multiplayer';
+import { InitiativeEntry } from '../engine/combatEngine';
 import { CombatRoleEngine } from '../engine/combatRoleEngine';
 
 interface CombatViewProps {
+  teamMoves?: TeamMove[];
+  teamOrder?: TeamOrder;
+  onTeamOrder?: (order: TeamOrder) => void;
+  onTeamMove?: (companionId: string) => void;
+  background: SceneBackgroundType;
   player: PlayerStats;
   party: Companion[];
   enemy?: Enemy;
@@ -35,9 +52,10 @@ interface CombatViewProps {
   isPlayerTurn: boolean;
   inventory: Item[];
   onPlayerAttack: () => void;
-  onPlayerFireBurst: () => void;
   onPlayerSkill?: (skill: Skill) => void;
   onPlayerDefend: () => void;
+  /** Missing once this turn's change has been used. */
+  onSwapWeapon?: (item: Item) => void;
   onPlayerSynergy: (synergy: SynergySkill) => void;
   onPlayerHelpAlly: (ally: Companion) => void;
   onPlayerUseItem: (itemId: string, targetMember?: PlayerStats | Companion) => void;
@@ -45,7 +63,9 @@ interface CombatViewProps {
   isProcessing: boolean;
   onPlayerDeathSave?: () => void;
   onPassTurn?: () => void;
-  onForceUnstickCombat?: () => void;
+  turnOrder?: InitiativeEntry[];
+  activeTurnId?: string;
+  round?: number;
   activeActorName?: string;
   isLocalPlayerTurn?: boolean;
   turnTimeRemaining?: number;
@@ -57,7 +77,42 @@ interface CombatViewProps {
   recentPings?: { senderName: string; icon: string; messageEn: string; messageTh: string }[];
 }
 
+const ELEMENT: Record<string, [string, string, string]> = {
+  fire: ['🔥', 'ไฟ', 'Fire'], ice: ['❄️', 'น้ำแข็ง', 'Ice'], lightning: ['⚡', 'สายฟ้า', 'Lightning'], holy: ['✨', 'ศักดิ์สิทธิ์', 'Holy'],
+  dark: ['🌑', 'ความมืด', 'Dark'], poison: ['🧪', 'พิษ', 'Poison'], physical: ['⚔️', 'กายภาพ', 'Physical']
+};
+
+const Gauge: React.FC<{ label: string; value: number; max: number; color: string }> = ({ label, value, max, color }) => (
+  <div className="flex items-center gap-2">
+    <span className="w-14 shrink-0 text-stone-300">{label}</span>
+    <div className="flex-1 h-3 bg-black border border-stone-700"><div className={`h-full transition-all duration-300 ${color}`} style={{ width: `${Math.max(0, Math.min(100, (value / max) * 100))}%` }} /></div>
+    <span className="w-16 text-right tabular-nums text-stone-200">{value}/{max}</span>
+  </div>
+);
+
+/** How close a personal weapon is to letting go. */
+const ChargeDots: React.FC<{ hero: PlayerStats | Companion; language: Language }> = ({ hero, language }) => {
+  const c = powerOf(hero).charge, n = hero.spent?.charge || 0;
+  return c ? (
+    <div className="flex items-center gap-1 text-[11px] text-amber-200" title={language === 'th' ? c.nameTh : c.nameEn}>
+      <span className="truncate">{language === 'th' ? c.nameTh : c.nameEn}</span>
+      <span className="flex gap-0.5 ml-auto shrink-0">{Array.from({ length: c.every }, (_, i) => <span key={i} className={`w-2 h-2 border border-black ${i < n ? 'bg-amber-300' : 'bg-stone-700'}`} />)}</span>
+    </div>
+  ) : null;
+};
+
+const ROW_NAMES: Record<string, [string, string]> = { front: ['หน้า', 'Front'], middle: ['กลาง', 'Mid'], back: ['หลัง', 'Back'] };
+
+const ORDERS: Record<TeamOrder, [string, string, string, string, string]> = {
+  free: ['🎲', 'As you like', 'ตามถนัด', 'Everyone does what they do best', 'ทุกคนทำสิ่งที่ถนัด'],
+  focus: ['🎯', 'Focus', 'รุมเป้า', 'All attack the selected enemy', 'รุมศัตรูที่เลือกอยู่'],
+  protect: ['🛡️', 'Cover', 'คุ้มกัน', 'Shield whoever is hurt: +3 AC', 'กันให้คนที่เจ็บ AC +3'],
+  allout: ['🔥', 'All out', 'สุดแรง', 'Weapons +15%, no healing or guarding', 'ดาเมจอาวุธ +15% ไม่รักษา ไม่ตั้งการ์ด'],
+  save: ['🔷', 'Save MP', 'ออมมานา', 'Weapons only, no MP spent', 'ใช้แต่อาวุธ ไม่เสีย MP']
+};
+
 export const CombatView: React.FC<CombatViewProps> = ({
+  background,
   player,
   party,
   enemy,
@@ -69,9 +124,9 @@ export const CombatView: React.FC<CombatViewProps> = ({
   isPlayerTurn,
   inventory,
   onPlayerAttack,
-  onPlayerFireBurst,
   onPlayerSkill,
   onPlayerDefend,
+  onSwapWeapon,
   onPlayerSynergy,
   onPlayerHelpAlly,
   onPlayerUseItem,
@@ -79,22 +134,30 @@ export const CombatView: React.FC<CombatViewProps> = ({
   isProcessing,
   onPlayerDeathSave,
   onPassTurn,
-  onForceUnstickCombat,
+  turnOrder = [],
+  activeTurnId,
+  round = 1,
   activeActorName,
   isLocalPlayerTurn = true,
-  turnTimeRemaining = 30,
+  turnTimeRemaining,
   battleObjective,
   battleHazard,
   availableCoopCombos = [],
   onExecuteCoopCombo,
   onSendReactionPing,
-  recentPings = []
+  recentPings = [],
+  teamMoves = [],
+  teamOrder = 'free',
+  onTeamOrder,
+  onTeamMove
 }) => {
   const t = translations[language];
   const [showItemPicker, setShowItemPicker] = useState(false);
   const [showSynergyPicker, setShowSynergyPicker] = useState(false);
   const [showSkillPicker, setShowSkillPicker] = useState(false);
   const [showCoopPicker, setShowCoopPicker] = useState(false);
+  const [showTeam, setShowTeam] = useState(false);
+  const [showWeapons, setShowWeapons] = useState(false);
 
   // Normalize multi-enemy list
   const enemyList: Enemy[] = enemies && enemies.length > 0 ? enemies : (enemy ? [enemy] : []);
@@ -116,18 +179,16 @@ export const CombatView: React.FC<CombatViewProps> = ({
   const availableSynergies = getAvailableSynergies(activeClasses);
   const downedAlly = party.find(c => c.isDowned);
 
-  // Latest combat event analysis for dynamic pixel RPG visual feedback
-  const latestLog = combatLog.length > 0 ? combatLog[0] : null;
-  const isCrit = latestLog && (latestLog.type === 'crit' || latestLog.textEn.toLowerCase().includes('critical') || latestLog.textTh.includes('คริติคอล'));
-  const isMiss = latestLog && (latestLog.textEn.toLowerCase().includes('miss') || latestLog.textTh.includes('พลาด') || latestLog.textTh.includes('หลบหลีก'));
-  const isBroken = latestLog && (latestLog.textEn.toLowerCase().includes('broken') || latestLog.textTh.includes('เกราะแตก'));
-  const isCombo = latestLog && (latestLog.type === 'synergy' || latestLog.textEn.toLowerCase().includes('combo') || latestLog.textTh.includes('คอมโบ') || latestLog.textTh.includes('ประสาน'));
-  const isHeal = latestLog && (latestLog.type === 'heal' || latestLog.textEn.toLowerCase().includes('heal') || latestLog.textTh.includes('ฟื้นฟู'));
-  const isDowned = latestLog && (latestLog.textEn.toLowerCase().includes('downed') || latestLog.textTh.includes('หมดสติ'));
-  const isRevive = latestLog && (latestLog.textEn.toLowerCase().includes('revive') || latestLog.textTh.includes('ฟื้นคืนสติ'));
+  /** "หมาป่าเงาทมิฬ (Shadow Wolf) [A]" is too long for a card, so drop the bracketed English. */
+  const shortName = (e: Enemy) => (language === 'th' ? e.nameTh.replace(/\s*\([^)]*\)/, '') : e.nameEn);
 
-  const damageMatch = latestLog ? (latestLog.textEn.match(/(\d+)\s*(damage|dmg|hp)/i) || latestLog.textTh.match(/(\d+)\s*(หน่วย|ดาเมจ)/)) : null;
-  const damageAmount = damageMatch ? damageMatch[1] : null;
+  const inThai = (text: string) => party.reduce((x, c) => x.split(c.name).join(nameOf(c.id)[1]), text);
+
+  const elementTags = (list: string[] | undefined, label: string, tone: string) => (list?.length
+    ? <span className={`px-2 py-0.5 border bg-black/40 ${tone}`}>{label}: {list.map(e => `${ELEMENT[e][0]} ${ELEMENT[e][language === 'th' ? 1 : 2]}`).join(' ')}</span>
+    : null);
+
+  const isEnemyDown = (id: string) => enemyList.some(e => e.id === id && e.hp <= 0) || party.some(c => c.id === id && c.isDowned);
 
   // Status effect helper with stable identity key
   const renderStatusBadge = (st: { id?: string; type: string; duration: number }, index: number) => {
@@ -135,75 +196,98 @@ export const CombatView: React.FC<CombatViewProps> = ({
     switch (st.type) {
       case 'frozen':
         return (
-          <span key={badgeKey} className="text-[9px] px-1.5 py-0.2 rounded bg-cyan-950 text-cyan-200 border border-cyan-400 font-bold flex items-center gap-0.5 animate-pulse">
+          <span key={badgeKey} className="text-xs px-1.5 py-0.5 bg-cyan-950 text-cyan-200 border border-cyan-400 font-bold flex items-center gap-0.5 animate-pulse">
             ❄️ {language === 'th' ? 'แช่แข็ง (เสียเทิร์น)' : 'Frozen'} ({st.duration}t)
           </span>
         );
       case 'slowed':
         return (
-          <span key={badgeKey} className="text-[9px] px-1.5 py-0.2 rounded bg-amber-950 text-amber-200 border border-amber-500 font-bold flex items-center gap-0.5">
+          <span key={badgeKey} className="text-xs px-1.5 py-0.5 bg-amber-950 text-amber-200 border border-amber-500 font-bold flex items-center gap-0.5">
             🐌 {language === 'th' ? 'หนืด (-2 AC)' : 'Slowed'} ({st.duration}t)
           </span>
         );
       case 'stunned':
         return (
-          <span key={badgeKey} className="text-[9px] px-1.5 py-0.2 rounded bg-yellow-950 text-yellow-200 border border-yellow-400 font-bold flex items-center gap-0.5">
+          <span key={badgeKey} className="text-xs px-1.5 py-0.5 bg-yellow-950 text-yellow-200 border border-yellow-400 font-bold flex items-center gap-0.5">
             💫 {language === 'th' ? 'มึนงง' : 'Stunned'} ({st.duration}t)
           </span>
         );
       case 'burning':
         return (
-          <span key={badgeKey} className="text-[9px] px-1.5 py-0.2 rounded bg-red-950 text-orange-200 border border-orange-500 flex items-center gap-0.5">
+          <span key={badgeKey} className="text-xs px-1.5 py-0.5 bg-red-950 text-orange-200 border border-orange-500 flex items-center gap-0.5">
             🔥 {language === 'th' ? 'เผาไหม้' : 'Burning'} ({st.duration}t)
           </span>
         );
       case 'poison':
         return (
-          <span key={badgeKey} className="text-[9px] px-1.5 py-0.2 rounded bg-emerald-950 text-emerald-200 border border-emerald-500 flex items-center gap-0.5">
+          <span key={badgeKey} className="text-xs px-1.5 py-0.5 bg-emerald-950 text-emerald-200 border border-emerald-500 flex items-center gap-0.5">
             🧪 {language === 'th' ? 'ติดพิษ' : 'Poisoned'} ({st.duration}t)
           </span>
         );
       case 'bleeding':
         return (
-          <span key={badgeKey} className="text-[9px] px-1.5 py-0.2 rounded bg-rose-950 text-rose-200 border border-rose-500 flex items-center gap-0.5">
+          <span key={badgeKey} className="text-xs px-1.5 py-0.5 bg-rose-950 text-rose-200 border border-rose-500 flex items-center gap-0.5">
             🩸 {language === 'th' ? 'เลือดไหล' : 'Bleed'} ({st.duration}t)
           </span>
         );
       case 'cursed':
         return (
-          <span key={badgeKey} className="text-[9px] px-1.5 py-0.2 rounded bg-purple-950 text-purple-200 border border-purple-500 flex items-center gap-0.5">
+          <span key={badgeKey} className="text-xs px-1.5 py-0.5 bg-purple-950 text-purple-200 border border-purple-500 flex items-center gap-0.5">
             🔮 {language === 'th' ? 'คำสาป' : 'Cursed'} ({st.duration}t)
           </span>
         );
       case 'well_fed':
         return (
-          <span key={badgeKey} className="text-[9px] px-1.5 py-0.2 rounded bg-amber-900 text-amber-100 border border-amber-400 font-bold">
+          <span key={badgeKey} className="text-xs px-1.5 py-0.5 bg-amber-900 text-amber-100 border border-amber-400 font-bold">
             🍖 {language === 'th' ? 'สุขภาพแกร่ง' : 'Well Fed'}
           </span>
         );
       case 'inspired':
         return (
-          <span key={badgeKey} className="text-[9px] px-1.5 py-0.2 rounded bg-blue-900 text-cyan-100 border border-cyan-400 font-bold">
+          <span key={badgeKey} className="text-xs px-1.5 py-0.5 bg-blue-900 text-cyan-100 border border-cyan-400 font-bold">
             🍺 {language === 'th' ? 'ฮึกเหิม (+2 ATK)' : 'Inspired'}
           </span>
         );
       case 'dragon_fury':
         return (
-          <span key={badgeKey} className="text-[9px] px-1.5 py-0.2 rounded bg-red-900 text-yellow-100 border border-yellow-400 font-bold">
+          <span key={badgeKey} className="text-xs px-1.5 py-0.5 bg-red-900 text-yellow-100 border border-yellow-400 font-bold">
             🍾 {language === 'th' ? 'เพลิงมังกร (+3 ATK)' : 'Dragon Fury'}
           </span>
         );
       default:
         return (
-          <span key={badgeKey} className="text-[9px] px-1.5 py-0.2 rounded bg-slate-800 text-slate-200 border border-slate-700">
-            {st.type} ({st.duration}t)
+          <span key={badgeKey} className="text-xs px-1.5 py-0.5 bg-slate-800 text-slate-200 border border-slate-700">
+            {STATUS_NAMES[st.type as keyof typeof STATUS_NAMES]?.[language === 'th' ? 'th' : 'en'] || st.type} ({st.duration}t)
           </span>
         );
     }
   };
 
   return (
-    <div className="relative z-10 w-full max-w-5xl mx-auto flex flex-col gap-2.5 py-2 px-3 sm:px-6 min-h-[85vh] justify-between select-none">
+    <div className="relative z-10 w-full max-w-5xl mx-auto shrink-0 flex flex-col gap-2.5 py-2 px-1 sm:px-6 select-none">
+      {turnOrder.length > 0 && (
+        <div className="flex items-center gap-2 overflow-x-auto pb-1" aria-label={language === 'th' ? 'ลำดับเทิร์น' : 'Turn order'}>
+          <span className="shrink-0 font-pixel text-xs text-amber-300 font-bold">
+            {language === 'th' ? `รอบ ${round}` : `Round ${round}`}
+          </span>
+          {turnOrder.map(entry => (
+            <div
+              key={entry.id}
+              aria-current={entry.id === activeTurnId}
+              ref={entry.id === activeTurnId ? el => { if (el?.parentElement) el.parentElement.scrollLeft = el.offsetLeft - el.parentElement.offsetLeft - 80; } : undefined}
+              className={`shrink-0 max-w-[130px] flex items-center gap-1.5 px-2 py-1 border-2 text-xs ${
+                entry.id === activeTurnId
+                  ? 'bg-amber-600 border-amber-300 text-stone-950 font-bold'
+                  : entry.isEnemy ? 'bg-red-950/80 border-red-900 text-red-100' : 'bg-[#0c1a2b]/90 border-sky-900 text-sky-100'
+              } ${isEnemyDown(entry.id) ? 'opacity-35 line-through' : ''}`}
+            >
+              <span>{entry.portrait}</span>
+              <span className="truncate">{(language === 'th' ? entry.nameTh || entry.name : entry.name).replace(/\s*\([^)]*\)/, '')}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Battlefield Tactical Objective & Hazard Banners */}
       {(battleObjective || battleHazard || recentPings.length > 0) && (
         <div className="flex flex-col gap-1.5">
@@ -247,263 +331,55 @@ export const CombatView: React.FC<CombatViewProps> = ({
         </div>
       )}
 
-      {/* Top Banner: Multi-Monster Mob Encounter Arena */}
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between px-1 text-xs font-pixel text-amber-400/90">
-          <div className="flex items-center gap-1.5">
-            <span className="text-red-400">⚔️</span>
-            <span>
-              {language === 'th' 
-                ? `สมรภูมิเผชิญหน้าศัตรู (${enemyList.length} ตัว) • กำลังรบปรับตามขนาดปาร์ตี้`
-                : `MOB ENCOUNTER (${enemyList.length} Foes) • Scaled to Party Strength`}
-            </span>
-          </div>
-          {enemyList.length > 1 && (
-            <span className="text-[11px] text-amber-300 font-mono">
-              {language === 'th' ? 'คลิกเลือกเป้าหมายที่จะโจมตี' : 'Click enemy to target'}
-            </span>
-          )}
-        </div>
-
-        {/* Dynamic Enemy Mob Grid */}
-        {(() => {
-          const enemyComp = CombatRoleEngine.evaluateEnemyRoleComposition(enemyList);
-          return (
-            <div className="px-2.5 py-1 bg-[#1a0c05] border border-amber-900/60 text-[10px] font-pixel flex items-center justify-between text-stone-300 shadow">
-              <span className="text-amber-400 font-bold flex items-center gap-1">
-                <span>🛡️</span>
-                <span>{language === 'th' ? `กลยุทธ์ศัตรู: ${enemyComp.compositionName}` : `Squad: ${enemyComp.compositionName}`}</span>
-              </span>
-              <span className="text-stone-400 font-mono text-[9px] hidden sm:inline">
-                {language === 'th' ? enemyComp.tacticalFocusTh : enemyComp.tacticalFocusEn}
-              </span>
-            </div>
-          );
-        })()}
-
-        <div className={`grid gap-3 ${
-          enemyList.length === 1 ? 'grid-cols-1' :
-          enemyList.length === 2 ? 'grid-cols-1 sm:grid-cols-2' :
-          'grid-cols-1 sm:grid-cols-3'
-        }`}>
-          {enemyList.map((curEnemy) => {
-            const isTarget = currentTarget?.id === curEnemy.id;
-            const isDead = curEnemy.hp <= 0;
-            const hpPercent = Math.max(0, Math.min(100, Math.round((curEnemy.hp / curEnemy.maxHp) * 100)));
-            const eName = language === 'th' ? curEnemy.nameTh : curEnemy.nameEn;
-            const enemyRole = CombatRoleEngine.resolveEnemyRole(curEnemy);
-            const roleDef = CombatRoleEngine.ROLE_DEFINITIONS[enemyRole];
-
-            return (
-              <div
-                key={curEnemy.id}
-                onClick={() => {
-                  if (!isDead && onSelectTarget) {
-                    soundManager.playClick();
-                    onSelectTarget(curEnemy.id);
-                  }
-                }}
-                className={`relative p-3.5 pixel-panel border-2 transition flex flex-col gap-2 cursor-pointer ${
-                  isDead 
-                    ? 'bg-stone-950/70 border-stone-800 opacity-40 cursor-not-allowed'
-                    : isTarget
-                    ? 'bg-red-950/90 border-amber-400 shadow-[0_0_20px_rgba(245,158,11,0.4)] ring-2 ring-amber-400/60'
-                    : 'bg-stone-950/80 border-red-950/80 hover:border-red-600/80'
-                }`}
-              >
-                {/* Badges Bar (Role & Boss) */}
-                <div className="absolute top-1.5 right-2 flex items-center gap-1">
-                  <span 
-                    className="px-1.5 py-0.2 border text-[9px] font-pixel font-bold shadow-sm"
-                    style={{ borderColor: roleDef.themeColor, color: roleDef.themeColor, backgroundColor: `${roleDef.themeColor}15` }}
-                  >
-                    {roleDef.icon} {enemyRole.toUpperCase()}
-                  </span>
-                  {curEnemy.isBoss && (
-                    <span className="px-1.5 py-0.2 rounded-full bg-red-950 border border-red-500 text-[9px] font-bold text-red-200 tracking-wider uppercase font-pixel animate-pulse">
-                      👑 BOSS
-                    </span>
-                  )}
-                </div>
-
-                {/* Enemy Intent Telegraph Badge */}
-                {curEnemy.currentIntent && !isDead && (
-                  <div className={`self-start mt-1 px-2 py-0.5 border text-[10px] font-pixel flex items-center gap-1.5 shadow ${
-                    curEnemy.isBroken
-                      ? 'bg-amber-950/95 border-amber-400 text-amber-200 animate-pulse ring-1 ring-amber-400'
-                      : curEnemy.currentIntent.dangerLevel === 'critical'
-                      ? 'bg-red-950/95 border-red-500 text-red-200 animate-pulse'
-                      : curEnemy.currentIntent.dangerLevel === 'high'
-                      ? 'bg-orange-950/90 border-orange-500 text-orange-200'
-                      : 'bg-stone-900 border-amber-600/70 text-amber-200'
-                  }`}>
-                    <span className="text-xs">{curEnemy.currentIntent.icon}</span>
-                    <span className="font-bold uppercase tracking-wider">
-                      {curEnemy.isBroken 
-                        ? (language === 'th' ? '💥 เกราะแตก (BROKEN)' : '💥 BROKEN')
-                        : curEnemy.currentIntent.actionType.toUpperCase()}
-                    </span>
-                    <span className="text-[9px] text-stone-300 font-mono">
-                      • {language === 'th' ? curEnemy.currentIntent.telegraphTh : curEnemy.currentIntent.telegraphEn}
-                    </span>
-                  </div>
-                )}
-
-                {/* Target Reticle Indicator */}
-                {isTarget && !isDead && (
-                  <div className="absolute top-1.5 left-2 px-1.5 py-0.2 bg-amber-500 text-stone-950 text-[9px] font-bold font-pixel flex items-center gap-1 shadow">
-                    <Target className="w-3 h-3" />
-                    <span>{language === 'th' ? 'เป้าหมายหลัก' : 'TARGET'}</span>
-                  </div>
-                )}
-
-                <div className="flex items-center gap-3 mt-2">
-                  {/* Pixel Monster Renderer with Floating Damage & Combat Effect Overlay */}
-                  <div className={`w-18 h-18 sm:w-20 sm:h-20 rounded-none bg-[#120904] border-2 flex items-center justify-center p-1 shrink-0 overflow-hidden relative shadow-inner ${
-                    isTarget ? 'border-amber-500' : 'border-[#3b200e]'
-                  }`}>
-                    <PixelMonsterRenderer 
-                      enemy={curEnemy} 
-                      size={70} 
-                      animate={!isDead} 
-                      isHit={isTarget && isProcessing} 
-                    />
-
-                    {/* Floating Tactical Pixel Combat Numbers / Status Floater */}
-                    {isTarget && latestLog && (
-                      <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-center z-20">
-                        {isCrit ? (
-                          <div className="animate-bounce font-pixel text-[10px] sm:text-xs font-black text-amber-300 bg-amber-950/95 px-1.5 py-0.5 border-2 border-amber-400 drop-shadow-[0_2px_0_#000] scale-110">
-                            💥 CRIT {damageAmount ? `-${damageAmount}` : ''}
-                          </div>
-                        ) : isMiss ? (
-                          <div className="font-pixel text-[9px] font-bold text-stone-300 bg-stone-950/90 px-1 py-0.2 border border-stone-600 drop-shadow">
-                            💨 MISS!
-                          </div>
-                        ) : isBroken ? (
-                          <div className="animate-pulse font-pixel text-[9px] font-bold text-cyan-300 bg-cyan-950/90 px-1.5 py-0.2 border border-cyan-400 drop-shadow">
-                            ⚡ BROKEN!
-                          </div>
-                        ) : damageAmount ? (
-                          <div className="font-pixel text-[10px] sm:text-xs font-bold text-red-400 bg-stone-950/90 px-1 py-0.2 border border-red-800 drop-shadow">
-                            -{damageAmount}
-                          </div>
-                        ) : null}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between">
-                      <h4 className="font-pixel text-xs sm:text-sm text-red-100 font-bold truncate">
-                        {eName}
-                      </h4>
-                    </div>
-
-                    <div className="text-[10px] text-stone-400 font-mono mt-0.5">
-                      AC: <span className="text-amber-300">{curEnemy.ac}</span> | DEF: {curEnemy.def} | ATK: {curEnemy.atk}
-                    </div>
-
-                    {/* HP Bar */}
-                    <div className="mt-1 flex items-center gap-1.5">
-                      <div className="flex-1 bg-stone-900 h-2.5 rounded-none border border-red-950 p-0.2">
-                        <div 
-                          className="h-full transition-all duration-300 bg-gradient-to-r from-red-700 to-amber-500"
-                          style={{ width: `${hpPercent}%` }}
-                        />
-                      </div>
-                      <span className="font-mono text-[10px] font-bold text-red-200 shrink-0">
-                        {curEnemy.hp}/{curEnemy.maxHp}
-                      </span>
-                    </div>
-
-                    {/* Break Shield Gauge */}
-                    {curEnemy.maxBreak && !isDead && (
-                      <div className="mt-1 flex items-center gap-1.5">
-                        <div className="flex-1 bg-stone-950 h-2 rounded-none border border-cyan-950 p-0.2 relative overflow-hidden">
-                          <div
-                            className={`h-full transition-all duration-300 ${
-                              curEnemy.isBroken 
-                                ? 'bg-amber-400 animate-pulse' 
-                                : 'bg-gradient-to-r from-cyan-600 to-blue-400'
-                            }`}
-                            style={{
-                              width: `${curEnemy.isBroken ? 100 : Math.max(0, Math.min(100, Math.round(((curEnemy.breakMeter ?? curEnemy.maxBreak) / curEnemy.maxBreak) * 100)))}%`
-                            }}
-                          />
-                        </div>
-                        <span className={`font-mono text-[9px] font-bold shrink-0 flex items-center gap-0.5 ${
-                          curEnemy.isBroken ? 'text-amber-300 animate-pulse font-pixel' : 'text-cyan-300'
-                        }`}>
-                          {curEnemy.isBroken ? (
-                            <span>💥 BROKEN (+50% DMG)</span>
-                          ) : (
-                            <span>🛡️ {curEnemy.breakMeter ?? curEnemy.maxBreak}/{curEnemy.maxBreak}</span>
-                          )}
-                        </span>
-                      </div>
-                    )}
-
-                    {/* Status Badges */}
-                    {curEnemy.statusEffects.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1 mt-1.5">
-                        {curEnemy.statusEffects.map((st, idx) => renderStatusBadge(st, idx))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+      <div data-battle className="relative z-0 isolate shrink-0">
+      <BattleStage
+        background={background}
+        player={player}
+        party={party}
+        enemies={enemyList}
+        activeId={activeTurnId}
+        targetId={currentTarget?.id}
+        onSelectTarget={onSelectTarget}
+        impactKey={combatLog.slice(0, 8).find(l => l.type === 'crit')?.id}
+        language={language}
+      />
       </div>
 
-      {/* Medieval Pixel Tactical Action Feedback Banner */}
-      {latestLog && (
-        <div className={`px-3 py-1.5 border-2 font-pixel text-xs flex items-center justify-between shadow-lg animate-fade-in ${
-          isCrit ? 'bg-amber-950/95 border-amber-400 text-amber-200' :
-          isBroken ? 'bg-cyan-950/95 border-cyan-400 text-cyan-200' :
-          isCombo ? 'bg-purple-950/95 border-purple-400 text-purple-200' :
-          isMiss ? 'bg-stone-900 border-stone-600 text-stone-300' :
-          isDowned ? 'bg-red-950/95 border-red-500 text-red-200 animate-pulse' :
-          isRevive ? 'bg-emerald-950/95 border-emerald-400 text-emerald-200' :
-          'bg-[#1a0f07] border-[#5c371d] text-amber-200'
-        }`}>
-          <div className="flex items-center gap-2">
-            <span className="text-sm">
-              {isCrit ? '💥' : isBroken ? '⚡' : isCombo ? '✨' : isMiss ? '💨' : isDowned ? '💀' : isRevive ? '🌟' : '⚔️'}
+      {currentTarget && (
+        <div className="p-3 bg-[#1c0d0d]/95 border-2 border-red-900 flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+            <span className="text-base font-bold text-red-100">{currentTarget.isBoss && '👑 '}{currentTarget.elite && `${ELITES[currentTarget.elite].icon} `}{shortName(currentTarget)}
+              {(PHASES[kindOf(currentTarget.id)] || []).length > 0 && <span className="ml-2 align-middle text-xs text-amber-200">{language === 'th' ? 'ช่วง' : 'Phase'} {currentTarget.bossPhase || 1}/{PHASES[kindOf(currentTarget.id)].length + 1}</span>}
             </span>
-            <span className="font-bold tracking-wide">
-              {language === 'th' ? latestLog.textTh : latestLog.textEn}
-            </span>
+            <span className="text-xs text-stone-300 tabular-nums">AC {effectiveAC(currentTarget)} • {language === 'th' ? 'เกราะ' : 'Armor'} {currentTarget.def} • {language === 'th' ? 'โจมตี' : 'Attack'} {currentTarget.atk}</span>
           </div>
-          <span className="text-[10px] font-mono opacity-85 uppercase tracking-wider hidden sm:inline">
-            {isCrit ? '✦ CRITICAL HIT ✦' : isBroken ? '✦ BROKEN VULNERABLE ✦' : isCombo ? '✦ PARTY SYNERGY ✦' : isMiss ? '✦ EVADED ✦' : isDowned ? '✦ ALLY DOWNED ✦' : isRevive ? '✦ REVIVED ✦' : '✦ ACTION RESOLVED ✦'}
-          </span>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
+            <Gauge label="HP" value={currentTarget.hp} max={currentTarget.maxHp} color="bg-red-500" />
+            <Gauge label={currentTarget.isBroken ? (language === 'th' ? 'เสียหลัก!' : 'Broken!') : (language === 'th' ? 'สมดุล' : 'Poise')} value={currentTarget.isBroken ? 0 : currentTarget.breakMeter ?? 0} max={currentTarget.maxBreak || 1} color="bg-sky-400" />
+            {!!currentTarget.barrier && <Gauge label={language === 'th' ? 'เกราะพลัง' : 'Barrier'} value={currentTarget.barrier} max={Math.max(currentTarget.barrier, Math.round(currentTarget.maxHp * 0.2))} color="bg-cyan-300" />}
+          </div>
+          {currentTarget.charging && currentTarget.hp > 0 && (
+            <p className="p-2 border-2 border-red-500 bg-red-950/70 text-sm text-red-100">⏳ {language === 'th' ? `กำลังง้างท่าใหญ่! ทำดาเมจอีก ${toInterrupt(currentTarget)} หรือทำให้เสียหลักเพื่อขัดจังหวะ หรือกดป้องกันเพื่อรับแล้วดันกลับ` : `Winding up! Deal ${toInterrupt(currentTarget)} more or stagger it to break it, or defend to take it on the guard and shove back.`}</p>
+          )}
+          {currentTarget.stance === 'counter' && <p className="text-sm text-cyan-200">🪞 {language === 'th' ? 'ตั้งท่าสวน: อย่าใช้อาวุธฟัน ใช้สกิลแทน' : 'Counter stance: use skills, not weapons.'}</p>}
+          {currentTarget.currentIntent && currentTarget.hp > 0 && (
+            <div className={`text-sm ${currentTarget.currentIntent.dangerLevel === 'critical' ? 'text-red-300 font-bold' : currentTarget.currentIntent.dangerLevel === 'high' ? 'text-orange-200' : 'text-stone-200'}`}>
+              {currentTarget.currentIntent.icon} {currentTarget.currentIntent.moveId && <b>{moveOf(currentTarget, currentTarget.currentIntent.moveId)?.name[language === 'th' ? 1 : 0]} </b>}{language === 'th' ? 'เทิร์นหน้า: ' : 'Next: '}{language === 'th' ? inThai(currentTarget.currentIntent.telegraphTh) : currentTarget.currentIntent.telegraphEn}
+            </div>
+          )}
+          {(currentTarget.traits || []).length > 0 && (
+            <ul className="flex flex-col gap-0.5 text-xs text-stone-200">
+              {currentTarget.traits!.filter(x => MONSTER_TRAITS[x]).map(x => { const d = MONSTER_TRAITS[x], i = language === 'th' ? 1 : 0; return <li key={x}>{d.icon} <b>{d.name[i]}</b>: {d.what[i]} <span className="text-emerald-300">→ {d.beat[i]}</span></li>; })}
+            </ul>
+          )}
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            {elementTags(currentTarget.weaknesses, language === 'th' ? 'แพ้' : 'Weak', 'border-emerald-600 text-emerald-200')}
+            {elementTags(currentTarget.resistances, language === 'th' ? 'ต้าน' : 'Resists', 'border-stone-500 text-stone-300')}
+            {elementTags(currentTarget.immunities, language === 'th' ? 'ไม่โดน' : 'Immune', 'border-red-700 text-red-200')}
+            {currentTarget.statusEffects.map((st, idx) => renderStatusBadge(st, idx))}
+          </div>
         </div>
       )}
-
-      {/* Active Role Synergies Banner */}
-      {(() => {
-        const partyRoleComp = CombatRoleEngine.evaluatePartyRoleComposition([player, ...party]);
-        if (partyRoleComp.activeSynergies.length === 0) return null;
-        return (
-          <div className="p-1.5 bg-stone-950/90 border border-amber-800/80 flex items-center gap-2 text-[10px] font-pixel overflow-x-auto shadow">
-            <span className="text-amber-400 font-bold shrink-0">✨ {language === 'th' ? 'การประสานพลังบทบาท:' : 'ROLE SYNERGIES:'}</span>
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {partyRoleComp.activeSynergies.map(syn => (
-                <span
-                  key={syn.id}
-                  className="px-2 py-0.5 bg-gradient-to-r from-amber-950 to-stone-900 border border-amber-600/80 text-amber-200 font-mono text-[9px] flex items-center gap-1 shadow"
-                  title={language === 'th' ? syn.descriptionTh : syn.descriptionEn}
-                >
-                  <span className="font-bold text-amber-300">{language === 'th' ? syn.nameTh : syn.nameEn}</span>
-                </span>
-              ))}
-            </div>
-          </div>
-        );
-      })()}
 
       {/* Middle: Party Formation Cards Row with Pixel Avatars */}
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
@@ -514,31 +390,19 @@ export const CombatView: React.FC<CombatViewProps> = ({
             : 'bg-stone-900 border-amber-600/70 shadow'
         }`}>
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 min-w-0">
               <div className="w-8 h-8 bg-stone-950 border border-amber-600/60 flex items-center justify-center shrink-0 overflow-hidden">
-                <PixelCharacterRenderer config={player.pixelConfig} size={30} animate={false} />
+                <Portrait config={dressed(player)} size={30} />
               </div>
-              <div className="flex flex-col overflow-hidden">
+              <div className="flex flex-col min-w-0 overflow-hidden">
                 <div className="flex items-center gap-1">
-                  <span className="font-bold text-xs truncate max-w-[70px] font-pixel">{player.name}</span>
-                  {(() => {
-                    const pRole = CombatRoleEngine.resolveCharacterRole(player);
-                    const pDef = CombatRoleEngine.ROLE_DEFINITIONS[pRole];
-                    return (
-                      <span 
-                        className="text-[8px] px-1 font-pixel font-bold border shadow-sm"
-                        style={{ borderColor: pDef.themeColor, color: pDef.themeColor, backgroundColor: `${pDef.themeColor}15` }}
-                      >
-                        {pDef.icon} {pRole.toUpperCase()}
-                      </span>
-                    );
-                  })()}
+                  <span className="font-bold text-xs truncate">{player.name}</span>
                 </div>
-                <span className="text-[9px] text-amber-300 truncate">{classDef?.nameTh || player.classId}</span>
+                <span className="text-[10px] text-amber-300 truncate">{language === 'th' ? classDef?.nameTh.replace(/\s*\([^)]*\)/, '') : classDef?.nameEn}</span>
               </div>
             </div>
-            <span className="text-[9px] px-1 py-0.2 bg-stone-800 border border-stone-700 uppercase font-mono text-cyan-300">
-              {player.formation}
+            <span className="text-[10px] px-1 py-0.2 shrink-0 bg-stone-800 border border-stone-700 font-mono text-cyan-300">
+              {ROW_NAMES[player.formation][language === 'th' ? 0 : 1]}
             </span>
           </div>
 
@@ -566,6 +430,7 @@ export const CombatView: React.FC<CombatViewProps> = ({
             </div>
           </div>
 
+          <ChargeDots hero={player} language={language} />
           {player.statusEffects.length > 0 && (
             <div className="flex flex-wrap gap-1 mt-0.5">
               {player.statusEffects.map((st, idx) => renderStatusBadge(st, idx))}
@@ -588,35 +453,23 @@ export const CombatView: React.FC<CombatViewProps> = ({
               }`}
             >
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 min-w-0">
                   <div className="w-8 h-8 bg-stone-950 border border-stone-700 flex items-center justify-center shrink-0 overflow-hidden">
                     {comp.pixelConfig ? (
-                      <PixelCharacterRenderer config={comp.pixelConfig} size={30} animate={false} />
+                      <Portrait config={dressed(comp)} size={30} />
                     ) : (
                       <span className="text-sm">{comp.portrait}</span>
                     )}
                   </div>
-                  <div className="flex flex-col overflow-hidden">
+                  <div className="flex flex-col min-w-0 overflow-hidden">
                     <div className="flex items-center gap-1">
-                      <span className="font-bold text-xs truncate max-w-[70px] font-pixel">{comp.name}</span>
-                      {(() => {
-                        const cRole = CombatRoleEngine.resolveCharacterRole(comp);
-                        const cDef = CombatRoleEngine.ROLE_DEFINITIONS[cRole];
-                        return (
-                          <span 
-                            className="text-[8px] px-1 font-pixel font-bold border shadow-sm"
-                            style={{ borderColor: cDef.themeColor, color: cDef.themeColor, backgroundColor: `${cDef.themeColor}15` }}
-                          >
-                            {cDef.icon} {cRole.toUpperCase()}
-                          </span>
-                        );
-                      })()}
+                      <span className="font-bold text-xs truncate">{language === 'th' ? nameOf(comp.id)[1] : comp.name}</span>
                     </div>
-                    <span className="text-[9px] text-stone-400 capitalize truncate">{comp.classId}</span>
+                    <span className="text-[10px] text-stone-400 truncate">{language === 'th' ? CLASSES[comp.classId]?.nameTh.replace(/\s*\([^)]*\)/, '') : CLASSES[comp.classId]?.nameEn}</span>
                   </div>
                 </div>
-                <span className="text-[9px] px-1 py-0.2 bg-stone-800 border border-stone-700 uppercase font-mono text-stone-400">
-                  {comp.formation}
+                <span className="text-[10px] px-1 py-0.2 shrink-0 bg-stone-800 border border-stone-700 font-mono text-stone-400">
+              {ROW_NAMES[comp.formation][language === 'th' ? 0 : 1]}
                 </span>
               </div>
 
@@ -644,6 +497,7 @@ export const CombatView: React.FC<CombatViewProps> = ({
                 </div>
               </div>
 
+              <ChargeDots hero={comp} language={language} />
               {comp.statusEffects.length > 0 && (
                 <div className="flex flex-wrap gap-1 mt-0.5">
                   {comp.statusEffects.map((st, idx) => renderStatusBadge(st, idx))}
@@ -655,13 +509,13 @@ export const CombatView: React.FC<CombatViewProps> = ({
       </div>
 
       {/* Combat Log - Dark Stone Panel with Iron Trim */}
-      <div className="pixel-panel-stone bg-[#0d1117] p-3 h-28 overflow-y-auto min-h-0 touch-scroll font-mono text-xs flex flex-col gap-1.5 shadow-inner relative border-2 border-[#1e293b] overscroll-contain">
+      <div className="pixel-panel-stone bg-[#0d1117] p-3 h-28 shrink-0 overflow-y-auto touch-scroll font-mono text-xs flex flex-col gap-1.5 shadow-inner relative border-2 border-[#1e293b] overscroll-contain">
         <div className="pixel-rivet absolute top-1.5 left-1.5" />
         <div className="pixel-rivet absolute top-1.5 right-1.5" />
         <div className="pixel-rivet absolute bottom-1.5 left-1.5" />
         <div className="pixel-rivet absolute bottom-1.5 right-1.5" />
 
-        {combatLog.slice(0, 10).map((log) => (
+        {combatLog.slice(0, 40).map((log) => (
           <div key={log.id} className="flex items-start gap-2 text-stone-200 font-['Noto_Sans_Thai',sans-serif] px-2">
             <span className="text-amber-400 font-pixel shrink-0">›</span>
             <span className={log.type === 'crit' ? 'text-amber-300 font-bold' : log.type === 'damage' || log.type === 'enemy' ? 'text-red-400' : log.type === 'heal' ? 'text-emerald-400' : 'text-stone-300'}>
@@ -672,7 +526,7 @@ export const CombatView: React.FC<CombatViewProps> = ({
       </div>
 
       {/* Bottom Tactical Action Command Deck - Heavy Carved Wood & Iron Rivets */}
-      <div className="pixel-box-wood p-3.5 flex flex-col gap-3 shadow-2xl relative border-4 border-[#120803]">
+      <div className="pixel-box-wood p-3 flex flex-col gap-2.5 shadow-2xl sticky -bottom-24 md:-bottom-6 max-h-[70dvh] overflow-y-auto z-20 border-4 border-[#120803]">
         <div className="pixel-rivet absolute top-2 left-2" />
         <div className="pixel-rivet absolute top-2 right-2" />
         <div className="pixel-rivet absolute bottom-2 left-2" />
@@ -690,15 +544,15 @@ export const CombatView: React.FC<CombatViewProps> = ({
             </span>
 
             {/* Turn Countdown Indicator */}
-            {isPlayerTurn && (
+            {isPlayerTurn && turnTimeRemaining !== undefined && (
               <span className="font-mono text-[11px] bg-stone-900 px-2 py-0.5 border border-stone-700 text-amber-200">
                 ⏱️ {turnTimeRemaining}s
               </span>
             )}
 
             {currentTarget && (
-              <span className="text-[11px] text-stone-300 font-pixel bg-[#160c06] px-2 py-0.5 border border-[#4a2b16]">
-                [เป้าหมาย: <strong className="text-amber-300">{language === 'th' ? currentTarget.nameTh : currentTarget.nameEn}</strong>]
+              <span className="hidden sm:inline text-[11px] text-stone-300 font-pixel bg-[#160c06] px-2 py-0.5 border border-[#4a2b16]">
+                {language === 'th' ? 'เป้าหมาย' : 'Target'}: <strong className="text-amber-300">{shortName(currentTarget)}</strong>
               </span>
             )}
           </div>
@@ -708,41 +562,21 @@ export const CombatView: React.FC<CombatViewProps> = ({
                 ⚔️ {language === 'th' ? 'กำลังคำนวณการต่อสู้...' : 'Executing turn actions...'}
               </span>
             )}
-            {isProcessing && onForceUnstickCombat && (
-              <button
-                type="button"
-                onClick={onForceUnstickCombat}
-                className="text-[9px] text-stone-500 hover:text-amber-400 underline font-mono cursor-pointer"
-                title="Force reset turn if combat is unresponsive"
-              >
-                {language === 'th' ? '⚠️ หากค้างกดตรงนี้' : '⚠️ Reset turn if stuck'}
-              </button>
-            )}
           </div>
         </div>
 
-        {/* Turn Order Flow Queue */}
-        <div className="flex items-center gap-2 px-2 py-1 bg-black/40 border border-stone-800 text-[10px] font-pixel text-stone-400 overflow-x-auto">
-          <span className="text-amber-400 font-bold shrink-0">
-            {language === 'th' ? 'ลำดับเทิร์น:' : 'TURN ORDER:'}
-          </span>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <span className={`px-2 py-0.5 border ${isPlayerTurn && isLocalPlayerTurn ? 'bg-amber-700 text-white font-bold border-amber-300 scale-105' : 'bg-stone-900 border-stone-700'}`}>
-              👑 {player.name}
-            </span>
-            {party.filter(p => p.hp > 0).map(c => (
-              <span key={c.id} className={`px-2 py-0.5 border ${isPlayerTurn && !isLocalPlayerTurn && activeActorName === c.name ? 'bg-purple-800 text-purple-100 font-bold border-purple-400' : 'bg-stone-900 border-stone-800'}`}>
-                {c.portrait} {c.name}
-              </span>
-            ))}
-            <span className="text-stone-600">➔</span>
-            {aliveEnemies.map(e => (
-              <span key={e.id} className={`px-2 py-0.5 border ${!isPlayerTurn && currentTarget?.id === e.id ? 'bg-red-900 text-red-200 border-red-500' : 'bg-stone-950 border-stone-800 text-stone-500'}`}>
-                💀 {e.nameEn}
-              </span>
-            ))}
-          </div>
-        </div>
+        {(() => {
+          // The most dangerous thing about to happen, where it cannot be missed
+          const threat = aliveEnemies.find(e => e.charging) || currentTarget, i = language === 'th' ? 1 : 0;
+          if (!threat?.currentIntent || threat.hp <= 0) return null;
+          const m = moveOf(threat, threat.currentIntent.moveId), big = !!threat.charging;
+          return (
+            <button type="button" data-threat onClick={() => { soundManager.playClick(); onSelectTarget?.(threat.id); }} className={`w-full px-3 py-2 border-2 text-left text-xs sm:text-sm leading-snug cursor-pointer ${big ? 'border-red-400 bg-red-950 text-red-50' : 'border-[#4a2b16] bg-[#160c06] text-stone-200'}`}>
+              {big ? <><b>⏳ {shortName(threat)}{i ? ' กำลังง้าง ' : ' is winding up '}"{m?.name[i]}"!</b> {i ? `ทำดาเมจอีก ${toInterrupt(threat)} เพื่อขัดจังหวะ หรือตั้งการ์ดรับ` : `${toInterrupt(threat)} more damage breaks it, or defend.`}</>
+                : <>{threat.currentIntent.icon} <b>{m?.name[i]}</b> {i ? inThai(threat.currentIntent.telegraphTh) : threat.currentIntent.telegraphEn}</>}
+            </button>
+          );
+        })()}
 
         {/* Dynamic Battle Objective & Hazard Indicators */}
         {(battleObjective || battleHazard) && (
@@ -843,8 +677,240 @@ export const CombatView: React.FC<CombatViewProps> = ({
           </div>
         )}
 
+        {/* Downed Tactical Recovery Banner */}
+        {player.isDowned && isPlayerTurn && (
+          <div className="p-3 bg-red-950/95 border-2 border-red-500 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-lg">
+            <div className="flex items-center gap-2.5 text-red-200 font-pixel text-xs">
+              <span className="text-2xl animate-bounce">💀</span>
+              <div>
+                <div className="font-bold text-red-300 tracking-wide">
+                  {language === 'th' ? 'ฮีโร่หมดสติในสนามรบ (0 HP)!' : 'HERO IS UNCONSCIOUS (0 HP)!'}
+                </div>
+                <div className="text-[10px] text-stone-300 font-mono">
+                  {language === 'th' 
+                    ? `สำเร็จ ${player.deathSaves?.successes ?? 0}/3 • ล้มเหลว ${player.deathSaves?.failures ?? 0}/3 • ทอยได้ 10+ คือสำเร็จ ครบ 3 ฟื้น 1 HP ทอยได้ 20 ลุกทันที` : ''}
+                  {language !== 'th' ? `Successes ${player.deathSaves?.successes ?? 0}/3 • Failures ${player.deathSaves?.failures ?? 0}/3 • 10+ succeeds, a natural 20 gets you up` : ''}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {onPlayerDeathSave && (
+                <button
+                  type="button"
+                  onClick={() => { soundManager.playClick(); onPlayerDeathSave(); }}
+                  className="px-3.5 py-1.5 bg-gradient-to-b from-amber-500 to-amber-700 hover:from-amber-400 hover:to-amber-600 text-stone-950 font-pixel text-xs font-bold border-2 border-amber-300 shadow-md cursor-pointer animate-pulse"
+                >
+                  🎲 {language === 'th' ? 'ทอย Death Save (d20)' : 'Roll Death Save (d20)'}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Incapacitated Status Banner (Frozen / Stunned) */}
+        {!player.isDowned && isPlayerTurn && (player.statusEffects.some(s => s.type === 'frozen' || s.type === 'stunned')) && (
+          <div className="p-2.5 bg-cyan-950/90 border-2 border-cyan-400 flex flex-col sm:flex-row items-center justify-between gap-2">
+            <span className="text-cyan-200 font-pixel text-xs flex items-center gap-2">
+              <span className="text-lg">❄️</span>
+              <span>
+                {language === 'th' 
+                  ? 'คุณติดสถานะผิดปกติ (แช่แข็ง/มึนงง) เสียเทิร์นนี้!' 
+                  : 'Incapacitated by Status condition! Turn lost.'}
+              </span>
+            </span>
+            {onPassTurn && (
+              <button
+                type="button"
+                onClick={() => { soundManager.playClick(); onPassTurn(); }}
+                className="px-3.5 py-1 bg-cyan-700 hover:bg-cyan-600 text-cyan-100 font-pixel text-xs border border-cyan-300 cursor-pointer"
+              >
+                ⏭️ {language === 'th' ? 'ผ่านเทิร์น (Next Turn)' : 'End Turn'}
+              </button>
+            )}
+          </div>
+        )}
+
+        {!player.isDowned && (() => {
+          // What is in hand, and what could be instead
+          const th = language === 'th', spare = inventory.filter(i => i.type === 'weapon' || i.type === 'shield');
+          const canSwap = !!onSwapWeapon && isPlayerTurn && isLocalPlayerTurn && !isProcessing && spare.length > 0, held = player.equippedWeapon;
+          return (
+            <div data-hands className="flex flex-col gap-2">
+              <button type="button" disabled={!canSwap} aria-expanded={showWeapons && canSwap} onClick={() => { soundManager.playClick(); setShowWeapons(!showWeapons); setShowTeam(false); setShowItemPicker(false); setShowSkillPicker(false); setShowSynergyPicker(false); }}
+                className={`w-full min-h-11 px-3 py-1.5 border-2 border-[#7a4a22] bg-[#241309] flex items-center gap-2 text-left text-sm text-stone-100 ${canSwap ? 'cursor-pointer hover:bg-[#3a200f]' : ''}`}>
+                {held && <PixelItemRenderer itemId={held.id} type="weapon" size={28} />}
+                <span className="min-w-0 truncate">{held ? itemName(held, language).replace(/\s*\([^)]*\)/, '') : th ? 'มือเปล่า' : 'Bare hands'}{!!held?.forgeLevel && ` +${held.forgeLevel}`}</span>
+                <span className={`ml-auto shrink-0 text-xs ${canSwap ? 'text-amber-300 font-bold' : 'text-stone-400'}`}>{spare.length === 0 ? (th ? 'ไม่มีอาวุธสำรอง' : 'No spare weapon') : !onSwapWeapon && isPlayerTurn ? (th ? 'เปลี่ยนแล้วเทิร์นนี้' : 'Changed this turn') : `🔄 ${th ? 'เปลี่ยนอาวุธ' : 'Change weapon'} (${spare.length})`}</span>
+              </button>
+              {showWeapons && canSwap && (
+                <div className="p-2 bg-[#120904] border-2 border-amber-700 flex flex-col gap-2">
+                  <p className="text-xs text-stone-300">{th ? 'เปลี่ยนได้เทิร์นละครั้ง ไม่เสียเทิร์น' : 'Once a turn, and it costs nothing.'}</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-52 overflow-y-auto">
+                    {spare.map(w => (
+                      <button key={`${w.id}:${w.atkBonus || 0}:${w.forgeLevel || 0}`} type="button" onClick={() => { setShowWeapons(false); onSwapWeapon!(w); }} className="p-2 border border-[#5c371d] bg-[#1f1109] hover:bg-[#3a200f] flex items-center gap-2 text-left cursor-pointer">
+                        <PixelItemRenderer itemId={w.id} type={w.type} size={30} />
+                        <span className="min-w-0"><span className="block text-sm text-amber-100 leading-tight">{itemName(w, language).replace(/\s*\([^)]*\)/, '')}{!!w.forgeLevel && ` +${w.forgeLevel}`}</span><span className="block text-xs text-stone-300 leading-snug">{[...itemEffects(w, language).filter(x => !/^(ใช้สองมือ|Two-handed)/.test(x)).slice(0, 3), w.twoHanded && (th ? 'สองมือ' : 'Two-handed')].filter(Boolean).join(' • ')}</span></span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
+        {/* Primary Action Buttons (Grid of Pixel Buttons) */}
+        {(() => {
+          const canAct = isPlayerTurn && isLocalPlayerTurn && !isProcessing && !player.isDowned;
+          return (
+            <div className="grid grid-cols-3 md:grid-cols-6 gap-2">
+              {/* 1. Basic Attack */}
+              <button
+                type="button"
+                disabled={!canAct}
+                onClick={() => { soundManager.playClick(); onPlayerAttack(); }}
+                className={`pixel-btn-wood p-2.5 bg-gradient-to-b from-[#6b1616] to-[#3d0909] hover:from-[#851e1e] hover:to-[#4f0c0c] text-red-100 border-[#260505] flex flex-col items-center justify-center gap-1 transition ${!canAct ? 'opacity-40 cursor-not-allowed' : ''}`}
+              >
+                <PixelIcon name="attack" size={20} />
+                <span className="font-pixel text-[10px] font-bold">
+                  {language === 'th' ? 'โจมตี' : 'Attack'}
+                </span>
+              </button>
+
+              {/* 2. Class Skills Menu */}
+              <button
+                type="button"
+                disabled={!canAct}
+                onClick={() => {
+                  soundManager.playClick();
+                  setShowSkillPicker(!showSkillPicker); setShowTeam(false); setShowWeapons(false);
+                  setShowItemPicker(false);
+                  setShowSynergyPicker(false);
+                }}
+                className={`pixel-btn-wood p-2.5 flex flex-col items-center justify-center gap-1 transition ${!canAct ? 'opacity-40 cursor-not-allowed' : ''} ${
+                  showSkillPicker 
+                    ? 'bg-amber-600 text-stone-950 font-bold border-amber-300' 
+                    : 'bg-gradient-to-b from-[#491a6d] to-[#270b3d] text-purple-100 border-[#1a0629]'
+                }`}
+              >
+                <PixelIcon name="skill" size={20} />
+                <span className="font-pixel text-[10px] font-bold">
+                  {language === 'th' ? 'สกิลอาชีพ' : 'Class Skills'}
+                </span>
+              </button>
+
+              {/* 3. Guard / Defend */}
+              <button
+                type="button"
+                disabled={!canAct}
+                onClick={() => { soundManager.playClick(); onPlayerDefend(); }}
+                className={`pixel-btn-wood p-2.5 bg-gradient-to-b from-[#2d3748] to-[#1a202c] text-stone-200 border-[#0f131a] flex flex-col items-center justify-center gap-1 transition ${!canAct ? 'opacity-40 cursor-not-allowed' : ''}`}
+              >
+                <PixelIcon name="guard" size={20} />
+                <span className="font-pixel text-[10px] font-bold">
+                  {language === 'th' ? 'ตั้งการ์ด' : 'Defend'}
+                </span>
+              </button>
+
+              {/* 5. Inventory Items */}
+              <button
+                type="button"
+                disabled={!canAct || combatItems.length === 0}
+                onClick={() => {
+                  soundManager.playClick();
+                  setShowItemPicker(!showItemPicker); setShowTeam(false);
+                  setShowSkillPicker(false);
+                  setShowSynergyPicker(false);
+                }}
+                className={`pixel-btn-wood p-2.5 flex flex-col items-center justify-center gap-1 transition disabled:opacity-40 ${!canAct ? 'cursor-not-allowed' : ''} ${
+                  showItemPicker 
+                    ? 'bg-amber-600 text-stone-950 font-bold border-amber-300' 
+                    : 'bg-gradient-to-b from-[#14532d] to-[#052e16] text-emerald-100 border-[#022c14]'
+                }`}
+              >
+                <PixelIcon name="item" size={20} />
+                <span className="font-pixel text-[10px] font-bold">
+                  {language === 'th' ? 'ไอเทม' : 'Items'} ({combatItems.length})
+                </span>
+              </button>
+
+              {/* 6. Party Synergy Skill */}
+              <button
+                type="button"
+                disabled={!canAct || availableSynergies.length === 0}
+                onClick={() => {
+                  soundManager.playClick();
+                  setShowSynergyPicker(!showSynergyPicker); setShowTeam(false); setShowWeapons(false);
+                  setShowItemPicker(false);
+                  setShowSkillPicker(false);
+                }}
+                className={`pixel-btn-wood p-2.5 flex flex-col items-center justify-center gap-1 transition disabled:opacity-40 ${!canAct ? 'cursor-not-allowed' : ''} ${
+                  showSynergyPicker 
+                    ? 'bg-amber-600 text-stone-950 font-bold border-amber-300' 
+                    : 'bg-gradient-to-b from-[#0e7490] to-[#155e75] text-cyan-100 border-[#083344]'
+                }`}
+              >
+                <PixelIcon name="synergy" size={20} />
+                <span className="font-pixel text-[10px] font-bold">
+                  {language === 'th' ? 'สกิลผสาน' : 'Synergy'} ({availableSynergies.length})
+                </span>
+              </button>
+
+              {/* 7. Flee */}
+              <button
+                type="button"
+                disabled={!canAct || enemyList.some(e => e.isBoss && e.hp > 0)}
+                onClick={() => { soundManager.playClick(); onPlayerRun(); }}
+                className={`pixel-btn-wood p-2.5 bg-gradient-to-b from-[#1c1917] to-[#0c0a09] text-stone-300 border-[#000000] flex flex-col items-center justify-center gap-1 transition ${(!isPlayerTurn || !isLocalPlayerTurn || isProcessing) ? 'opacity-40 cursor-not-allowed' : ''}`}
+              >
+                <PixelIcon name="flee" size={20} />
+                <span className="font-pixel text-[10px] font-bold">
+                  {language === 'th' ? 'หลบหนี' : 'Flee'}
+                </span>
+              </button>
+            </div>
+          );
+        })()}
+
+        {/* Orders and signature moves: neither costs the hero's turn */}
+        {party.length > 0 && onTeamOrder && !player.isDowned && (() => {
+          const ready = teamMoves.filter(m => !m.blocked).length, th = language === 'th', canAct = isPlayerTurn && isLocalPlayerTurn && !isProcessing;
+          return (
+            <div className="border-2 border-[#5c371d] bg-[#160b05]">
+              <button type="button" data-team-panel aria-expanded={showTeam} onClick={() => { soundManager.playClick(); setShowTeam(!showTeam); setShowSkillPicker(false); setShowItemPicker(false); setShowSynergyPicker(false); }}
+                className="w-full flex items-center justify-between gap-3 px-3 py-2.5 text-sm text-amber-100 cursor-pointer">
+                <span>📣 {th ? 'สั่งทีม' : 'Command the party'}: <b>{ORDERS[teamOrder][0]} {ORDERS[teamOrder][th ? 2 : 1]}</b></span>
+                <span className={ready ? 'text-amber-300' : 'text-stone-400'}>{th ? `ท่าประจำตัว ${ready}` : `${ready} signature move(s)`} {showTeam ? '▴' : '▾'}</span>
+              </button>
+              {showTeam && (
+                <div className="p-3 pt-0 flex flex-col gap-2.5 max-h-[34vh] overflow-y-auto touch-scroll">
+                  {teamMoves.length === 0 ? <p className="text-sm text-stone-300">{th ? 'คุยกับสหายที่ค่ายพักให้สนิทขึ้น แล้วท่าประจำตัวจะปลดล็อก' : 'Grow closer at the campfire to unlock signature moves.'}</p> : (
+                    <div className="grid sm:grid-cols-2 gap-1.5">
+                      {teamMoves.map(m => (
+                        <button key={m.id} type="button" data-move={m.id} disabled={!canAct || !!m.blocked} onClick={() => { onTeamMove?.(m.id); setShowTeam(false); }}
+                          className="p-2 border-2 border-amber-500 bg-[#3a1f0e] text-left text-sm text-amber-50 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:border-stone-600">
+                          {m.skill.icon} <b>{nameOf(m.id)[th ? 1 : 0]}: {th ? m.skill.nameFallbackTh : m.skill.nameFallbackEn}</b>
+                          <span className="block text-xs text-stone-200">{m.blocked === 'used' ? (th ? 'ใช้ไปแล้วในการต่อสู้นี้' : 'Used this battle') : m.blocked === 'round' ? (th ? 'รอบละหนึ่งท่า' : 'One a round') : m.blocked === 'down' ? (th ? 'ตอนนี้ขยับไม่ได้' : 'Cannot act now') : th ? m.skill.descFallbackTh : m.skill.descFallbackEn}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                    {(Object.keys(ORDERS) as TeamOrder[]).map(o => (
+                      <button key={o} type="button" data-order={o} aria-pressed={teamOrder === o} onClick={() => { soundManager.playClick(); onTeamOrder(o); }}
+                        className={`p-2 border-2 text-left text-sm cursor-pointer ${teamOrder === o ? 'bg-amber-600 border-amber-300 text-stone-950 font-bold' : 'bg-[#241206] border-[#452814] text-amber-50'}`}>
+                        {ORDERS[o][0]} {ORDERS[o][th ? 2 : 1]}<span className={`block text-xs font-normal ${teamOrder === o ? 'text-stone-900' : 'text-stone-300'}`}>{ORDERS[o][th ? 4 : 3]}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
         {/* Cooperative Synergy Banner (Active Co-op combos available) */}
-        {availableCoopCombos && availableCoopCombos.length > 0 && isLocalPlayerTurn && isPlayerTurn && (
+        {!showTeam && availableCoopCombos && availableCoopCombos.length > 0 && isLocalPlayerTurn && isPlayerTurn && (
           <div className="p-2.5 bg-gradient-to-r from-amber-950 via-purple-950 to-amber-950 border-2 border-amber-400 flex flex-col sm:flex-row items-center justify-between gap-2 shadow-xl animate-fade-in">
             <div className="flex items-center gap-2 text-xs font-pixel text-amber-200">
               <Sparkles className="w-4 h-4 text-amber-300 shrink-0 animate-spin" />
@@ -852,9 +918,6 @@ export const CombatView: React.FC<CombatViewProps> = ({
                 <strong className="text-amber-300">
                   ⚡ {language === 'th' ? 'คอมโบประสาน Co-op พร้อมใช้งาน!' : 'Co-op Synergies Ready!'}
                 </strong>
-                <div className="text-[10px] text-stone-300">
-                  {language === 'th' ? 'คลิกคอมโบเพื่อผสานพลังโจมตีร่วมกับปาร์ตี้' : 'Unleash combined party power against the target'}
-                </div>
               </div>
             </div>
             {onExecuteCoopCombo && (
@@ -901,194 +964,6 @@ export const CombatView: React.FC<CombatViewProps> = ({
           </div>
         )}
 
-        {/* Downed Tactical Recovery Banner */}
-        {player.isDowned && isPlayerTurn && (
-          <div className="p-3 bg-red-950/95 border-2 border-red-500 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-lg">
-            <div className="flex items-center gap-2.5 text-red-200 font-pixel text-xs">
-              <span className="text-2xl animate-bounce">💀</span>
-              <div>
-                <div className="font-bold text-red-300 tracking-wide">
-                  {language === 'th' ? 'ฮีโร่หมดสติในสนามรบ (0 HP)!' : 'HERO IS UNCONSCIOUS (0 HP)!'}
-                </div>
-                <div className="text-[10px] text-stone-300 font-mono">
-                  {language === 'th' 
-                    ? 'ทอย Death Save ดึงสติกลับมา (ทอยได้ 20 ฟื้นทันที) หรือส่งเทิร์นให้สหาย' 
-                    : 'Roll Death Save (Nat 20 revives) or pass turn to your companions!'}
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              {onPlayerDeathSave && (
-                <button
-                  type="button"
-                  onClick={() => { soundManager.playClick(); onPlayerDeathSave(); }}
-                  className="px-3.5 py-1.5 bg-gradient-to-b from-amber-500 to-amber-700 hover:from-amber-400 hover:to-amber-600 text-stone-950 font-pixel text-xs font-bold border-2 border-amber-300 shadow-md cursor-pointer animate-pulse"
-                >
-                  🎲 {language === 'th' ? 'ทอย Death Save (d20)' : 'Roll Death Save (d20)'}
-                </button>
-              )}
-              {onPassTurn && (
-                <button
-                  type="button"
-                  onClick={() => { soundManager.playClick(); onPassTurn(); }}
-                  className="px-3 py-1.5 bg-stone-800 hover:bg-stone-700 text-stone-200 font-pixel text-xs border border-stone-600 cursor-pointer"
-                >
-                  ⏭️ {language === 'th' ? 'ส่งเทิร์นให้ปาร์ตี้' : 'Pass to Party'}
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Incapacitated Status Banner (Frozen / Stunned) */}
-        {!player.isDowned && isPlayerTurn && (player.statusEffects.some(s => s.type === 'frozen' || s.type === 'stunned')) && (
-          <div className="p-2.5 bg-cyan-950/90 border-2 border-cyan-400 flex flex-col sm:flex-row items-center justify-between gap-2">
-            <span className="text-cyan-200 font-pixel text-xs flex items-center gap-2">
-              <span className="text-lg">❄️</span>
-              <span>
-                {language === 'th' 
-                  ? 'คุณติดสถานะผิดปกติ (แช่แข็ง/มึนงง) เสียเทิร์นนี้!' 
-                  : 'Incapacitated by Status condition! Turn lost.'}
-              </span>
-            </span>
-            {onPassTurn && (
-              <button
-                type="button"
-                onClick={() => { soundManager.playClick(); onPassTurn(); }}
-                className="px-3.5 py-1 bg-cyan-700 hover:bg-cyan-600 text-cyan-100 font-pixel text-xs border border-cyan-300 cursor-pointer"
-              >
-                ⏭️ {language === 'th' ? 'ผ่านเทิร์น (Next Turn)' : 'End Turn'}
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* Primary Action Buttons (Grid of Pixel Buttons) */}
-        {(() => {
-          const canAct = isPlayerTurn && isLocalPlayerTurn && !isProcessing && !player.isDowned;
-          return (
-            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2">
-              {/* 1. Basic Attack */}
-              <button
-                type="button"
-                disabled={!canAct}
-                onClick={() => { soundManager.playClick(); onPlayerAttack(); }}
-                className={`pixel-btn-wood p-2.5 bg-gradient-to-b from-[#6b1616] to-[#3d0909] hover:from-[#851e1e] hover:to-[#4f0c0c] text-red-100 border-[#260505] flex flex-col items-center justify-center gap-1 transition ${!canAct ? 'opacity-40 cursor-not-allowed' : ''}`}
-              >
-                <PixelIcon name="attack" size={20} />
-                <span className="font-pixel text-[10px] font-bold">
-                  {language === 'th' ? 'โจมตี' : 'Attack'}
-                </span>
-              </button>
-
-              {/* 2. Class Skills Menu */}
-              <button
-                type="button"
-                disabled={!canAct}
-                onClick={() => {
-                  soundManager.playClick();
-                  setShowSkillPicker(!showSkillPicker);
-                  setShowItemPicker(false);
-                  setShowSynergyPicker(false);
-                }}
-                className={`pixel-btn-wood p-2.5 flex flex-col items-center justify-center gap-1 transition ${!canAct ? 'opacity-40 cursor-not-allowed' : ''} ${
-                  showSkillPicker 
-                    ? 'bg-amber-600 text-stone-950 font-bold border-amber-300' 
-                    : 'bg-gradient-to-b from-[#491a6d] to-[#270b3d] text-purple-100 border-[#1a0629]'
-                }`}
-              >
-                <PixelIcon name="skill" size={20} />
-                <span className="font-pixel text-[10px] font-bold">
-                  {language === 'th' ? 'สกิลอาชีพ' : 'Class Skills'}
-                </span>
-              </button>
-
-              {/* 3. Guard / Defend */}
-              <button
-                type="button"
-                disabled={!canAct}
-                onClick={() => { soundManager.playClick(); onPlayerDefend(); }}
-                className={`pixel-btn-wood p-2.5 bg-gradient-to-b from-[#2d3748] to-[#1a202c] text-stone-200 border-[#0f131a] flex flex-col items-center justify-center gap-1 transition ${!canAct ? 'opacity-40 cursor-not-allowed' : ''}`}
-              >
-                <PixelIcon name="guard" size={20} />
-                <span className="font-pixel text-[10px] font-bold">
-                  {language === 'th' ? 'ตั้งการ์ด' : 'Defend'}
-                </span>
-              </button>
-
-              {/* 4. Fire Burst */}
-              <button
-                type="button"
-                disabled={!canAct || player.mp < 3}
-                onClick={() => { soundManager.playClick(); onPlayerFireBurst(); }}
-                className={`pixel-btn-wood p-2.5 bg-gradient-to-b from-[#85320c] to-[#4d1a04] text-orange-100 border-[#2e0e01] flex flex-col items-center justify-center gap-1 transition disabled:opacity-40 ${!canAct ? 'cursor-not-allowed' : ''}`}
-              >
-                <PixelIcon name="spell" size={20} />
-                <span className="font-pixel text-[10px] font-bold">
-                  {language === 'th' ? 'ระเบิดเพลิง' : 'Fire Burst'}
-                </span>
-              </button>
-
-              {/* 5. Inventory Items */}
-              <button
-                type="button"
-                disabled={!canAct || combatItems.length === 0}
-                onClick={() => {
-                  soundManager.playClick();
-                  setShowItemPicker(!showItemPicker);
-                  setShowSkillPicker(false);
-                  setShowSynergyPicker(false);
-                }}
-                className={`pixel-btn-wood p-2.5 flex flex-col items-center justify-center gap-1 transition disabled:opacity-40 ${!canAct ? 'cursor-not-allowed' : ''} ${
-                  showItemPicker 
-                    ? 'bg-amber-600 text-stone-950 font-bold border-amber-300' 
-                    : 'bg-gradient-to-b from-[#14532d] to-[#052e16] text-emerald-100 border-[#022c14]'
-                }`}
-              >
-                <PixelIcon name="item" size={20} />
-                <span className="font-pixel text-[10px] font-bold">
-                  {language === 'th' ? 'ไอเทม' : 'Items'} ({combatItems.length})
-                </span>
-              </button>
-
-              {/* 6. Party Synergy Skill */}
-              <button
-                type="button"
-                disabled={!canAct || availableSynergies.length === 0}
-                onClick={() => {
-                  soundManager.playClick();
-                  setShowSynergyPicker(!showSynergyPicker);
-                  setShowItemPicker(false);
-                  setShowSkillPicker(false);
-                }}
-                className={`pixel-btn-wood p-2.5 flex flex-col items-center justify-center gap-1 transition disabled:opacity-40 ${!canAct ? 'cursor-not-allowed' : ''} ${
-                  showSynergyPicker 
-                    ? 'bg-amber-600 text-stone-950 font-bold border-amber-300' 
-                    : 'bg-gradient-to-b from-[#0e7490] to-[#155e75] text-cyan-100 border-[#083344]'
-                }`}
-              >
-                <PixelIcon name="synergy" size={20} />
-                <span className="font-pixel text-[10px] font-bold">
-                  {language === 'th' ? 'สกิลผสาน' : 'Synergy'} ({availableSynergies.length})
-                </span>
-              </button>
-
-              {/* 7. Flee */}
-              <button
-                type="button"
-                disabled={!isPlayerTurn || !isLocalPlayerTurn || isProcessing}
-                onClick={() => { soundManager.playClick(); onPlayerRun(); }}
-                className={`pixel-btn-wood p-2.5 bg-gradient-to-b from-[#1c1917] to-[#0c0a09] text-stone-300 border-[#000000] flex flex-col items-center justify-center gap-1 transition ${(!isPlayerTurn || !isLocalPlayerTurn || isProcessing) ? 'opacity-40 cursor-not-allowed' : ''}`}
-              >
-                <PixelIcon name="flee" size={20} />
-                <span className="font-pixel text-[10px] font-bold">
-                  {language === 'th' ? 'หลบหนี' : 'Flee'}
-                </span>
-              </button>
-            </div>
-          );
-        })()}
-
         {/* Sub-Panel: Class Skills Selection Menu */}
         {showSkillPicker && (
           <div className="p-3 bg-stone-900 border-2 border-purple-800 text-xs flex flex-col gap-2">
@@ -1099,10 +974,10 @@ export const CombatView: React.FC<CombatViewProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2 max-h-[30vh] sm:max-h-[44vh] overflow-y-auto touch-scroll">
               {playerSkills.map((sk) => {
-                const canCast = player.mp >= sk.mpCost;
-                const isAoe = sk.targetType === 'all_enemies';
+                const cost = skillCost(player, sk);
+                const canCast = player.mp >= cost;
                 return (
                   <button
                     key={sk.id}
@@ -1124,18 +999,18 @@ export const CombatView: React.FC<CombatViewProps> = ({
                         {language === 'th' ? sk.nameFallbackTh : sk.nameFallbackEn}
                       </span>
                       <span className="px-1 py-0.2 bg-purple-900 border border-purple-700 text-purple-200 text-[9px] font-mono">
-                        {sk.mpCost} MP
+                        {cost} MP
                       </span>
                     </div>
 
-                    <div className="text-[10px] text-stone-400 line-clamp-2 font-['Noto_Sans_Thai',sans-serif]">
+                    <div className="text-xs text-stone-300 line-clamp-3 font-['Noto_Sans_Thai',sans-serif]">
                       {language === 'th' ? sk.descFallbackTh : sk.descFallbackEn}
                     </div>
 
-                    <div className="flex items-center gap-1 text-[9px] font-mono text-amber-400 mt-1">
-                      <span>{isAoe ? '💥 ALL ENEMIES (AOE)' : '🎯 Single Target'}</span>
+                    <div className="flex items-center gap-1 text-xs text-amber-300 mt-1">
+                      <span>{language === 'th' ? { all_enemies: '💥 ศัตรูทุกตัว', single_enemy: '🎯 ศัตรูหนึ่งตัว', all_allies: '💚 ทั้งปาร์ตี้' }[sk.targetType as string] || '💚 ฝ่ายเรา' : { all_enemies: '💥 Every enemy', single_enemy: '🎯 One enemy', all_allies: '💚 Whole party' }[sk.targetType as string] || '💚 Ally'}</span>
                       {sk.inflictsStatus && (
-                        <span className="text-cyan-300 ml-auto">[{sk.inflictsStatus}]</span>
+                        <span className="text-cyan-300 ml-auto">{STATUS_NAMES[sk.inflictsStatus as keyof typeof STATUS_NAMES]?.[language === 'th' ? 'th' : 'en'] || sk.inflictsStatus}</span>
                       )}
                     </div>
                   </button>
@@ -1155,7 +1030,7 @@ export const CombatView: React.FC<CombatViewProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 max-h-56 overflow-y-auto touch-scroll min-h-0">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 max-h-[30vh] sm:max-h-56 overflow-y-auto touch-scroll min-h-0">
               {combatItems.map((item) => (
                 <div key={item.id} className="p-2 bg-stone-950 border border-stone-800 flex flex-col gap-2">
                   <div className="flex items-center gap-2 min-w-0">
@@ -1167,13 +1042,23 @@ export const CombatView: React.FC<CombatViewProps> = ({
                         <span>{language === 'th' ? item.nameFallbackTh : item.nameFallbackEn}</span>
                         <span className="text-amber-400 font-mono">x{item.quantity || 1}</span>
                       </div>
-                      <div className="text-[9px] text-stone-400 truncate">
-                        {language === 'th' ? item.descFallbackTh : item.descFallbackEn}
+                      <div className="text-xs text-emerald-200 leading-snug">
+                        {itemEffects(item, language).join(', ')}
                       </div>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-stone-900">
+                  {item.battleUse ? (
+                    <button
+                      type="button"
+                      onClick={() => { soundManager.playClick(); onPlayerUseItem(item.id); setShowItemPicker(false); }}
+                      className="pixel-btn py-2 px-2 bg-orange-700 hover:bg-orange-600 text-white text-xs border border-black cursor-pointer"
+                    >
+                      {item.battleUse.target === 'party' ? (language === 'th' ? 'กางให้ทั้งปาร์ตี้' : 'Shield the party')
+                        : item.battleUse.target === 'enemies' ? (language === 'th' ? 'ใช้ใส่ศัตรูทุกตัว' : 'Use on every enemy')
+                        : (language === 'th' ? `ขว้างใส่ ${currentTarget?.nameTh || 'ศัตรู'}` : `Throw at ${currentTarget?.nameEn || 'the enemy'}`)}
+                    </button>
+                  ) : <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-stone-900">
                     <button
                       onClick={() => {
                         soundManager.playClick();
@@ -1201,7 +1086,7 @@ export const CombatView: React.FC<CombatViewProps> = ({
                         {comp.isDowned ? '🪶 ' : '🧪 '}{comp.name.split(' ')[0]}
                       </button>
                     ))}
-                  </div>
+                  </div>}
                 </div>
               ))}
             </div>

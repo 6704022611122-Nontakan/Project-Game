@@ -38,10 +38,12 @@ export const COMPANION_TEMPLATES: Record<string, Companion> = {
       presetId: 'knight',
       hairStyle: 'ponytail',
       hairColor: '#e2e8f0',
-      skinTone: '#fed7aa',
-      headwear: 'knight_helm',
+      skinTone: '#f6d0ae',
+      headwear: 'none',
       outfit: 'plate_armor',
-      heldItem: 'sword_shield'
+      heldItem: 'sword_shield',
+      soft: true,
+      eyes: '#4a7ab8'
     },
     age: 24,
     personalityEn: 'Honorable, stalwart, and fiercely protective of innocents. Despises cowardice and cruelty.',
@@ -112,12 +114,14 @@ export const COMPANION_TEMPLATES: Record<string, Companion> = {
     portrait: '🔮',
     pixelConfig: {
       presetId: 'wizard',
-      hairStyle: 'beard_long',
-      hairColor: '#cbd5e1',
-      skinTone: '#fed7aa',
-      headwear: 'mage_hat',
+      hairStyle: 'ponytail',
+      hairColor: '#d3dbe8',
+      skinTone: '#f2dcc8',
+      headwear: 'none',
       outfit: 'mage_robe',
-      heldItem: 'staff_aether'
+      heldItem: 'staff_aether',
+      feature: 'elf',
+      eyes: '#8a5ad0'
     },
     age: 118,
     personalityEn: 'Intellectual, inquisitive, and pragmatic. Masters elemental frost and fire to immobilize threats.',
@@ -188,12 +192,14 @@ export const COMPANION_TEMPLATES: Record<string, Companion> = {
     portrait: '🗡️',
     pixelConfig: {
       presetId: 'rogue',
-      hairStyle: 'short',
-      hairColor: '#78350f',
-      skinTone: '#fed7aa',
+      hairStyle: 'wild',
+      hairColor: '#8a3f1c',
+      skinTone: '#e8b98c',
       headwear: 'none',
       outfit: 'leather_doublet',
-      heldItem: 'dagger'
+      heldItem: 'dagger',
+      soft: true,
+      eyes: '#b0702a'
     },
     age: 22,
     personalityEn: 'Cheeky, sharp-tongued, quick with a grin, and deadly with venomous blades that slow enemies down.',
@@ -269,7 +275,8 @@ export const COMPANION_TEMPLATES: Record<string, Companion> = {
       skinTone: '#fed7aa',
       headwear: 'ranger_hood',
       outfit: 'tunic_green',
-      heldItem: 'bow'
+      heldItem: 'bow',
+      eyes: '#4a7a4a'
     },
     age: 26,
     personalityEn: 'Grateful, dutiful, and humble. Pins foes from afar with crippling frost and snare arrows.',
@@ -342,10 +349,11 @@ export const COMPANION_TEMPLATES: Record<string, Companion> = {
       presetId: 'dwarf',
       hairStyle: 'beard_braided',
       hairColor: '#b91c1c',
-      skinTone: '#ffedd5',
+      skinTone: '#eeb893',
       headwear: 'none',
       outfit: 'plate_armor',
-      heldItem: 'battleaxe'
+      heldItem: 'battleaxe',
+      eyes: '#5a7a9a'
     },
     age: 78,
     personalityEn: 'Jovial over ale, solemn in prayer, unflinching against demonic corruption. Smites foes with holy stun hammers.',
@@ -417,11 +425,13 @@ export const COMPANION_TEMPLATES: Record<string, Companion> = {
     pixelConfig: {
       presetId: 'witch',
       hairStyle: 'wild',
-      hairColor: '#450a0a',
-      skinTone: '#fed7aa',
+      hairColor: '#9a1c2c',
+      skinTone: '#f8dcc8',
       headwear: 'witch_hat',
       outfit: 'mage_robe',
-      heldItem: 'staff_aether'
+      heldItem: 'staff_aether',
+      soft: true,
+      eyes: '#c83a5a'
     },
     age: 23,
     personalityEn: 'Enigmatic, mischievous, and fascinated by esoteric hexes. Binds monsters in ice and venomous miasma.',
@@ -493,10 +503,11 @@ export const COMPANION_TEMPLATES: Record<string, Companion> = {
       presetId: 'sage',
       hairStyle: 'beard_long',
       hairColor: '#f1f5f9',
-      skinTone: '#fed7aa',
+      skinTone: '#c98f66',
       headwear: 'crown',
       outfit: 'mage_robe',
-      heldItem: 'staff_aether'
+      heldItem: 'staff_aether',
+      eyes: '#d0a03a'
     },
     age: 82,
     personalityEn: 'Calm, grandfatherly, and wise. Manipulates the flow of time to inflict crippling Slow upon entire enemy squads.',
@@ -567,12 +578,14 @@ export const COMPANION_TEMPLATES: Record<string, Companion> = {
     portrait: '👹',
     pixelConfig: {
       presetId: 'goblin',
-      hairStyle: 'bald',
-      hairColor: '#15803d',
-      skinTone: '#86efac',
+      hairStyle: 'wild',
+      hairColor: '#1a1a18',
+      skinTone: '#7fa35a',
       headwear: 'none',
       outfit: 'barbarian_fur',
-      heldItem: 'battleaxe'
+      heldItem: 'battleaxe',
+      feature: 'tusks',
+      eyes: '#c8a02a'
     },
     age: 28,
     personalityEn: 'Fiercely loyal, honest to a fault, and brutal in combat. Slams the earth to shock and stun foes.',
@@ -648,7 +661,8 @@ export const COMPANION_TEMPLATES: Record<string, Companion> = {
       skinTone: '#fed7aa',
       headwear: 'none',
       outfit: 'tunic_green',
-      heldItem: 'torch'
+      heldItem: 'torch',
+      eyes: '#3a6ab0'
     },
     age: 21,
     personalityEn: 'Adventurous, bright-eyed, and never yields to darkness. Blazes the path forward with flaming brand and fiery burns.',

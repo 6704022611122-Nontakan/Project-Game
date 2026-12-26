@@ -5,15 +5,25 @@
 
 import { GameSaveData, Item, Quest } from '../types/game';
 import { StatusEffectEngine } from './statusEffectEngine';
-import { GAME_ITEMS } from '../data/items';
+import { findItem } from '../data/items';
+import { forget, IN_APP, push } from '../appMode';
 import { COMPREHENSIVE_QUESTS } from '../data/quests';
 import { COMPANION_TEMPLATES } from '../data/companions';
+import { RULES_VERSION, changeGear } from './rules';
 import { WorldStateEngine } from './worldStateEngine';
 import { STORY_GRAPH } from '../data/storyGraph';
 import { STAGE_REGISTRY } from '../data/stages';
 
 const SAVE_KEY = 'chronicles_of_aetheria_save_v1';
 export const CURRENT_SAVE_VERSION = 3;
+
+/** Blacksmith upgrades live on the item itself, so keep them when refreshing from the registry. */
+const forgedStats = (item: any) => (item?.forgeLevel
+  ? {
+      forgeLevel: item.forgeLevel, atkBonus: item.atkBonus, defBonus: item.defBonus,
+      nameFallbackEn: item.nameFallbackEn, nameFallbackTh: item.nameFallbackTh
+    }
+  : {});
 
 export class SaveSystem {
   public static saveGame(data: GameSaveData): boolean {
@@ -50,7 +60,9 @@ export class SaveSystem {
         consumedChoiceIds: Array.isArray(data.consumedChoiceIds) ? data.consumedChoiceIds : [],
         timestamp: Date.now()
       };
-      localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+      const raw = JSON.stringify(payload);
+      localStorage.setItem(SAVE_KEY, raw);
+      if (IN_APP) void push(raw);
       return true;
     } catch (e) {
       console.error('Save failed:', e);
@@ -117,10 +129,11 @@ export class SaveSystem {
       if (Array.isArray(parsed.inventory)) {
         parsed.inventory = parsed.inventory.map((savedItem: any) => {
           if (!savedItem || !savedItem.id) return savedItem;
-          const registryItem = GAME_ITEMS[savedItem.id];
+          const registryItem = findItem(savedItem.id);
           if (registryItem) {
             return {
               ...registryItem,
+              ...forgedStats(savedItem),
               quantity: savedItem.quantity ?? 1,
               isEquipped: savedItem.isEquipped ?? false
             };
@@ -135,9 +148,10 @@ export class SaveSystem {
       if (parsed.player?.equipment) {
         for (const slot of Object.keys(parsed.player.equipment)) {
           const eq = (parsed.player.equipment as any)[slot];
-          if (eq && eq.id && GAME_ITEMS[eq.id]) {
+          if (eq && eq.id && findItem(eq.id)) {
             (parsed.player.equipment as any)[slot] = {
-              ...GAME_ITEMS[eq.id],
+              ...findItem(eq.id),
+              ...forgedStats(eq),
               quantity: eq.quantity ?? 1
             };
           }
@@ -145,17 +159,29 @@ export class SaveSystem {
       }
 
       // Rehydrate equippedWeapon and equippedArmor directly
-      if (parsed.player?.equippedWeapon && parsed.player.equippedWeapon.id && GAME_ITEMS[parsed.player.equippedWeapon.id]) {
+      if (parsed.player?.equippedWeapon && parsed.player.equippedWeapon.id && findItem(parsed.player.equippedWeapon.id)) {
         parsed.player.equippedWeapon = {
-          ...GAME_ITEMS[parsed.player.equippedWeapon.id],
+          ...findItem(parsed.player.equippedWeapon.id),
+          ...forgedStats(parsed.player.equippedWeapon),
           quantity: parsed.player.equippedWeapon.quantity ?? 1
         };
       }
-      if (parsed.player?.equippedArmor && parsed.player.equippedArmor.id && GAME_ITEMS[parsed.player.equippedArmor.id]) {
+      if (parsed.player?.equippedArmor && parsed.player.equippedArmor.id && findItem(parsed.player.equippedArmor.id)) {
         parsed.player.equippedArmor = {
-          ...GAME_ITEMS[parsed.player.equippedArmor.id],
+          ...findItem(parsed.player.equippedArmor.id),
+          ...forgedStats(parsed.player.equippedArmor),
           quantity: parsed.player.equippedArmor.quantity ?? 1
         };
+      }
+
+      // Saves from before the D&D rules pass kept weapon damage outside of ATK.
+      if (parsed.player && (parsed.rulesVersion || 1) < RULES_VERSION) {
+        const weapon = parsed.player.equippedWeapon;
+        if (weapon) {
+          parsed.player.equippedWeapon = undefined;
+          parsed.player = changeGear(parsed.player, 'weapon', weapon).hero;
+        }
+        parsed.rulesVersion = RULES_VERSION;
       }
 
       // Normalize player status effects
@@ -253,6 +279,7 @@ export class SaveSystem {
   public static deleteSave(): void {
     try {
       localStorage.removeItem(SAVE_KEY);
+      if (IN_APP) forget();
     } catch (e) {}
   }
 

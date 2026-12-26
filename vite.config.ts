@@ -1,6 +1,5 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
@@ -8,7 +7,21 @@ export default defineConfig(() => {
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': import.meta.dirname,
+      },
+    },
+    build: {
+      rolldownOptions: {
+        output: {
+          // Libraries and story data change at different times from the game code,
+          // so browsers can keep them cached separately.
+          codeSplitting: {
+            groups: [
+              { name: 'vendor', test: /node_modules/ },
+              { name: 'game-data', test: /src[\\/]data/ },
+            ],
+          },
+        },
       },
     },
     server: {

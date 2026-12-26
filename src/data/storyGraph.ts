@@ -3,9 +3,20 @@
  * Branching narrative with companion recruitment, moral decisions, and racial checks
  */
 
-import { StoryNode } from '../types/game';
+import { AGAIN_SCENES, MEET_SCENES, MUSTER_CHOICES, MUSTER_ECHOES, QUEST_SCENES } from './companyStories';
+import { GameSaveData, StoryNode } from '../types/game';
+import { GAME_ITEMS } from './items';
+import { addToBag, restHero } from '../engine/rules';
+import { all, chapter1Done, chapter2Done, chapter3Done, has, needs, not, notRecruited, seen, tomasFriend } from './storyKit';
+import { afterChapter1, CHAPTER_CHOICES, CHAPTER_SCENES } from './storyChapters';
+import { CHOICE_RESULTS, EXTRA_CHOICES, NEW_SCENES, REPLACED_CHOICES, SCENE_CHANGES } from './storyDecisions';
+import { ORIGIN_CHOICES, ORIGIN_ECHOES, ORIGIN_SCENES } from './storyOrigins';
+import { PAST_CHOICES, PAST_SCENES } from './storyBackgrounds';
+import { FINALE_SCENES } from './storyFinale';
 
-export const STORY_GRAPH: Record<string, StoryNode> = {
+const needsGold = (gold: number) => needs(s => s.player.gold >= gold, `Needs ${gold} gold`, `ต้องมีเงิน ${gold}G`);
+
+const BASE_SCENES: Record<string, StoryNode> = {
   // =================== INTRO & ARRIVAL ===================
   'intro_arrival': {
     id: 'intro_arrival',
@@ -16,8 +27,8 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     speakerEn: 'Dungeon Master',
     speakerTh: 'ผู้ดำเนินเรื่องราว (Dungeon Master)',
     speakerPortrait: '📜',
-    narrationEn: 'Dusk falls over the rugged highlands. Cold rain patters against your travel cloak as you stand before a moss-covered milestone reading "Eldermoor - 1 League". Beyond the wooden gate, smoke curls from thatched rooftops, but an eerie stillness hangs in the air. Deep within the woods to the east, an unnatural cerulean glow pulses intermittently between the ancient pine branches.',
-    narrationTh: 'พลบค่ำโปรยปรายลงสู่ที่ราบสูงอันหนาวเหน็บ ละอองฝนเย็นเฉียบกระทบเสื้อคลุมของคุณ ขณะยืนอยู่หน้าหลักหินสลักข้อความ "เอลเดอร์มัวร์ - 1 ลีก" หลังรั้วไม้ค่าย ทัศนียภาพของหมู่บ้านดูเงียบงันผิดปกติ มีเพียงควันไฟลอยจากหลังคาฟาง และลึกเข้าไปในป่าเอเธอร์วู้ดทางทิศตะวันออก แสงสีครามสว่างวาบผิดธรรมชาติเป็นจังหวะลอดผ่านกิ่งก้านสนโบราณ',
+    narrationEn: 'Dusk, and freezing rain. Since yesterday you have carried a page in your pocket: "People missing. Eldermoor. Will pay." Now a milestone stands beside the road: "Eldermoor, 1 league".\n\nDown the hill a handful of chimneys smoke behind a timber fence, far too quietly for suppertime. To the east, inside the forest of Aetherwood, a blue light goes on and off, on and off, like something breathing.',
+    narrationTh: 'พลบค่ำ ฝนเย็นจัด ตั้งแต่เมื่อวานคุณพกกระดาษแผ่นหนึ่งไว้ในกระเป๋า "คนหาย หมู่บ้านเอลเดอร์มัวร์ มีค่าจ้าง" ตอนนี้มีหลักหินตั้งอยู่ข้างทาง สลักว่า "เอลเดอร์มัวร์ 1 ลีก"\n\nใต้เนินลงไป หลังรั้วไม้ มีควันลอยจากปล่องไฟไม่กี่ปล่อง เงียบเกินไปสำหรับเวลาอาหารเย็น ส่วนทางตะวันออก ลึกเข้าไปในป่าเอเธอร์วู้ด แสงสีครามสว่างแล้วดับ สว่างแล้วดับ เหมือนบางสิ่งกำลังหายใจ',
     background: 'ruins_rain',
     weather: 'rain',
     bgmMood: 'mystery',
@@ -68,13 +79,13 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     id: 'milestone_success',
     act: 1,
     chapter: 1,
-    sceneNameEn: 'Scratched Runes',
-    sceneNameTh: 'อักขระและรอยกรงเล็บ',
+    sceneNameEn: 'Sword Marks',
+    sceneNameTh: 'รอยดาบบนหลักหิน',
     speakerEn: 'Dungeon Master',
     speakerTh: 'ผู้ดำเนินเรื่องราว',
     speakerPortrait: '🔍',
-    narrationEn: 'You scrape away the wet lichen. Beneath it, deep jagged gouges mar the stone—not from tools, but crystalline beast claws. A freshly carved charcoal warning reads: "Beware the Night Mist. The Warden stirs."',
-    narrationTh: 'คุณปัดคราบตะไคร่น้ำเปียกชื้นออก เผยให้เห็นรอยกรงเล็บแหลมคมบาดลึกลงในเนื้อหิน ไม่ใช่รอยจากเครื่องมือโลหะ แต่เป็นกรงเล็บผลึกของสัตว์ร้าย และมีรอยถ่านเขียนเตือนไว้ว่า: "จงระวังหมอกยามค่ำคืน... ผู้พิทักษ์ได้ตื่นขึ้นแล้ว"',
+    narrationEn: 'You brush away the wet moss. The gouges in the stone are deep and straight. No claw did this. It was a very large sword, swung by something that came as far as this road and then turned back.\n\nUnder them somebody has written in charcoal: "Stay in at night. The Warden is awake."',
+    narrationTh: 'คุณปัดมอสเปียกออก รอยบาดบนหินลึกและเป็นเส้นตรง ไม่ใช่กรงเล็บ แต่เป็นดาบใหญ่มาก เหวี่ยงโดยบางสิ่งที่เดินมาถึงถนนเส้นนี้แล้วหันกลับ\n\nข้างใต้มีคนเอาถ่านเขียนไว้ว่า "กลางคืนอย่าออกจากบ้าน ผู้พิทักษ์ตื่นแล้ว"',
     background: 'ruins_rain',
     weather: 'rain',
     bgmMood: 'mystery',
@@ -173,6 +184,7 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
   // =================== ELDERMOOR VILLAGE SQUARE ===================
   'village_square': {
     id: 'village_square',
+    guest: 'aria',
     act: 1,
     chapter: 1,
     sceneNameEn: 'Eldermoor Village Square',
@@ -180,16 +192,17 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     speakerEn: 'Elder Oakhaven',
     speakerTh: 'ผู้เฒ่าโอ๊คฮาเวน (Elder Oakhaven)',
     speakerPortrait: '🧙‍♂️',
-    narrationEn: 'An elderly man leaning on a gnarled staff approaches you. Beside him stands a tall, armored warrior woman with a kite shield strapped to her back.\n\n"Praise the stars, an adventurer!" Elder Oakhaven sighs in relief. "Three nights ago, four of our villagers vanished into Aetherwood following a blue light. The wolves attacked our scouts. Will you help us find them?"\n\nThe female warrior steps forward, eyes burning with quiet resolve. "I am Aria. I came to protect these people, but the forest is too treacherous alone. Let me fight at your side."',
-    narrationTh: 'ชายชราผู้หนึ่งถือไม้เท้าเดินเข้ามาหาคุณ ด้านข้างของเขามีสตรีในชุดเกราะเหล็กสะพายโล่รูปว่าวยืนคุมเชิงอย่างสง่างาม\n\n"ขอบคุณดวงดารา! นักผจญภัยมาถึงแล้ว" ผู้เฒ่าโอ๊คฮาเวนถอนหายใจด้วยความโล่งอก "สามคืนก่อน ชาวบ้านของเราสี่คนหายตัวเข้าไปในป่าตามแสงสีคราม ฝูงหมาป่าเข้าขย้ำหน่วยสอดแนมของเรา... ท่านจะช่วยตามหาพวกเขาได้หรือไม่?"\n\nนักรบหญิงก้าวขึ้นมาข้างหน้า แววตามุ่งมั่น "ข้าชื่ออาเรีย (Aria) ข้ามาที่นี่เพื่อปกป้องผู้คน แต่ป่านั้นอันตรายเกินกว่าจะลุยเดี่ยว ให้ข้าเข้าร่วมปาร์ตี้ต่อสู้เคียงข้างท่านเถิด!"',
+    narrationEn: 'An old man with a notched staff comes across the square to meet you. Beside him walks a woman in steel with a kite shield on her back.\n\n"So somebody did read my notice," says Elder Oakhaven. "Three nights ago the blue light called four of our people out of their beds and into the forest. There is an old Warden in there. As long as anyone can remember it has turned people away from the crystal. Now it lets them in, and it does not let them out. The scouts I sent have not come back either."\n\nThe woman holds out a hand. "Aria. I read the same notice, and got here a day before you. I was about to go in alone, which is a stupid way to die."',
+    narrationTh: 'ชายชราถือไม้เท้าที่มีรอยบากเดินข้ามลานมาหาคุณ ข้างเขามีหญิงในชุดเกราะเหล็กสะพายโล่รูปว่าว\n\n"ในที่สุดก็มีคนอ่านประกาศของข้า" ผู้เฒ่าโอ๊คฮาเวนว่า "สามคืนก่อน แสงสีครามเรียกคนของเราสี่คนลุกจากเตียงเดินเข้าป่าไป ในป่านั้นมีผู้พิทักษ์เก่าแก่อยู่ตนหนึ่ง เท่าที่ใครๆ จำได้ มันคอยไล่คนไม่ให้เข้าใกล้คริสตัล แต่ตอนนี้มันปล่อยให้คนเข้าไป แล้วไม่ปล่อยให้ออกมา หน่วยสอดแนมที่ข้าส่งไปก็ยังไม่กลับ"\n\nหญิงในชุดเกราะยื่นมือมา "อาเรีย ข้าอ่านประกาศแผ่นเดียวกัน มาถึงก่อนเจ้าหนึ่งวัน กำลังจะเข้าไปคนเดียวพอดี ซึ่งเป็นวิธีตายที่โง่มาก"',
     background: 'eldermoor_village',
     weather: 'clear',
     bgmMood: 'peaceful',
     choices: [
       {
         id: 'c_recruit_aria',
-        textEn: '[Recruit Companion] "Welcome, Aria. An honorable blade is always welcome in my party."',
-        textTh: '[รับสหายเข้าปาร์ตี้] "ยินดีต้อนรับ อาเรีย คมดาบและโล่ที่มีเกียรติของเจ้ายินดีต้อนรับในปาร์ตี้ข้าเสมอ"',
+        requiredCondition: notRecruited('aria'),
+        textEn: '[Recruit] "Then come with me, and we will both be a little less stupid."',
+        textTh: '[ชวนร่วมทาง] "งั้นไปกับข้า จะได้โง่น้อยลงทั้งคู่"',
         type: 'companion_recruit',
         companionRecruitId: 'aria',
         relationshipEffects: [{ companionId: 'aria', change: 25 }],
@@ -197,16 +210,16 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
       },
       {
         id: 'c_accept_quest_solo',
-        textEn: '"I will undertake this mission on my own terms."',
-        textTh: '"ข้าขอรับภารกิจนี้ แต่จะขอจัดการตามวิถีของข้า"',
+        textEn: '"I will find them. I work alone."',
+        textTh: '"ข้าจะไปตามหาพวกเขาเอง ข้าทำงานคนเดียว"',
         type: 'narrative',
         relationshipEffects: [{ companionId: 'aria', change: -5 }],
         nextNodeId: 'elder_quest_accepted'
       },
       {
         id: 'c_ask_blue_light',
-        textEn: '"Tell me more about this blue light and the Aether Crystal rumors."',
-        textTh: '"ช่วยเล่าให้ข้าฟังเพิ่มเติมเกี่ยวกับแสงสีครามและข่าวลือเรื่องคริสตัลเอเธอร์"',
+        textEn: '"What is that light? And what is the crystal?"',
+        textTh: '"แสงนั่นคืออะไร แล้วคริสตัลที่ว่าคืออะไร"',
         type: 'narrative',
         nextNodeId: 'elder_lore'
       }
@@ -222,18 +235,16 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     speakerEn: 'Elder Oakhaven',
     speakerTh: 'ผู้เฒ่าโอ๊คฮาเวน',
     speakerPortrait: '🧙‍♂️',
-    narrationEn: '"You have our eternal gratitude! Take this healing draft from our storehouse. Barnaby at the general store can supply provisions, and the Hearthfire Inn houses travelers from distant kingdoms. When you are ready, follow the northern trail into Aetherwood."',
-    narrationTh: '"พวกเราซาบซึ้งในน้ำใจของท่านยิ่งนัก! โปรดรับน้ำยาฟื้นพลังนี้ไป พ่อค้าบาร์นาบีมีเสบียงขาย และโรงเตี๊ยมไฟอุ่นมีนักเดินทางจากแดนไกลแวะเวียนมาเสมอ เมื่อท่านพร้อม จงมุ่งหน้าขึ้นเหนือสู่ป่าเอเธอร์วู้ด"',
+    narrationEn: '"Take this, and this," says the Elder, giving you a potion and a purse. "The forest is east, through the timber gate. The four doors nobody has closed are on the street behind the chapel, if you want to see how they left."\n\nHe hesitates. "If you find a loose piece of the crystal, bring it to me. It is better here than out there."',
+    narrationTh: '"รับนี่ไป แล้วก็นี่ด้วย" ผู้เฒ่ายื่นน้ำยากับถุงเงินให้ "ป่าอยู่ทางตะวันออก ออกทางประตูไม้ซุง ส่วนบ้านของสี่คนนั้นอยู่บนถนนหลังโบสถ์ ยังไม่มีใครไปปิดประตูให้ เผื่อท่านอยากเห็นว่าพวกเขาออกไปกันอย่างไร"\n\nเขาลังเลอยู่ครู่หนึ่ง "ถ้าเจอเศษคริสตัลที่หลุดออกมา ช่วยเอามาให้ข้าด้วย มันอยู่ที่นี่ปลอดภัยกว่าอยู่ข้างนอกนั่น"',
     background: 'elder_hall',
     weather: 'clear',
     bgmMood: 'peaceful',
     onEnter: (state) => {
       const given = state.storyFlags['elderGavePotion'];
       if (!given) {
-        const inv = [...state.inventory];
-        const existingHp = inv.find(i => i.id === 'health_potion');
-        if (existingHp) existingHp.quantity = (existingHp.quantity || 1) + 1;
-        else inv.push({ ...state.inventory[0], quantity: 1 });
+        let inv = [...state.inventory];
+        inv = addToBag(inv, GAME_ITEMS.health_potion);
         return {
           inventory: inv,
           storyFlags: { ...state.storyFlags, elderGavePotion: true },
@@ -245,15 +256,15 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     choices: [
       {
         id: 'c_to_hub_after_elder',
-        textEn: 'Explore the village facilities and recruit companions',
-        textTh: 'สำรวจสถานที่ในหมู่บ้านและมองหาเพื่อนร่วมทางเพิ่มเติม',
+        textEn: 'Look around the village first',
+        textTh: 'เดินดูรอบหมู่บ้านก่อน',
         type: 'narrative',
         nextNodeId: 'village_hub'
       },
       {
         id: 'c_straight_to_forest',
-        textEn: 'March through the forest gate into Aetherwood',
-        textTh: 'เดินทัพผ่านประตูค่ายมุ่งหน้าเข้าสู่ป่าเอเธอร์วู้ดทันที',
+        textEn: 'Go out through the east gate at once',
+        textTh: 'ออกประตูตะวันออก มุ่งหน้าเข้าป่าทันที',
         type: 'narrative',
         nextNodeId: 'forest_entrance'
       }
@@ -264,21 +275,21 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     id: 'elder_lore',
     act: 1,
     chapter: 1,
-    sceneNameEn: 'Lore of the Aether Crystal',
-    sceneNameTh: 'ตำนานผลึกคริสตัลเอเธอร์',
+    sceneNameEn: 'The Light on the Hill',
+    sceneNameTh: 'แสงที่ตกลงบนเนินเขา',
     speakerEn: 'Elder Oakhaven',
     speakerTh: 'ผู้เฒ่าโอ๊คฮาเวน',
     speakerPortrait: '📖',
-    narrationEn: '"Centuries ago, an Aether Crystal fell from the heavens and lodged deep within the grove. Its gentle emanations nourished our crops, but a dark corruption is twisting its light. Beasts born of flesh are turning to crystal, and their master, the Hollow Warden, now walks."',
-    narrationTh: '"หลายศตวรรษก่อน ผลึกคริสตัลเอเธอร์ได้ตกลงมาจากฟากฟ้าฝังลึกลงในหุบเขา ละอองพลังของมันช่วยให้พืชผลอุดมสมบูรณ์ ทว่าบัดนี้ ความเสื่อมทรามกำลังกลืนกินแสงสว่าง สัตว์ป่ากลายสภาพเป็นผลึกอสูร และผู้พิทักษ์กลวงเปล่า (The Hollow Warden) ก็ตื่นขึ้นมารับใช้ความมืด"',
+    narrationEn: '"Before my grandfather\'s grandfather, a light came down on this hill," says the Elder. "Since then our fields have never failed, not one year. A splinter of it stands in the forest, and the Warden stands beside it. We leave it alone, and it leaves us alone."\n\nHe turns the staff in his hands. "This winter the light began to flicker. I do not know why." He has answered every part of the question except the one that matters.',
+    narrationTh: '"ก่อนรุ่นปู่ของปู่ข้า มีแสงดวงหนึ่งตกลงมาบนเนินเขานี้" ผู้เฒ่าเล่า "ตั้งแต่นั้นมาไร่ของเราไม่เคยเสียหายเลย ไม่เคยแม้แต่ปีเดียว เศษของมันตั้งอยู่ในป่า มีผู้พิทักษ์ยืนเฝ้า เราไม่ยุ่งกับมัน มันก็ไม่ยุ่งกับเรา"\n\nเขาหมุนไม้เท้าในมือ "แต่หนาวนี้แสงเริ่มกะพริบ ข้าไม่รู้ว่าเพราะอะไร" เขาตอบทุกอย่างที่คุณถาม ยกเว้นเรื่องที่สำคัญที่สุด',
     background: 'elder_hall',
     weather: 'clear',
     bgmMood: 'mystery',
     choices: [
       {
         id: 'c_lore_back',
-        textEn: '"I understand the gravity of this threat. I will set out."',
-        textTh: '"ข้าเข้าใจถึงความร้ายแรงของภัยพิบัตินี้แล้ว ข้าพร้อมออกเดินทาง"',
+        textEn: '"I have heard enough. I will go."',
+        textTh: '"พอแล้ว ข้าจะไปตามหาพวกเขา"',
         type: 'narrative',
         nextNodeId: 'village_hub'
       }
@@ -290,107 +301,54 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     id: 'village_hub',
     act: 1,
     chapter: 1,
-    sceneNameEn: 'Eldermoor Village Hub',
-    sceneNameTh: 'ศูนย์กลางหมู่บ้านเอลเดอร์มัวร์',
+    sceneNameEn: 'Eldermoor',
+    sceneNameTh: 'หมู่บ้านเอลเดอร์มัวร์',
     speakerEn: 'Narrator',
     speakerTh: 'ผู้ดำเนินเรื่องราว',
     speakerPortrait: '🏘️',
-    narrationEn: 'The town square bustles with anxious activity. To your left, Merchant Barnaby arranges trade supplies. Ahead, warm candlelight and lively laughter spill from the Hearthfire Inn. To the north stands the reinforced timber gate leading into Aetherwood.',
-    narrationTh: 'ลานกลางหมู่บ้านเต็มไปด้วยความเคลื่อนไหว ทางซ้าย พ่อค้าบาร์นาบีกำลังจัดเรียงเสบียง ด้านหน้า แสงเทียนอบอุ่นและเสียงหัวเราะดังแว่วมาจากโรงเตี๊ยมไฟอุ่น และทางเหนือคือประตูไม้ซุงขนาดใหญ่ที่เปิดสู่อาณาเขตป่าเอเธอร์วู้ด',
+    narrationEn: 'A small square around an old well with a wooden lid on it. Nobody draws water here any more; they use the new one by the herb house. The inn is on one side, the shops on the other. The east gate leads to the forest, and the north road to the mountains.',
+    narrationTh: 'ลานเล็กๆ ล้อมบ่อน้ำเก่าที่มีฝาไม้ปิดอยู่ ไม่มีใครตักน้ำจากบ่อนี้แล้ว ทุกคนไปใช้บ่อใหม่ข้างเรือนสมุนไพร ฟากหนึ่งเป็นโรงเตี๊ยม อีกฟากเป็นร้านค้า ประตูตะวันออกออกไปสู่ป่า ถนนสายเหนือขึ้นไปหาภูเขา',
     background: 'eldermoor_village',
     weather: 'clear',
     bgmMood: 'peaceful',
     choices: [
-      {
-        id: 'c_visit_merchant',
-        textEn: 'Visit Barnaby\'s General Store (Potions / Side Quest)',
-        textTh: 'แวะร้านชำบาร์นาบี (ซื้อโพชั่น / รับภารกิจเสริม)',
-        type: 'narrative',
-        nextNodeId: 'merchant_shop'
-      },
-      {
-        id: 'c_visit_inn',
-        textEn: 'Enter The Hearthfire Inn (Rest / Meet Mira the Rogue)',
-        textTh: 'เข้าโรงเตี๊ยมไฟอุ่น (พักผ่อน / พบ มิร่า จอมโจรฮาล์ฟลิง)',
-        type: 'narrative',
-        nextNodeId: 'hearthfire_inn'
-      },
-      {
-        id: 'c_visit_kael_corner',
-        textEn: 'Approach the Elven scholar studying ruins near the stone well',
-        textTh: 'เดินเข้าไปหาจอมเวทเอลฟ์ที่กำลังจดบันทึกข้างบ่อน้ำโบราณ (พบ Kael)',
-        type: 'narrative',
-        nextNodeId: 'kael_recruitment_scene'
-      },
-      {
-        id: 'c_go_forest_gate',
-        textEn: 'Venture into the misty depths of Aetherwood (Chapter 1)',
-        textTh: 'ก้าวผ่านประตูค่าย มุ่งหน้าเข้าสู่ป่าเอเธอร์วู้ด (ภารกิจบทที่ 1)',
-        type: 'narrative',
-        nextNodeId: 'forest_entrance'
-      },
-      {
-        id: 'c_go_chapter_2',
-        textEn: '[Chapter 2] Embark on the Northern Expedition to the Sunken Citadel',
-        textTh: '[บทที่ 2] เดินทัพขึ้นเหนือสู่ปราการใต้พิภพซันเคนซิทาเดล (Chapter 2)',
-        type: 'narrative',
-        nextNodeId: 'ch2_citadel_expedition_start'
-      },
-      {
-        id: 'c_go_infinite_dungeon',
-        textEn: '[Infinite Dungeon] Descend into the Endless Abyss of Aetheria',
-        textTh: '[ดันเจี้ยนไร้สิ้นสุด] บุกตะลุยเขาวงกตใต้พิภพไร้ที่สิ้นสุด (ฟาร์มของ/ล่ามอนสเตอร์)',
-        type: 'narrative',
-        nextNodeId: 'infinite_dungeon_entry'
-      },
-      {
-        id: 'c_go_guild_outpost',
-        textEn: 'Visit the Adventurers Guild Outpost & Bounty Board',
-        textTh: 'แวะที่ทำการกิลด์นักผจญภัยและกระดานล่าค่าหัว',
-        type: 'narrative',
-        nextNodeId: 'guild_outpost_arrival'
-      },
-      {
-        id: 'c_go_toxic_caverns',
-        textEn: '⚔️ [New Expedition] Cavern of Acid Slimes & Sunken Lich Crypt',
-        textTh: '⚔️ [เนื้อเรื่องใหม่] ภารกิจสำรวจ: ถ้ำสไลม์กรดและสุสานโบราณแห่งลิชคิง (มอนสเตอร์ฝูงใหญ่)',
-        type: 'narrative',
-        nextNodeId: 'toxic_cavern_entrance'
-      },
-      {
-        id: 'c_open_realm_atlas',
-        textEn: '🗺️ Open Aetherian Realm Map & Stage Expeditions',
-        textTh: '🗺️ เปิดแผนที่ทวีปเอเธอร์เรีย & เลือกสำรวจดินแดนต่างๆ (World Map & Stages)',
-        type: 'world_map'
-      },
-      {
-        id: 'c_visit_equipment_shop',
-        textEn: '⚒️ Visit Master Aldric\'s Forge & Armory (Weapons, Armor & Upgrades)',
-        textTh: '⚒️ แวะโรงตีเหล็กและคลังแสงอัลดริก (ซื้อดาบ เกราะ โล่ และหลอมตีบวก)',
-        type: 'equipment_shop'
-      },
-      {
-        id: 'c_visit_potion_shop',
-        textEn: '⚗️ Enter The Old Cauldron Apothecary (Potion Shop)',
-        textTh: '⚗️ แวะร้านหม้อต้มยาเอลเดอร์มัวร์ (ซื้อยาฟื้นฟู/โอสถบัฟการต่อสู้)',
-        type: 'potion_shop'
-      },
-      {
-        id: 'c_visit_skill_trainer',
-        textEn: '🥋 Visit Master Aldric at the Village Smithy (NPC Skill Training)',
-        textTh: '🥋 ไปหาช่างตีเหล็กอัลดริกเพื่อฝึกวิชาและเพลงดาบ (NPC Skill Trainer)',
-        type: 'skill_trainer'
-      },
-      {
-        id: 'c_open_skill_tree',
-        textEn: '⚡ Meditate & Open Class Skill Tree',
-        textTh: '⚡ นั่งสมาธิและเปิดผังทักษะอาชีพ (Class Skill Tree)',
-        type: 'skill_tree'
-      }
+      { id: 'c_go_forest_gate', group: 'story', type: 'narrative', textEn: 'Out through the east gate, into Aetherwood, to find the missing people', textTh: 'ออกประตูตะวันออกเข้าป่าเอเธอร์วู้ด ไปตามหาคนที่หายไป', nextNodeId: 'forest_entrance', requiredCondition: not(chapter1Done) },
+      { id: 'c_go_chapter_2', group: 'story', type: 'narrative', textEn: 'Go to the council: somebody has to deal with the light in the north', textTh: 'ไปที่สภาหมู่บ้าน: ต้องมีคนจัดการกับแสงทางทิศเหนือ', nextNodeId: 'ch2_citadel_expedition_start', requiredCondition: all(chapter1Done, not(chapter2Done)) },
+      { id: 'c_go_toxic_caverns', group: 'story', type: 'narrative', textEn: 'Go to bed. You have earned one quiet night', textTh: 'เข้านอน คุณควรได้พักเงียบๆ สักคืน', nextNodeId: 'ch3_opening', requiredCondition: all(chapter2Done, not(chapter3Done), not(seen('ch3_opening'))) },
+      { id: 'c_go_guild_outpost', group: 'side', type: 'narrative', textEn: 'Go to the Guild in the old toll house: paid work', textTh: 'ไปที่ทำการกิลด์ในโรงเก็บภาษีเก่า: งานมีค่าจ้าง', nextNodeId: 'guild_outpost_arrival', requiredCondition: chapter1Done },
+      { id: 'c_visit_merchant', group: 'side', type: 'narrative', textEn: 'Barnaby\'s shop: look in on him', textTh: 'ร้านของบาร์นาบี: แวะไปดูเขาหน่อย', nextNodeId: 'merchant_shop' },
+      { id: 'c_visit_kael_corner', group: 'people', type: 'narrative', textEn: 'An elf is lying on the ground beside the old well, listening to it', textTh: 'เอลฟ์คนหนึ่งนอนแนบหูฟังอยู่ข้างบ่อน้ำเก่า', nextNodeId: 'kael_recruitment_scene', requiredCondition: notRecruited('kael') },
+      { id: 'c_visit_inn', group: 'people', type: 'narrative', textEn: 'The Hearthfire Inn: food, beds and gossip', textTh: 'โรงเตี๊ยมไฟอุ่น: อาหาร ที่นอน และข่าวลือ', nextNodeId: 'hearthfire_inn' },
+      { id: 'c_go_muster', group: 'people', type: 'narrative', textEn: 'The long table in the inn: your people, and people worth meeting', textTh: 'โต๊ะยาวในโรงเตี๊ยม: คนของคุณ และคนที่น่าไปเจอ', nextNodeId: 'companion_muster' },
+      { id: 'c_visit_equipment_shop', group: 'places', type: 'equipment_shop', textEn: '⚒️ Aldric\'s forge: weapons, armour and upgrades', textTh: '⚒️ โรงตีเหล็กของอัลดริก: อาวุธ เกราะ และตีบวก' },
+      { id: 'c_visit_potion_shop', group: 'places', type: 'potion_shop', textEn: '⚗️ The Old Cauldron: potions', textTh: '⚗️ ร้านหม้อต้มยา: น้ำยาทุกชนิด' },
+      { id: 'c_visit_lodge', group: 'places', type: 'lodge', textEn: '🏹 Greta\'s hunting lodge: contracts, hunting and trophies', textTh: '🏹 โรงนักล่าของเกร็ตตา: ใบล่า ออกล่า และแลกชิ้นส่วน' },
+      { id: 'c_visit_peddler', group: 'places', type: 'peddler', textEn: '🎪 Silas Three-Pockets, behind the inn: odd things, new every day', textTh: '🎪 ไซลัสสามกระเป๋าหลังโรงเตี๊ยม: ของแปลก เปลี่ยนทุกวัน' },
+      { id: 'c_open_realm_atlas', group: 'places', type: 'world_map', textEn: '🗺️ The map: travel to other places in the realm', textTh: '🗺️ แผนที่: เดินทางไปที่อื่นในดินแดน' },
+      { id: 'c_visit_skill_trainer', group: 'self', type: 'skill_trainer', textEn: '🥋 Train with Aldric', textTh: '🥋 ฝึกวิชากับอัลดริก' },
+      { id: 'c_open_skill_tree', group: 'self', type: 'skill_tree', textEn: '⚡ Your skills', textTh: '⚡ ผังสกิลของคุณ' },
     ]
   },
 
   // =================== COMPANION: KAEL (ELVEN WIZARD) ===================
+  'companion_muster': {
+    id: 'companion_muster',
+    act: 1,
+    chapter: 1,
+    sceneNameEn: 'The Long Table at the Hearthfire Inn',
+    sceneNameTh: 'โต๊ะยาวแห่งโรงเตี๊ยมไฟอุ่น',
+    speakerEn: 'Dungeon Master',
+    speakerTh: 'ผู้ดำเนินเรื่องราว',
+    speakerPortrait: '🍻',
+    narrationEn: 'The long table by the hearth is where news ends up. Carters, shepherds and people who will not say what they do lean over their cups and tell each other about strangers. When you sit down, somebody pushes a stool towards you.\n\nFour companions can travel with you. Anyone beyond that has a bed here, and can be sent out on errands.',
+    narrationTh: 'โต๊ะยาวข้างเตาผิงคือที่ที่ข่าวทุกอย่างมาจบลง คนขับเกวียน คนเลี้ยงแกะ และคนที่ไม่ยอมบอกว่าทำอาชีพอะไร โน้มตัวเหนือแก้วเหล้าเล่าเรื่องคนแปลกหน้าให้กันฟัง เมื่อคุณนั่งลง ใครคนหนึ่งก็เลื่อนม้านั่งมาให้\n\nมีสหายร่วมทางได้ 4 คน ใครที่เกินมามีเตียงนอนที่นี่ และส่งออกไปทำงานได้',
+    background: 'tavern_warm',
+    weather: 'clear',
+    bgmMood: 'peaceful',
+    echoes: MUSTER_ECHOES,
+    choices: MUSTER_CHOICES
+  },
+
   'kael_recruitment_scene': {
     id: 'kael_recruitment_scene',
     act: 1,
@@ -400,16 +358,17 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     speakerEn: 'Kaelen Swiftwind',
     speakerTh: 'เคลเลน สวิฟต์วินด์ (Kael)',
     speakerPortrait: '🔮',
-    narrationEn: 'A slender elf with silver-white hair and midnight robes examines an ancient blue shard with a magnifying crystal lens. He looks up, piercing violet eyes assessing your gear.\n\n"Fascinating... the ley line resonance here is spiking exponentially. You possess the aura of one walking into the eye of the storm. I am Kaelen. If you intend to pierce the heart of Aetherwood, my arcane incantations will prove invaluable. Allow me to accompany your expedition."',
-    narrationTh: 'เอลฟ์หนุ่มผมสีเงินในชุดคลุมสีฟ้ายามราตรีกำลังใช้เลนส์ผลึกส่องตรวจสอบเศษหินสีคราม เขาเงยหน้าขึ้น ดวงตาสีม่วงอันลึกลับกวาดมองอาวุธและชุดเกราะของคุณ\n\n"น่าหลงใหลยิ่งนัก... การสั่นสะเทือนของเส้นสายเวทมนตร์กำลังพุ่งสูงขึ้นอย่างก้าวกระโดด ท่านมีกลิ่นอายของผู้ที่จะมุ่งหน้าเข้าสู่ใจกลางพายุ ข้าคือเคลเลน (Kael) หากท่านตั้งใจจะบุกทะลวงเข้าสู่ป่าเอเธอร์วู้ด เวทมนตร์ของข้าจะเป็นประโยชน์อย่างมหาศาล ให้ข้าร่วมทางไปกับปาร์ตี้ของท่านเถิด"',
+    narrationEn: 'A silver-haired elf is lying on his stomach beside the old well, listening to the paving stones through a brass lens. He does not get up.\n\n"The light in the forest flickers," he says. "And eleven heartbeats later, so does something down here. Nobody in this village finds that interesting. Do you?" He looks at your weapon. "You are going in there. I am Kaelen. Kael, if you are in a hurry. I would very much like to be standing next to you when you find out what it is."',
+    narrationTh: 'เอลฟ์ผมสีเงินนอนคว่ำอยู่ข้างบ่อน้ำเก่า เอาเลนส์ทองเหลืองแนบพื้นหินแล้วเงี่ยหูฟัง เขาไม่ลุกขึ้นมา\n\n"แสงในป่ากะพริบหนึ่งครั้ง" เขาพูด "แล้วอีกสิบเอ็ดจังหวะหัวใจ บางอย่างข้างล่างนี้ก็กะพริบตาม ไม่มีใครในหมู่บ้านนี้คิดว่ามันน่าสนใจเลย ท่านล่ะ" เขามองอาวุธของคุณ "ท่านกำลังจะเข้าไปในนั้น ข้าชื่อเคลเลน เรียกเคลก็ได้ถ้ารีบ ข้าอยากยืนอยู่ข้างท่านมากๆ ตอนที่ท่านรู้ว่ามันคืออะไร"',
     background: 'eldermoor_village',
     weather: 'clear',
     bgmMood: 'mystery',
     choices: [
       {
         id: 'c_recruit_kael',
-        textEn: '[Recruit Companion] "Your arcane mastery will be a powerful asset, Kael. Welcome."',
-        textTh: '[รับสหายเข้าปาร์ตี้] "เวทมนตร์ของเจ้าจะมีค่ามหาศาลในการศึกครั้งนี้ ยินดีต้อนรับ เคล"',
+        requiredCondition: notRecruited('kael'),
+        textEn: '[Recruit] "Very interesting. Come along, Kael."',
+        textTh: '[ชวนร่วมทาง] "น่าสนใจมาก มาด้วยกันสิ เคล"',
         type: 'companion_recruit',
         companionRecruitId: 'kael',
         relationshipEffects: [{ companionId: 'kael', change: 25 }],
@@ -417,8 +376,8 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
       },
       {
         id: 'c_decline_kael',
-        textEn: '"I prefer not to travel with unpredictable mages."',
-        textTh: '"ข้าไม่นิยมเดินทางร่วมกับจอมเวทที่ไม่อาจคาดเดาได้"',
+        textEn: '"I do not travel with people who listen to floors."',
+        textTh: '"ข้าไม่เดินทางกับคนที่คุยกับพื้น"',
         type: 'narrative',
         relationshipEffects: [{ companionId: 'kael', change: -10 }],
         nextNodeId: 'village_hub'
@@ -436,22 +395,23 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     speakerEn: 'Mira Shadowfoot',
     speakerTh: 'มิร่า ชาโดว์ฟุต (Mira)',
     speakerPortrait: '🗡️',
-    narrationEn: 'A crackling stone hearth warms the tavern. Sitting atop a barrel, playfully flipping a brass coin between her nimble fingers, is a cheerful halfling girl with twinned daggers.\n\n"Well, well! Look at the shiny hero," Mira smirks with a wink. "Heard you\'re marching into the beast-infested woods. Old Barnaby\'s missing cargo isn\'t the only thing out there—there are trapped crypts and locked relics! You need someone who can pop locks and disarm spring-blades before they turn you into pincushions. What do you say, partner?"',
-    narrationTh: 'เตาผิงหินส่งเสียงฟืนปะทุให้ความอบอุ่น บนถังไม้โอ๊กมีหญิงสาวฮาล์ฟลิงร่างเล็กหน้าตาสดใสกำลังดีดเหรียญทองเหลืองเล่นอย่างคล่องแคล่ว ข้างเอวของเธอมีมีดสั้นคู่เล่มงามเหน็บอยู่\n\n"แหมๆ! ดูสิว่าใครเดินเข้ามา ฮีโร่คนใหม่นี่เอง" มิร่ายิ้มกวนๆ "ได้ยินว่ากำลังจะบุกเข้าไปในป่าดงสัตว์ร้าย เกวียนของบาร์นาบีไม่ใช่สิ่งเดียวที่ซ่อนอยู่ในนั้นหรอกนะ มีทั้งกับดัก หีบสมบัติ และกลไกโบราณ! เจ้าต้องการคนมือเบาที่สะเดาะกุญแจและปลดกับดักได้ก่อนที่มันจะเสียบร่างเจ้าเป็นเม่น ว่าไง สนใจรับจอมโจรตัวเล็กแต่ใจใหญ่คนนี้เข้าปาร์ตี้ไหม?"',
+    narrationEn: 'A big stone hearth, wet cloaks steaming on chairs, and talk that drops a little when you come in. On a barrel by the fire a halfling is rolling a brass coin across her knuckles.\n\n"You are the one going into the forest," says Mira. She does not make it a question. "Everybody at this bar has bet on how long you will last. I have money on you, so I am worried. There are old traps in there, and locks, and you walk like a cupboard. You could use someone small."',
+    narrationTh: 'เตาผิงหินก้อนใหญ่ เสื้อคลุมเปียกๆ พาดเก้าอี้ส่งไอน้ำกรุ่น เสียงคุยเบาลงเล็กน้อยตอนคุณเดินเข้ามา บนถังไม้ข้างเตาไฟ สาวฮาล์ฟลิงกำลังกลิ้งเหรียญทองเหลืองไปมาบนหลังนิ้ว\n\n"เจ้าคือคนที่จะเข้าป่า" มิร่าพูด ไม่ได้ถาม "ทุกคนในร้านนี้พนันกันว่าเจ้าจะอยู่ได้นานแค่ไหน ข้าลงเงินไว้ข้างเจ้า ก็เลยกังวลนิดหน่อย ในป่านั่นมีกับดักเก่าๆ มีกุญแจ แล้วเจ้าก็เดินเสียงดังเหมือนตู้เสื้อผ้า เจ้าน่าจะอยากได้คนตัวเล็กๆ สักคน"',
     background: 'tavern_warm',
     weather: 'clear',
     bgmMood: 'peaceful',
     choices: [
       {
         id: 'c_tavern_open_menu',
-        textEn: '🍺 [Tavern Menu] Order Ales, Roasted Meats, Listen to Rumors',
-        textTh: '🍺 [เมนูอาหารและเครื่องดื่ม] สั่งเบียร์ดำคนแคระ หมูป่าย่างเตาฟืน & ฟังข่าวลือ',
+        textEn: '🍺 Order food and drink, and listen to the gossip',
+        textTh: '🍺 สั่งอาหารกับเครื่องดื่ม แล้วฟังข่าวลือ',
         type: 'tavern_menu'
       },
       {
         id: 'c_recruit_mira',
-        textEn: '[Recruit Companion] "A cunning scout is just what we need. Welcome aboard, Mira."',
-        textTh: '[รับสหายเข้าปาร์ตี้] "จอมโจรสายตามังกรอย่างเจ้าคือสิ่งที่เรากำลังตามหา ยินดีต้อนรับสู่ปาร์ตี้ มิร่า"',
+        requiredCondition: notRecruited('mira'),
+        textEn: '[Recruit] "All right. Protect your bet."',
+        textTh: '[ชวนร่วมทาง] "ก็ได้ มาดูแลเงินพนันของเจ้าเอง"',
         type: 'companion_recruit',
         companionRecruitId: 'mira',
         relationshipEffects: [{ companionId: 'mira', change: 25 }],
@@ -459,8 +419,9 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
       },
       {
         id: 'c_rest_inn_party',
-        textEn: 'Rest by the hearth (Restore all Party HP/MP) - 10 Gold',
-        textTh: 'พักผ่อนข้างเตาผิง (ฟื้นฟู HP/MP ทุกคนในปาร์ตี้) - ราคา 10G',
+        lockedReason: needsGold(10),
+        textEn: 'Take rooms for the night (10 gold, everyone fully rested)',
+        textTh: 'เช่าห้องพักหนึ่งคืน (10G ทุกคนฟื้นเต็ม)',
         type: 'narrative',
         nextNodeId: 'inn_rest_result'
       },
@@ -483,28 +444,18 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     speakerEn: 'Dungeon Master',
     speakerTh: 'ผู้ดำเนินเรื่องราว',
     speakerPortrait: '🛌',
-    narrationEn: 'You and your companions share a hot venison stew beside the crackling hearth. Warmth seeps into tired muscles, restoring full vitality and magical mana to the entire party.',
-    narrationTh: 'คุณและเพื่อนร่วมทางร่วมรับประทานสตูเนื้อกวางร้อนๆ ข้างกองไฟ ความอบอุ่นซึมซาบเข้าสู่ร่างกาย ฟื้นฟูพลังชีวิตและพลังเวทมนตร์ของทุกคนในปาร์ตี้จนเต็มเปี่ยม',
+    narrationEn: 'Venison stew, dry blankets, and rain on somebody else\'s roof. Everyone sleeps, and wakes up whole.',
+    narrationTh: 'สตูเนื้อกวาง ผ้าห่มแห้งๆ และเสียงฝนที่ตกบนหลังคาของคนอื่น ทุกคนหลับสนิท และตื่นมาแข็งแรงดี',
     background: 'tavern_warm',
     weather: 'clear',
     bgmMood: 'peaceful',
     onEnter: (state) => {
-      const cost = Math.min(state.player.gold, 10);
-      const healedParty = state.party.map(c => ({
-        ...c,
-        hp: c.maxHp,
-        mp: c.maxMp,
-        isDowned: false
-      }));
+      if (state.player.gold < 10) return {};
       return {
-        party: healedParty,
-        player: {
-          ...state.player,
-          hp: state.player.maxHp,
-          mp: state.player.maxMp,
-          isDowned: false,
-          gold: state.player.gold - cost
-        }
+        party: state.party.map(restHero),
+        waitingCompanions: state.waitingCompanions.map(restHero),
+        player: { ...restHero(state.player), gold: state.player.gold - 10 },
+        storyFlags: { ...state.storyFlags, shortRestsUsed: 0 }
       };
     },
     choices: [
@@ -528,56 +479,26 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     speakerEn: 'Barnaby the Merchant',
     speakerTh: 'พ่อค้าบาร์นาบี (Barnaby)',
     speakerPortrait: '💰',
-    narrationEn: 'A plump merchant wrings his hands anxiously behind a counter.\n\n"Ah, travellers! Heading into that cursed forest? If you find my lost trade cargo wagon near the western ravine, bring back my crate! I\'ll reward you handsomely with gold and potions!"',
-    narrationTh: 'พ่อค้าเคราแดงร่างท้วมยืนขยำมือด้วยความกังวลอยู่หลังเคาน์เตอร์\n\n"โอ้ เหล่านักเดินทาง! หากพวกท่านพบเกวียนสินค้าที่ข้าทำหายแถวหุบเหวทิศตะวันตก ได้โปรดนำหีบสินค้าของข้ากลับมาด้วย! ข้าจะมอบรางวัลเป็นเหรียญทองและน้ำยาอย่างงาม!"',
+    narrationEn: 'The red-bearded shopkeeper is wringing his hands over an empty counter.\n\n"My wagon went into the ravine, a little way into the forest," says Barnaby. "Everything that I own was on it. The driver ran. Tomas, one of the scouts, went to look for it, and he has not come back." He lowers his voice. "Bring me Tomas. And the crate, if you can carry both. The crate matters more than it should."',
+    narrationTh: 'เจ้าของร้านเคราแดงยืนขยำมือตัวเองอยู่หลังเคาน์เตอร์ที่ว่างเปล่า\n\n"เกวียนข้าตกหุบเหวอยู่ในป่า ไม่ไกลจากชายป่าหรอก" บาร์นาบีว่า "ทุกอย่างที่ข้ามีอยู่บนนั้น คนขับหนีไปแล้ว โทมัส หน่วยสอดแนม ไปช่วยหาให้ แล้วก็ยังไม่กลับมา" เขาลดเสียงลง "ช่วยพาโทมัสกลับมาที แล้วก็หีบด้วย ถ้าหิ้วไหวทั้งคู่ หีบใบนั้นสำคัญกว่าที่มันควรจะเป็น"',
     background: 'eldermoor_village',
     weather: 'clear',
     bgmMood: 'peaceful',
     onEnter: (state) => {
       const updatedQuests = { ...state.quests };
-      if (updatedQuests['side_lost_cargo']) {
-        updatedQuests['side_lost_cargo'].status = 'active';
+      if (updatedQuests['side_lost_cargo'] && updatedQuests['side_lost_cargo'].status !== 'completed') {
+        updatedQuests['side_lost_cargo'] = { ...updatedQuests['side_lost_cargo'], status: 'active' };
       }
       return { quests: updatedQuests };
     },
     choices: [
       {
-        id: 'c_buy_hp_potion',
-        textEn: 'Buy Health Potion (Restores 15 HP) - 15 Gold',
-        textTh: 'ซื้อน้ำยาฟื้นพลังชีวิต (ฟื้น 15 HP) - ราคา 15G',
-        type: 'shop',
-        nextNodeId: 'merchant_buy_hp'
-      },
-      {
-        id: 'c_buy_mp_potion',
-        textEn: 'Buy Mana Potion (Restores 8 MP) - 20 Gold',
-        textTh: 'ซื้อน้ำยาฟื้นมานา (ฟื้น 8 MP) - ราคา 20G',
-        type: 'shop',
-        nextNodeId: 'merchant_buy_mp'
-      },
-      {
-        id: 'c_turn_in_cargo',
-        textEn: '[Eldermoor Villagers] Return cargo safely to honest Barnaby (+25 Village, 50G, Potions)',
-        textTh: '[ชาวบ้านเอลเดอร์มัวร์] คืนสินค้าให้บาร์นาบีผู้ซื่อสัตย์ (+25 ชื่อเสียงหมู่บ้าน, 50G, น้ำยาฟื้นพลัง)',
-        type: 'quest',
-        requiredCondition: (state) => state.inventory.some(i => i.id === 'barnaby_cargo'),
-        nextNodeId: 'merchant_cargo_turned_in'
-      },
-      {
-        id: 'c_turn_in_cargo_syndicate',
-        textEn: '[Black Hollow Syndicate] Sell smuggled contraband to shady smuggler (+30 Outlaws, 200G)',
-        textTh: '[สมาคมเงามืด] ลักลอบนำของเถื่อนในหีบไปขายให้สายสืบ (+30 ชื่อเสียงโจร, 200G)',
-        type: 'quest',
-        requiredCondition: (state) => state.inventory.some(i => i.id === 'barnaby_cargo'),
-        nextNodeId: 'cargo_syndicate_sold'
-      },
-      {
-        id: 'c_turn_in_cargo_guild',
-        textEn: '[Adventurers Guild] Confiscate illicit contraband and turn in to Valdis (+25 Guild, -20 Outlaws)',
-        textTh: '[กิลด์นักผจญภัย] ยึดของกลางผิดกฎหมายส่งมอบให้กิลด์มาสเตอร์วัลดิส (+25 กิลด์, -20 โจร)',
-        type: 'quest',
-        requiredCondition: (state) => state.inventory.some(i => i.id === 'barnaby_cargo'),
-        nextNodeId: 'cargo_guild_turned_in'
+        id: 'c_open_crate',
+        textEn: 'Put the crate on his counter',
+        textTh: 'วางหีบลงบนเคาน์เตอร์',
+        type: 'narrative',
+        requiredCondition: has('barnaby_cargo'),
+        nextNodeId: 'crate_opened'
       },
       {
         id: 'c_merchant_leave',
@@ -589,79 +510,7 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     ]
   },
 
-  'merchant_buy_hp': {
-    id: 'merchant_buy_hp',
-    act: 1,
-    chapter: 1,
-    sceneNameEn: 'Potion Purchased',
-    sceneNameTh: 'ซื้อน้ำยาสำเร็จ',
-    speakerEn: 'Barnaby the Merchant',
-    speakerTh: 'พ่อค้าบาร์นาบี',
-    speakerPortrait: '💰',
-    narrationEn: '"Here you go! May it keep your party standing when the claws strike."',
-    narrationTh: '"นี่เลยท่าน! ขอให้มันช่วยพยุงชีวิตปาร์ตี้ของท่านยามที่กรงเล็บอสูรตวัดเข้าใส่"',
-    background: 'eldermoor_village',
-    weather: 'clear',
-    bgmMood: 'peaceful',
-    onEnter: (state) => {
-      if (state.player.gold >= 15) {
-        const inv = [...state.inventory];
-        const item = inv.find(i => i.id === 'health_potion');
-        if (item) item.quantity = (item.quantity || 1) + 1;
-        return {
-          player: { ...state.player, gold: state.player.gold - 15 },
-          inventory: inv
-        };
-      }
-      return {};
-    },
-    choices: [
-      {
-        id: 'c_shop_again',
-        textEn: 'Continue shopping with Barnaby',
-        textTh: 'เลือกดูสินค้าต่อ',
-        type: 'narrative',
-        nextNodeId: 'merchant_shop'
-      }
-    ]
-  },
 
-  'merchant_buy_mp': {
-    id: 'merchant_buy_mp',
-    act: 1,
-    chapter: 1,
-    sceneNameEn: 'Mana Potion Purchased',
-    sceneNameTh: 'ซื้อน้ำยามานาสำเร็จ',
-    speakerEn: 'Barnaby the Merchant',
-    speakerTh: 'พ่อค้าบาร์นาบี',
-    speakerPortrait: '💰',
-    narrationEn: '"Pure distilled aether essence! Use it to unleash your most potent spells."',
-    narrationTh: '"สารสกัดเอเธอร์บริสุทธิ์เข้มข้น! ดื่มเพื่อปลดปล่อยเวทมนตร์อันทรงพลังของท่าน"',
-    background: 'eldermoor_village',
-    weather: 'clear',
-    bgmMood: 'peaceful',
-    onEnter: (state) => {
-      if (state.player.gold >= 20) {
-        const inv = [...state.inventory];
-        const item = inv.find(i => i.id === 'mana_potion');
-        if (item) item.quantity = (item.quantity || 1) + 1;
-        return {
-          player: { ...state.player, gold: state.player.gold - 20 },
-          inventory: inv
-        };
-      }
-      return {};
-    },
-    choices: [
-      {
-        id: 'c_shop_again_mp',
-        textEn: 'Continue shopping with Barnaby',
-        textTh: 'เลือกดูสินค้าต่อ',
-        type: 'narrative',
-        nextNodeId: 'merchant_shop'
-      }
-    ]
-  },
 
   'merchant_cargo_turned_in': {
     id: 'merchant_cargo_turned_in',
@@ -672,8 +521,8 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     speakerEn: 'Barnaby the Merchant',
     speakerTh: 'พ่อค้าบาร์นาบี',
     speakerPortrait: '🎉',
-    narrationEn: '"By the gods, you found it intact! My trade enterprise is saved! Take 50 gold coins and two greater potions as your well-deserved reward!"',
-    narrationTh: '"โอ้เหล่าทวยเทพ! ท่านนำมันกลับมาได้อย่างปลอดภัย ธุรกิจของข้ารอดพ้นแล้ว! โปรดรับรางวัลนี้ไป: 50 เหรียญทอง และน้ำยาฟื้นพลังระดับสูง 2 ขวด!"',
+    narrationEn: 'You empty the tubes into the stream one by one. Each splinter of light goes out with a small sigh, except for the last, which floats away toward the old well.\n\nBarnaby counts out 50 gold and finds you two of his best bottles. "I am going to sell buttons," he says. "Nobody has ever been killed over buttons."',
+    narrationTh: 'คุณเทหลอดแก้วลงลำธารทีละหลอด เศษแสงแต่ละชิ้นดับลงพร้อมเสียงถอนหายใจเบาๆ ยกเว้นชิ้นสุดท้าย มันลอยไปทางบ่อน้ำเก่า\n\nบาร์นาบีนับเงิน 50G ให้ แล้วหาน้ำยาขวดดีที่สุดมาให้อีกสองขวด "ต่อไปข้าจะขายกระดุม" เขาว่า "ไม่เคยมีใครถูกฆ่าเพราะกระดุม"',
     background: 'eldermoor_village',
     weather: 'clear',
     bgmMood: 'victory',
@@ -687,8 +536,8 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
           currentStage: 2,
           chosenBranch: 'Return to Honest Barnaby',
           outcome: 'triumph',
-          consequenceEn: 'Barnaby remains in business and grants generous village discounts.',
-          consequenceTh: 'บาร์นาบีสามารถเปิดร้านค้าต่อไปได้และมอบส่วนลดแก่คุณอย่างจริงใจ'
+          consequenceEn: 'Barnaby poured the light away, and sells buttons now.',
+          consequenceTh: 'บาร์นาบีเททิ้งทั้งหมด แล้วเปลี่ยนไปขายกระดุม'
         };
       }
       return {
@@ -701,8 +550,8 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     choices: [
       {
         id: 'c_cargo_done_hub',
-        textEn: 'Return to village square',
-        textTh: 'กลับสู่ลานกลางหมู่บ้าน',
+        textEn: 'Back to the square',
+        textTh: 'กลับไปที่ลานหมู่บ้าน',
         type: 'narrative',
         nextNodeId: 'village_hub'
       }
@@ -718,8 +567,8 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     speakerEn: 'Syndicate Smuggler',
     speakerTh: 'สายสืบสมาคมเงามืด',
     speakerPortrait: '🗡️',
-    narrationEn: 'In a dimly lit corner of the hearthfire alley, a hooded figure inspects the brass seal and slips you a heavy leather purse. "The Baron extends his appreciation. Contraband Aether glass is worth a fortune on the southern markets. Here is your cut—200 gold coins. Remember: the Syndicate always pays its debts."',
-    narrationTh: 'ในเงามืดหลังซอยโรงเตี๊ยม ร่างในชุดคลุมตรวจสอบตราผนึกทองเหลืองและยื่นถุงหนังหนักอึ้งให้คุณ "บารอนฝากขอบใจ แก้วผลึกเอเธอร์เถื่อนพวกนี้มีค่ามหาศาลในตลาดทิศใต้ นี่คือส่วนแบ่งของพวกเจ้า—200 เหรียญทอง จำไว้ให้ดี: สมาคมแบล็คฮอลโลว์ไม่เคยเบี้ยวหนี้"',
+    narrationEn: 'A hooded man checks the seals in the alley behind the inn. "Twenty. Good. Our friend up north goes through these like bread," he says, and hands you a heavy purse. "The Baron remembers people who do not ask questions."\n\nBarnaby never gets his goods back. By morning the whole street knows it.',
+    narrationTh: 'ในตรอกหลังโรงเตี๊ยม ชายสวมฮู้ดตรวจตราผนึกทีละหลอด "ยี่สิบ ดี เพื่อนเราทางเหนือใช้ของพวกนี้เปลืองยังกับขนมปัง" เขาว่า แล้วยื่นถุงเงินหนักอึ้งให้ "บารอนจำคนที่ไม่ถามมากได้เสมอ"\n\nบาร์นาบีไม่ได้ของของเขาคืน และพอเช้าขึ้น คนทั้งถนนก็รู้เรื่อง',
     background: 'tavern_warm',
     weather: 'clear',
     bgmMood: 'mystery',
@@ -733,8 +582,8 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
           currentStage: 2,
           chosenBranch: 'Fenced to Black Hollow Syndicate',
           outcome: 'compromised',
-          consequenceEn: 'Contraband sold on black market. Syndicate favor increased (+30 Rep), but Barnaby remains broke.',
-          consequenceTh: 'ลักลอบขายของเถื่อนในตลาดมืด ได้รับความไว้วางใจจากสมาคม (+30 Rep) แต่บาร์นาบีหมดตัว'
+          consequenceEn: 'You sold the tubes yourself. Barnaby lost everything.',
+          consequenceTh: 'คุณเอาหลอดแก้วไปขายเอง ส่วนบาร์นาบีหมดตัว'
         };
       }
       return {
@@ -751,8 +600,8 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     choices: [
       {
         id: 'c_syndicate_done_hub',
-        textEn: 'Slip back into the village crowd with your coins',
-        textTh: 'เก็บเหรียญทองเข้ากระเป๋าแล้วเดินกลับสู่ฝูงชนในหมู่บ้าน',
+        textEn: 'Take the money and go',
+        textTh: 'เก็บเงินแล้วเดินออกมา',
         type: 'narrative',
         nextNodeId: 'village_hub'
       }
@@ -768,8 +617,8 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     speakerEn: 'Guildmaster Valdis',
     speakerTh: 'กิลด์มาสเตอร์วัลดิส',
     speakerPortrait: '🛡️',
-    narrationEn: '"By the Oath, these crates were laced with illegal void shards destined for bandit cells!" Valdis slams his fist on the oak desk. "You did the honorable thing turning this in instead of peddling it. The Guild officially awards you 80 gold, 120 XP, and a Guild Commendation Ribbon!"',
-    narrationTh: '"สาบานต่อคำปฏิญาณ! ในหีบพวกนี้ซุกซ่อนเศษผลึกแห่งความมืดผิดกฎหมายที่จะส่งให้กองโจร!" วัลดิสทุบโต๊ะไม้โอ๊ค "พวกเจ้าทำสิ่งที่น่ายกย่องมากที่นำมันมาส่งมอบแทนที่จะเอาไปขายในตลาดมืด กิลด์ขอมอบรางวัล 80 เหรียญทอง, 120 XP และริบบิ้นเชิดชูเกียรติแห่งกิลด์!"',
+    narrationEn: 'Valdis holds one of the tubes up to the lamp. "We have found these all along the north road," she says. "Somebody up at Ironpeak is buying every splinter of that crystal he can get. Now I can prove who carries them for him."\n\nShe pays you out of the evidence fund, and writes Barnaby\'s name down under "witness", not "smuggler".',
+    narrationTh: 'วัลดิสยกหลอดแก้วขึ้นส่องกับตะเกียง "เราเจอของแบบนี้ตลอดถนนสายเหนือ" เธอว่า "มีใครบางคนที่ไอรอนพีคกว้านซื้อเศษคริสตัลทุกชิ้นที่หาได้ ตอนนี้ข้าพิสูจน์ได้แล้วว่าใครเป็นคนขนให้เขา"\n\nเธอจ่ายเงินรางวัลให้คุณ และเขียนชื่อบาร์นาบีไว้ในช่อง "พยาน" ไม่ใช่ "คนลักลอบ"',
     background: 'eldermoor_village',
     weather: 'clear',
     bgmMood: 'victory',
@@ -783,8 +632,8 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
           currentStage: 2,
           chosenBranch: 'Turned In to Adventurers Guild',
           outcome: 'triumph',
-          consequenceEn: 'Contraband confiscated by Guild. Guild standing boosted (+25), but Syndicate harbors a grudge (-20).',
-          consequenceTh: 'ยึดของกลางผิดกฎหมายเข้ากิลด์ ชื่อเสียงกิลด์เพิ่มขึ้น (+25) แต่สมาคมเงามืดผูกใจเจ็บ (-20)'
+          consequenceEn: 'The Guild has its evidence. The Syndicate knows who gave it to them.',
+          consequenceTh: 'กิลด์ได้หลักฐานแล้ว และสมาคมเงามืดก็รู้ว่าใครเป็นคนส่งให้'
         };
       }
       return {
@@ -801,8 +650,8 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     choices: [
       {
         id: 'c_guild_cargo_hub',
-        textEn: 'Return to village hub with guild honors',
-        textTh: 'กลับสู่ลานกลางหมู่บ้านพร้อมเกียรติยศแห่งกิลด์',
+        textEn: 'Back to the square',
+        textTh: 'กลับไปที่ลานหมู่บ้าน',
         type: 'narrative',
         nextNodeId: 'village_hub'
       }
@@ -819,8 +668,8 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     speakerEn: 'Dungeon Master',
     speakerTh: 'ผู้ดำเนินเรื่องราว',
     speakerPortrait: '🌲',
-    narrationEn: 'Your party steps through the palisade into Aetherwood. The canopy of ironwood trees shuts out daylight. Pale ground mist snakes around twisted roots. Ahead, the path forks: one trail descends toward a rocky ravine where splintered wagon timber lies scattered, while the main trail leads directly toward an echoing crystalline hum.',
-    narrationTh: 'ปาร์ตี้ของคุณก้าวผ่านรั้วไม้ค่ายเข้าสู่เขตป่าเอเธอร์วู้ด กิ่งก้านหนาทึบของต้นสนบดบังแสงตะวันจนป่าเบื้องล่างมืดสลัว สายหมอกสีซีดเลื้อยพันไปตามรากไม้ เบื้องหน้าทางเดินแยกออกเป็นสองสาย: ทางซ้ายลาดลงสู่หุบเหวหินที่มีซากเกวียนแตกหักกระจัดกระจาย ส่วนทางหลักทอดยาวตรงไปยังเสียงสั่นสะเทือนของผลึกแก้ว',
+    narrationEn: 'East of the gate the pines close over the path until the day turns green and dim. The footprints of four people go in. Pale mist lies around the roots.\n\nAfter a mile the track divides. On the left it drops into a stony ravine full of broken wagon. Straight ahead, the crystal is humming.',
+    narrationTh: 'พ้นประตูตะวันออกไป ต้นสนโน้มเข้าหากันจนแสงวันกลายเป็นสีเขียวสลัว มีรอยเท้าคนสี่คนเดินเข้าไป หมอกซีดๆ คลุมอยู่ตามรากไม้\n\nเดินมาราวหนึ่งไมล์ ทางก็แยกเป็นสองสาย ทางซ้ายลาดลงสู่หุบเหวหินที่มีซากเกวียนกระจัดกระจาย ส่วนทางตรงไป คุณได้ยินเสียงคริสตัลครางหึ่งๆ',
     background: 'forest_mist',
     weather: 'mist',
     bgmMood: 'tension',
@@ -875,6 +724,7 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     choices: [
       {
         id: 'c_ambush_wolf',
+        opening: 'advantage',
         textEn: 'Engage the Shadow Wolf with party advantage (Combat)',
         textTh: 'นำปาร์ตี้เข้าโจมตีหมาป่าเงาทมิฬด้วยความได้เปรียบ (เข้าสู่การต่อสู้)',
         type: 'combat',
@@ -917,6 +767,7 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     choices: [
       {
         id: 'c_fight_ambush_wolf',
+        opening: 'ambushed',
         textEn: 'Form battle lines and fight! (Combat)',
         textTh: 'จัดขบวนรบและเข้าประจัญบาน! (เข้าสู่การต่อสู้)',
         type: 'combat',
@@ -1009,7 +860,8 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
           abilityKey: 'str',
           dc: 11,
           onSuccessNodeId: 'rescue_guard_success',
-          onFailureNodeId: 'rescue_guard_success'
+          onFailureNodeId: 'rescue_guard_fail',
+          onStrongSuccessNodeId: 'rescue_both'
         }
       },
       {
@@ -1022,6 +874,32 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
           { companionId: 'mira', change: 10 }
         ],
         nextNodeId: 'take_cargo_crate'
+      }
+    ]
+  },
+
+  'rescue_guard_fail': {
+    id: 'rescue_guard_fail',
+    act: 1,
+    chapter: 1,
+    sceneNameEn: 'The Axle Snaps',
+    sceneNameTh: 'เพลาเกวียนหัก',
+    speakerEn: 'Dungeon Master',
+    speakerTh: 'ผู้ดำเนินเรื่องราว',
+    speakerPortrait: '💥',
+    narrationEn: 'The cart lurches up, then the axle snaps. You throw your own shoulder under the falling beam and take the weight long enough for the trapped man to crawl free. He is alive. Your shoulder is not happy about it. (The hero loses 6 HP)',
+    narrationTh: 'เกวียนขยับขึ้นได้เพียงครู่เดียว เพลาไม้ก็หักสะบั้น คุณพุ่งเข้าใช้ไหล่รับน้ำหนักคานที่ถล่มลงมา ยื้อเวลาจนชายผู้ติดอยู่คลานหนีออกมาได้ เขารอดชีวิต แต่ไหล่ของคุณช้ำไปทั้งแถบ (ฮีโร่เสีย 6 HP)',
+    background: 'forest_mist',
+    weather: 'mist',
+    bgmMood: 'tension',
+    onEnter: state => ({ player: { ...state.player, hp: Math.max(1, state.player.hp - 6) } }),
+    choices: [
+      {
+        id: 'c_rescue_fail_continue',
+        textEn: 'Help the wounded man to his feet',
+        textTh: 'ประคองชายผู้บาดเจ็บให้ลุกขึ้น',
+        type: 'narrative',
+        nextNodeId: 'rescue_guard_success'
       }
     ]
   },
@@ -1079,14 +957,15 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     speakerEn: 'Tomas',
     speakerTh: 'โทมัส (Tomas)',
     speakerPortrait: '🛡️',
-    narrationEn: 'With a heave, the shattered beam is shoved aside. Tomas exhales in immense relief.\n\n"Bless you! The missing villagers... they were herded toward the ancient Aether Altar deeper in the canyon! The Warden is draining their life force! Take my short sword—or better yet, let me take up my bow and join your party to save them!"',
-    narrationTh: 'ด้วยพละกำลังของปาร์ตี้ คานไม้แตกหักถูกดันออกไป โทมัสถอนหายใจด้วยความโล่งอก\n\n"ขอบคุณสวรรค์! ชาวบ้านที่หายไป... พวกเขาถูกต้อนไปยังแท่นบูชาเอเธอร์โบราณในหุบเขา! ผู้พิทักษ์กลวงเปล่ากำลังสูบพลังชีวิตของพวกเขา! ให้ข้าหยิบคันธนูแล้วเข้าร่วมปาร์ตี้ของท่านเพื่อไปช่วยทุกคนเถิด!"',
+    narrationEn: 'The beam comes off him at last. The young scout lies there getting his breath back.\n\n"Tomas," he says. "I followed the four of them. They are at the old altar, tied up in some kind of vine, and the crystal is drinking them. The Warden just stands there. I shouted at it. All my life it has chased people out of that clearing, and it looked at me as if it did not remember how." He feels around for his bow. "I can still shoot."',
+    narrationTh: 'ในที่สุดคานไม้ก็หลุดจากตัวเขา หน่วยสอดแนมหนุ่มนอนหอบอยู่ครู่หนึ่ง\n\n"ข้าชื่อโทมัส" เขาว่า "ข้าตามสี่คนนั้นไป พวกเขาอยู่ที่แท่นบูชาเก่า มีเถาวัลย์อะไรสักอย่างมัดไว้ แล้วคริสตัลก็กำลังดูดพวกเขา ส่วนผู้พิทักษ์แค่ยืนอยู่ตรงนั้น ข้าตะโกนใส่มัน ตั้งแต่เด็กข้าเห็นมันไล่คนออกจากลานนั้นมาตลอด แต่คราวนี้มันมองข้าเหมือนลืมไปแล้วว่าต้องทำอย่างไร" เขาคลำหาคันธนู "ข้ายังยิงไหว"',
     background: 'forest_mist',
     weather: 'mist',
     bgmMood: 'tension',
     choices: [
       {
         id: 'c_recruit_tomas',
+        requiredCondition: notRecruited('tomas'),
         textEn: '[Recruit Companion] "Grab your bow, Tomas. We march on the altar together!"',
         textTh: '[รับสหายเข้าปาร์ตี้] "หยิบคันธนูของเจ้าขึ้นมาเถิดโทมัส เราจะบุกไปที่แท่นบูชาด้วยกัน!"',
         type: 'companion_recruit',
@@ -1114,8 +993,8 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     speakerEn: 'Dungeon Master',
     speakerTh: 'ผู้ดำเนินเรื่องราว',
     speakerPortrait: '💠',
-    narrationEn: 'Your party arrives at an ancient stone amphitheatre. Suspended within a ring of cracked runestones floats a massive sapphire Aether Crystal. Black obsidian veins crawl across its surface, weeping shadowy miasma. Three villagers are bound by dark tendrils at the base of the altar.',
-    narrationTh: 'ปาร์ตี้ของคุณก้าวเข้าสู่ลานหินโบราณทรงกลม ผลึกคริสตัลเอเธอร์สีครามขนาดมหึมาลอยอยู่กลางแท่นบูชา บนผิวของมันมีเส้นใยหินสีดำสนิทชอนไช ปล่อยไอมลพิษสีมืด ชาวบ้านสามคนถูกพันธนาการด้วยเถาวัลย์เงาทมิฬอยู่ที่ฐานของแท่นบูชา',
+    narrationEn: 'A ring of standing stones, and in the middle, floating over an altar, a splinter of blue crystal as tall as a house. Black veins are growing through it. Every time it dims, the vines around the altar tighten.\n\nThree villagers are tangled in them. They are alive, and their lips are moving, but no sound is coming out. They are forgetting how to call for help.',
+    narrationTh: 'วงหินตั้งโบราณ ตรงกลางเหนือแท่นบูชา เศษคริสตัลสีครามสูงเท่าบ้านลอยอยู่ เส้นสีดำชอนไชไปทั่วเนื้อผลึก ทุกครั้งที่แสงหรี่ลง เถาวัลย์รอบแท่นก็รัดแน่นขึ้น\n\nชาวบ้านสามคนติดอยู่ในนั้น พวกเขายังมีชีวิต ริมฝีปากยังขยับ แต่ไม่มีเสียงออกมา พวกเขากำลังลืมวิธีร้องขอความช่วยเหลือ',
     background: 'crystal_grove',
     weather: 'aether_sparks',
     bgmMood: 'tension',
@@ -1179,14 +1058,16 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     speakerEn: 'Dungeon Master',
     speakerTh: 'ผู้ดำเนินเรื่องราว',
     speakerPortrait: '✨',
-    narrationEn: 'You weave your party\'s willpower into the crystalline hum. The black veins crack and recede, releasing a soothing wave of azure radiance! The villagers\' bonds dissolve, and your party\'s weapons are imbued with radiant light (+2 ATK for all party members in the battle ahead)!',
-    narrationTh: 'ปาร์ตี้ของคุณผสานพลังสมาธิเข้ากับคลื่นเสียงของคริสตัล เส้นใยสีดำแตกร้าวและถอยร่น ปลดปล่อยคลื่นแสงสีครามแผ่กระจายไปทั่ว พันธนาการของชาวบ้านสลายไป อาวุธของสมาชิกทุกคนอาบแสงศักดิ์สิทธิ์ (+2 ATK ให้ทุกคนในปาร์ตี้)!',
+    narrationEn: 'You weave your party\'s willpower into the crystalline hum. The black veins crack and recede, releasing a soothing wave of azure radiance! The villagers\' bonds dissolve, and your party\'s weapons are imbued with radiant light!',
+    narrationTh: 'ปาร์ตี้ของคุณผสานพลังสมาธิเข้ากับคลื่นเสียงของคริสตัล เส้นใยสีดำแตกร้าวและถอยร่น ปลดปล่อยคลื่นแสงสีครามแผ่กระจายไปทั่ว พันธนาการของชาวบ้านสลายไป อาวุธของสมาชิกทุกคนอาบแสงศักดิ์สิทธิ์!',
     background: 'crystal_grove',
     weather: 'aether_sparks',
     bgmMood: 'mystery',
     onEnter: (state) => ({
-      player: { ...state.player, atk: state.player.atk + 2, hp: state.player.maxHp },
-      party: state.party.map(c => ({ ...c, atk: c.atk + 2, hp: c.maxHp })),
+      ...(state.storyFlags.crystalBlessed ? {} : {
+        player: { ...state.player, atk: state.player.atk + 2, hp: state.player.maxHp },
+        party: state.party.map(c => ({ ...c, atk: c.atk + 2, hp: c.maxHp }))
+      }),
       storyFlags: { ...state.storyFlags, crystalBlessed: true, freedVillagers: true }
     }),
     choices: [
@@ -1297,8 +1178,8 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     speakerEn: 'Dungeon Master',
     speakerTh: 'ผู้ดำเนินเรื่องราว',
     speakerPortrait: '👑',
-    narrationEn: 'The forest falls deathly silent.\n\nFrom the swirling vortex of corrupted mist steps a towering figure clad in spiked granite armor. Its visor is pitch black, burning with twin abyssal eyes. In its right hand, it drags an enormous obsidian greatsword.\n\n"INTRUDERS... THE AETHER SHALL NOT BE UNBOUND..." a hollow, subterranean voice echoes inside your skulls.\n\nThe Hollow Warden raises its colossal blade and charges your party!',
-    narrationTh: 'ทั่วทั้งผืนป่าตกอยู่ในความเงียบงันราวกับป่าช้า...\n\nจากวงน้ำวนของหมอกทมิฬ ร่างมหึมาสูงตระหง่านในชุดเกราะศิลาสีดำก้าวออกมา หมวกเหล็กไร้ใบหน้ามีดวงตาสีครามลุกโชน ในมือขวา มันลากดาบใหญ่ขนาดมหึมาที่หุ้มด้วยผลึกออบซิเดียนแหลมคม\n\n"ผู้บุกรุก... คริสตัลเอเธอร์จะไม่มีวันเป็นอิสระ..." เสียงก้องกังวานอันว่างเปล่าดังก้องในโสตประสาทของทุกคน\n\nผู้พิทักษ์กลวงเปล่า (The Hollow Warden) เงื้อดาบยักษ์ขึ้นและพุ่งเข้าโจมตีปาร์ตี้ของคุณ!',
+    narrationEn: 'The whole forest goes silent.\n\nOut of the mist steps a suit of black stone armour, twice as tall as a man, with crystal growing out through every joint. It is dragging a greatsword. There is blue fire where the face should be.\n\n"Nobody..." says a hollow voice, and stops, as if it had lost the word. "Nobody... may... touch it." The sword goes up.',
+    narrationTh: 'ทั้งป่าเงียบลงพร้อมกัน\n\nชุดเกราะหินสีดำสูงสองเท่าของคนก้าวออกมาจากหมอก มีผลึกงอกทะลุออกมาตามข้อต่อทุกข้อ มันลากดาบใหญ่มาด้วย ตรงที่ควรเป็นใบหน้ามีแต่ไฟสีคราม\n\n"ห้าม..." เสียงกลวงๆ พูดขึ้น แล้วหยุด เหมือนทำคำหล่นหาย "ห้าม... ใคร... แตะมัน" แล้วดาบก็ยกขึ้น',
     background: 'boss_arena',
     weather: 'darkness',
     bgmMood: 'boss',
@@ -1324,8 +1205,8 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     speakerEn: 'Dungeon Master',
     speakerTh: 'ผู้ดำเนินเรื่องราว',
     speakerPortrait: '💎',
-    narrationEn: 'With a thunderous crash, the Hollow Warden collapses to its knees. Its stone armor cracks down the center, dissolving into sparkling stardust that drifts into the night sky. In the hollow where its chest once lay, a radiant cerulean crystal fragment hovers: the legendary Aether Crystal Shard.\n\nBehind your party, morning sunlight pierces the forest canopy for the first time in weeks. The corruption has receded, and Eldermoor is saved.',
-    narrationTh: 'ด้วยเสียงแตกหักดังกึกก้องกัมปนาท ผู้พิทักษ์กลวงเปล่าทรุดตัวลงคุกเข่า เกราะหินผาแตกกระจายออกเป็นเสี่ยงๆ ก่อนจะสลายกลายเป็นละอองดาราระยิบระยับลอยขึ้นสู่ฟากฟ้า กลางอกที่ว่างเปล่าของมัน มีเศษเสี้ยวผลึกคริสตัลสีครามบริสุทธิ์ลอยเด่นอยู่: "เศษเสี้ยวคริสตัลเอเธอร์ (Aether Crystal Shard)"\n\nเบื้องหลังปาร์ตี้ของคุณ แสงตะวันยามเช้าสาดส่องผ่านยอดไม้ลงมายังผืนดินเป็นครั้งแรกในรอบหลายสัปดาห์ ความเสื่อมทรามถอยร่นไป และเอลเดอร์มัวร์ได้รับการกอบกู้',
+    narrationEn: 'The Warden goes down on one knee. The stone falls off it in plates, and there is nothing inside but light. Where a heart would be hangs a splinter of clear blue crystal, beating.\n\nThe great crystal over the altar goes quiet. For the first time in weeks the sun reaches the ground here. The Warden had stood in this clearing for longer than anyone knows, and for all but the last three days of it, it had been keeping people safe.',
+    narrationTh: 'ผู้พิทักษ์ทรุดลงคุกเข่า เกราะหินหลุดร่วงเป็นแผ่นๆ ข้างในไม่มีอะไรนอกจากแสง ตรงที่ควรเป็นหัวใจ มีเศษผลึกสีครามใสลอยอยู่ และมันกำลังเต้น\n\nคริสตัลใหญ่เหนือแท่นบูชาเงียบลง แสงแดดส่องถึงพื้นลานเป็นครั้งแรกในรอบหลายสัปดาห์ ผู้พิทักษ์ยืนอยู่ตรงนี้มานานเกินกว่าใครจะรู้ และตลอดเวลานั้น ยกเว้นเพียงไม่กี่วันสุดท้าย มันคอยปกป้องผู้คนมาตลอด',
     background: 'ancient_altar',
     weather: 'clear',
     bgmMood: 'victory',
@@ -1350,7 +1231,7 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
       }
       const updatedQuests = { ...state.quests };
       if (updatedQuests['main_missing_villagers']) {
-        updatedQuests['main_missing_villagers'].status = 'completed';
+        updatedQuests['main_missing_villagers'] = { ...updatedQuests['main_missing_villagers'], status: 'completed' };
       }
       return {
         inventory: inv,
@@ -1362,8 +1243,8 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     choices: [
       {
         id: 'c_take_crystal_relic',
-        textEn: 'Claim the Aether Crystal Shard and return triumphantly with your party',
-        textTh: 'รับเศษเสี้ยวคริสตัลเอเธอร์ และนำพาสหายเดินทางกลับสู่หมู่บ้านเอลเดอร์มัวร์อย่างผู้พิชิต',
+        textEn: 'Take the splinter and go home',
+        textTh: 'เก็บเศษผลึกไว้ แล้วกลับหมู่บ้าน',
         type: 'narrative',
         nextNodeId: 'chapter_1_complete'
       }
@@ -1384,7 +1265,6 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     background: 'eldermoor_village',
     weather: 'clear',
     bgmMood: 'victory',
-    isChapterEnd: true,
     choices: [
       {
         id: 'c_view_chapter_stats',
@@ -1406,49 +1286,57 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     speakerEn: 'Guildmaster Valdis',
     speakerTh: 'กิลด์มาสเตอร์วัลดิส (Guildmaster Valdis)',
     speakerPortrait: '🛡️',
-    narrationEn: 'With the corruption quelled in the grove, the Aetherian Adventurers Guild has established an expedition outpost in Eldermoor! A carved wooden bounty board hangs outside the newly renovated stone guildhall, offering continuous contracts across the realm.\n\n"Word of your party\'s triumph has spread," Valdis nods with a hearty grin. "The world of Aetheria is vast. The northern passes are beset by outlaws, the sunken crypts rattle with ancient guardians, and the high citadel is calling for heroes. Take up new bounties whenever your blade is ready!"',
-    narrationTh: 'หลังความเสื่อมทรามในป่าเอเธอร์วู้ดถูกกอบกู้ กิลด์นักผจญภัยได้ก่อตั้งสำนักงานสาขาขึ้นในหมู่บ้านเอลเดอร์มัวร์! มีป้ายประกาศไม้แกะสลักแขวนอยู่หน้าอาคารหินที่เพิ่งบูรณะใหม่ เต็มไปด้วยใบประกาศจับและสัญญาว่าจ้างทั่วดินแดน\n\n"กิตติศัพท์ความเก่งกาจของปาร์ตี้เจ้าเลื่องลือไปไกล" วัลดิสยิ้มต้อนรับอย่างอบอุ่น "โลกแห่งเอเธอร์เรียยังกว้างใหญ่นัก เส้นทางขึ้นเหนือถูกพวกนอกกฎหมายดักปล้น สุสานโบราณมีผู้พิทักษ์ตื่นขึ้น และปราการสุริยันกำลังตามหาวีรบุรุษ มารับงานว่าจ้างใหม่ได้ทุกเมื่อที่คมดาบของเจ้าพร้อม!"',
+    narrationEn: 'The Adventurers Guild read the Elder\'s notice too. They arrived two days after you had finished, unloaded their wagons anyway, and rented the old toll house.\n\n"I hate being late," says Guildmaster Valdis. "But since we are here: that crystal of yours is not the only strange thing in this valley. I have paid work on the board, if you want it. And I would like to know why one small village needs so many of its people to be brave."',
+    narrationTh: 'กิลด์นักผจญภัยก็อ่านประกาศของผู้เฒ่าเหมือนกัน พวกเขามาถึงช้าไปสองวัน แต่ก็ยังขนของลงจากเกวียน แล้วเช่าโรงเก็บภาษีเก่าเป็นที่ทำการ\n\n"ข้าเกลียดการมาสาย" กิลด์มาสเตอร์วัลดิสว่า "แต่ไหนๆ ก็มาแล้ว คริสตัลของเจ้าไม่ใช่เรื่องประหลาดเรื่องเดียวในหุบเขานี้ บนกระดานมีงานพร้อมค่าจ้าง ถ้าเจ้าสนใจ แล้วข้าก็อยากรู้ด้วยว่า ทำไมหมู่บ้านเล็กๆ แห่งเดียวถึงต้องการคนกล้ามากมายขนาดนั้น"',
     background: 'eldermoor_village',
     weather: 'clear',
     bgmMood: 'peaceful',
-    onEnter: (state) => ({
-      guildRank: 'bronze',
-      unlockedLocations: ['eldermoor', 'aetherwood', 'black_hollow', 'ironpeak'],
-      storyFlags: { ...state.storyFlags, guildOutpostUnlocked: true }
-    }),
+    onEnter: s => {
+      const vault = s.quests['major_broken_seal'];
+      const open = afterChapter1(s);
+      if (!vault || vault.status === 'completed') return open;
+      return { ...open, quests: { ...s.quests, major_broken_seal: s.storyFlags.sealHome
+        ? { ...vault, status: 'completed', consequenceEn: 'You let the light run home. Nobody paid you for it.', consequenceTh: 'คุณปล่อยให้แสงไหลกลับบ้าน ไม่มีใครจ่ายเงินให้คุณเรื่องนี้' }
+        : { ...vault, status: 'active' } } };
+    },
     choices: [
       {
         id: 'c_bounty_broken_seal',
-        textEn: '⚡ [Major Quest] "The Broken Aether Seal" — Subterranean Vault Crisis',
-        textTh: '⚡ [เควสต์มหากาพย์] "ผนึกเอเธอร์ที่แตกสลาย" — วิกฤตการณ์ห้องนิรภัยใต้ดิน',
+        requiredCondition: s => !s.storyFlags.sealHome && !['guild', 'syndicate', 'village'].some(x => seen(`broken_seal_resolve_${x}`)(s)),
+        textEn: 'Job: blue light is leaking from a vault under the old observatory',
+        textTh: 'งาน: มีแสงสีครามรั่วออกมาจากห้องใต้หอดูดาวเก่า',
         type: 'narrative',
         nextNodeId: 'broken_seal_entrance'
       },
       {
         id: 'c_bounty_crypt',
-        textEn: '[Dungeon Bounty] Explore the Sunken Crypts of the Forgotten Knights',
-        textTh: '[เควสต์ดันเจี้ยน] สำรวจสุสานโบราณใต้ดินของเหล่าอัศวินที่ถูกลืม',
+        requiredCondition: s => !seen('dungeon_crypt_success')(s) && !seen('dungeon_crypt_fail_forward')(s),
+        textEn: 'Job: something has moved inside the knights\' crypt behind the hill',
+        textTh: 'งาน: มีบางอย่างขยับในสุสานอัศวินหลังเนินเขา',
         type: 'narrative',
         nextNodeId: 'dungeon_crypt_entrance'
       },
       {
         id: 'c_bounty_cult',
-        textEn: '[Cultist Hunt] Track the Corrupted Aether Cultists near Black Hollow',
-        textTh: '[เควสต์ล่าลัทธิมืด] สะกดรอยตามสาวกลัทธิผลึกทมิฬใกล้หุบผาแบล็คฮอลโลว์',
+        requiredCondition: not(chapter2Done),
+        textEn: 'Job: hooded people are buying crystal splinters on the north road',
+        textTh: 'งาน: คนสวมฮู้ดกำลังกว้านซื้อเศษคริสตัลบนถนนสายเหนือ',
         type: 'combat',
-        combatEnemyId: 'faceless_knight',
+        once: true,
+        combatEnemyIds: ['cultist_infiltrator', 'cultist_infiltrator'],
+        after: { success: { outcomeEn: 'In one of the bags is a list of names. Not targets: members. Beside each is another name, and a year. "My brother, twenty years ago." "My aunt, forty." Every one of them comes from Eldermoor, and had to leave it before they could remember.', outcomeTh: 'ในกระเป๋าใบหนึ่งมีรายชื่อ ไม่ใช่รายชื่อเหยื่อ แต่เป็นรายชื่อสมาชิก ข้างแต่ละชื่อมีอีกชื่อหนึ่งกับปี "พี่ชายข้า ยี่สิบปีก่อน" "ป้าของข้า สี่สิบปีก่อน" ทุกคนมาจากเอลเดอร์มัวร์ และต้องย้ายออกมาก่อน ถึงจะจำได้', effects: { xp: 60, gold: 90, rep: { guild: 10 }, flags: { cultNames: true } } } },
         nextNodeId: 'guild_outpost_arrival'
       },
       {
         id: 'c_guild_armory',
-        textEn: '⚒️ Visit the Guild Armory & Master Aldric\'s Forge',
-        textTh: '⚒️ แวะคลังสรรพาวุธของกิลด์และโรงตีเหล็กอัลดริก',
+        textEn: '⚒️ Look at Master Aldric\'s weapons and armour',
+        textTh: '⚒️ ดูอาวุธและเกราะของช่างอัลดริก',
         type: 'equipment_shop'
       },
       {
         id: 'c_back_to_village_hub',
-        textEn: 'Return to the village square and taverns',
-        textTh: 'กลับสู่ลานหมู่บ้านและโรงเตี๊ยม',
+        textEn: 'Back to the village square',
+        textTh: 'กลับไปที่ลานหมู่บ้าน',
         type: 'narrative',
         nextNodeId: 'village_hub'
       }
@@ -1459,21 +1347,21 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     id: 'dungeon_crypt_entrance',
     act: 2,
     chapter: 1,
-    sceneNameEn: 'The Sunken Crypts Entrance',
-    sceneNameTh: 'ทางเข้าสุสานใต้ดินโบราณ',
+    sceneNameEn: 'The Wellkeepers\' Crypt',
+    sceneNameTh: 'สุสานอัศวินผู้เฝ้าบ่อ',
     speakerEn: 'Dungeon Master',
     speakerTh: 'ผู้ดำเนินเรื่องราว',
     speakerPortrait: '🗝️',
-    narrationEn: 'You descend stone steps covered in phosphorescent moss. Moisture drips from the vaulted ceiling. Ahead, an iron-banded stone portal blocks the passageway. A series of tension wires and needle holes line the stone floor—a deadly mechanical trap!',
-    narrationTh: 'ปาร์ตี้ของคุณก้าวลงสู่บันไดหินที่ปกคลุมด้วยมอสเรืองแสง ละอองน้ำหยดลงมาจากเพดานโค้งหิน เบื้องหน้ามีประตูกลหินเสริมแถบเหล็กปิดกั้นทางเดิน บนพื้นมีลวดสลิงตึงบางๆ และรูเข็มซ่อนอยู่ตามร่องหิน—มันคือกลไกกับดักอันตราย!',
+    narrationEn: 'Twelve steps under the hill behind the village is the tomb of an order that nobody here can name. Over the door a well has been carved, and a sword standing in it.\n\nThe door is shut. A thin wire runs along the floor in front of it, and there are needle holes between the stones. Somebody did not want these knights disturbed.',
+    narrationTh: 'ใต้เนินหลังหมู่บ้าน ลงบันไดไปสิบสองขั้น คือสุสานของอัศวินคณะหนึ่งที่ไม่มีใครที่นี่จำชื่อได้ เหนือประตูสลักรูปบ่อน้ำ มีดาบปักอยู่ตรงกลาง\n\nประตูปิดสนิท บนพื้นมีลวดเส้นบางขึงไว้ ตามร่องหินมีรูเข็ม ใครบางคนไม่อยากให้มีคนมารบกวนอัศวินพวกนี้',
     background: 'night_dungeon',
     weather: 'darkness',
     bgmMood: 'tension',
     choices: [
       {
         id: 'c_disarm_trap_rogue',
-        textEn: '[Thieves\' Tools / DEX] Attempt to carefully disarm the needle trap mechanism',
-        textTh: '[เครื่องมือโจร/DEX] พยายามตัดและปลดกลไกกับดักเข็มพิษอย่างระมัดระวัง',
+        textEn: '[Dexterity] Cut the wire and take the needles out',
+        textTh: '[ความคล่องแคล่ว] ตัดลวดแล้วถอดเข็มออก',
         type: 'roll',
         tag: '[DEX DC 12]',
         rollRequest: {
@@ -1488,8 +1376,8 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
       },
       {
         id: 'c_force_door_str',
-        textEn: '[Athletics / STR] Shield-ram the stone portal open, bracing for the blast',
-        textTh: '[พละกำลัง/STR] ใช้โล่หนักกระแทกประตูหินให้เปิดออก ยอมรับแรงกระแทก',
+        textEn: '[Strength] Put a shield in front of you and hit the door',
+        textTh: '[พละกำลัง] ยกโล่บังตัวแล้วพุ่งชนประตู',
         type: 'roll',
         tag: '[STR DC 13]',
         rollRequest: {
@@ -1504,8 +1392,8 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
       },
       {
         id: 'c_retreat_to_guild',
-        textEn: 'Withdraw from the crypt and report back to the Guild Outpost',
-        textTh: 'ถอยร่นออกจากสุสานและกลับไปรายงานที่ทำการกิลด์',
+        textEn: 'Leave the dead alone and report back',
+        textTh: 'ปล่อยคนตายไว้อย่างนั้น แล้วกลับไปรายงาน',
         type: 'narrative',
         nextNodeId: 'guild_outpost_arrival'
       }
@@ -1521,15 +1409,14 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     speakerEn: 'Dungeon Master',
     speakerTh: 'ผู้ดำเนินเรื่องราว',
     speakerPortrait: '✨',
-    narrationEn: 'With a satisfying click, the springs are uncoiled! The heavy stone portal swings inward without a sound, revealing a forgotten vault. Inside, a gilded stone chest rests atop an altar, brimming with 75 Gold coins and a pair of enchanted Greater Health Potions! Your party celebrates a flawless dungeon heist.',
-    narrationTh: 'สปริงกับดักคลายตัวออกอย่างปลอดภัยด้วยเสียงคลิก! ประตูหินขนาดใหญ่เปิดออกอย่างไร้เสียง เผยให้เห็นห้องนิรภัยที่สาบสูญ ภายในมีหีบศิลาประดับทองคำวางอยู่บนแท่นบูชา บรรจุเหรียญทอง 75G และน้ำยาฟื้นพลังระดับสูง 2 ขวด! ปาร์ตี้ของคุณพิชิตดันเจี้ยนได้อย่างไร้รอยขีดข่วน',
+    narrationEn: 'Twelve stone coffins stand in a ring. Eleven are sealed. The lid of the twelfth leans against the wall, and there is nothing inside but dust.\n\nBetween them is a chest with the order\'s money in it: 75 gold, and two bottles that have aged very well.',
+    narrationTh: 'โลงหินสิบสองโลงตั้งเรียงเป็นวงกลม สิบเอ็ดโลงปิดผนึก ฝาของโลงที่สิบสองพิงผนังไว้ ข้างในมีแต่ฝุ่น\n\nตรงกลางมีหีบเก็บเงินของคณะ ในนั้นมี 75G กับน้ำยาสองขวดที่เก็บไว้นานจนได้ที่',
     background: 'night_dungeon',
     weather: 'clear',
     bgmMood: 'victory',
     onEnter: (state) => {
-      const inv = [...state.inventory];
-      const ghp = inv.find(i => i.id === 'greater_health_potion');
-      if (ghp) ghp.quantity = (ghp.quantity || 1) + 2;
+      let inv = [...state.inventory];
+      inv = addToBag(inv, GAME_ITEMS.greater_health_potion, 2);
       return {
         inventory: inv,
         player: { ...state.player, gold: state.player.gold + 75, xp: state.player.xp + 50 }
@@ -1538,8 +1425,8 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     choices: [
       {
         id: 'c_crypt_to_guild',
-        textEn: 'Collect the treasure and return to the Guild Outpost',
-        textTh: 'เก็บสมบัติและเดินทางกลับสู่ที่ทำการกิลด์',
+        textEn: 'Take the money and go',
+        textTh: 'เก็บเงินแล้วกลับ',
         type: 'narrative',
         nextNodeId: 'guild_outpost_arrival'
       }
@@ -1550,13 +1437,13 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     id: 'dungeon_crypt_fail_forward',
     act: 2,
     chapter: 1,
-    sceneNameEn: 'Spring Trap Triggered (Fail Forward)',
-    sceneNameTh: 'กับดักทำงาน! (ผลกระทบต่อเนื่อง)',
+    sceneNameEn: 'The Trap Goes Off',
+    sceneNameTh: 'กับดักทำงาน',
     speakerEn: 'Dungeon Master',
     speakerTh: 'ผู้ดำเนินเรื่องราว',
     speakerPortrait: '💥',
-    narrationEn: 'SNAP! Your hand slips, triggering the wire! A barrage of poison darts whistles through the dark, nicking your arm for 6 damage and inflicting Poison! However, the violent mechanism shatters the locking latch, forcing the portal open! You gain access to the chamber, but must tend to your wounds.',
-    narrationTh: 'แกร๊ก! มือของคุณลื่นไถลไปสะกิดลวดสลิง! ห่าฝนเข็มพิษพุ่งแหวกอากาศกรีดผ่านแขน สร้างความเสียหาย 6 หน่วยและติดสถานะพิษ! ทว่าแรงกระแทกของกลไกได้หักสลักล็อคประตูจนเปิดอ้าออก! ปาร์ตี้สามารถผ่านเข้าไปในห้องสมบัติได้สำเร็จ แม้จะต้องแลกมาด้วยบาดแผล',
+    narrationEn: 'Click. The needles go through your sleeve like rain, and the arm under it starts to burn. But the whole mechanism has torn loose, and the door swings open behind it.\n\nInside is a ring of stone coffins, and a chest nobody will miss.',
+    narrationTh: 'แกร๊ก! เข็มพุ่งทะลุแขนเสื้อคุณเหมือนฝน แล้วแขนก็เริ่มแสบร้อน แต่กลไกทั้งชุดก็หลุดออกมาด้วย และประตูเปิดอ้า\n\nข้างในมีโลงหินตั้งเป็นวง และหีบใบหนึ่งที่คงไม่มีใครคิดถึง',
     background: 'night_dungeon',
     weather: 'darkness',
     bgmMood: 'tension',
@@ -1571,8 +1458,8 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     choices: [
       {
         id: 'c_fail_forward_collect',
-        textEn: 'Drink an antidote and claim the recovered coins (Return to Guild)',
-        textTh: 'ดื่มยาแก้พิษและเก็บเหรียญทองที่กู้มาได้ (กลับสู่กิลด์)',
+        textEn: 'Take what is in the chest and get that arm seen to',
+        textTh: 'หยิบของในหีบ แล้วรีบไปทำแผล',
         type: 'narrative',
         nextNodeId: 'guild_outpost_arrival'
       }
@@ -1586,28 +1473,28 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     id: 'ch2_citadel_expedition_start',
     act: 2,
     chapter: 2,
-    sceneNameEn: 'The Northern Expedition Briefing',
-    sceneNameTh: 'การประชุมวางแผนเดินทัพสู่แดนเหนือ (บทที่ 2)',
+    sceneNameEn: 'The Light in the North',
+    sceneNameTh: 'แสงทางทิศเหนือ',
     speakerEn: 'Elder Oakhaven',
     speakerTh: 'ผู้เฒ่าโอ๊คฮาเวน',
     speakerPortrait: '🧙‍♂️',
-    narrationEn: 'The Council of Eldermoor convenes under the starry canopy. The Aether Crystal Shard you carry hums with an urgent cadence, pulsing in sync with an aurora over the northern Frost Peaks.\n\n"The ancient texts speak true," Elder Oakhaven murmurs with grave eyes. "The Sunken Citadel of Astralis was once the planetary nexus of all celestial energy. Arch-Mage Malakor has desecrated its halls, attempting to crack the planetary core. If he succeeds, the abyss will swallow Aetheria whole. You must march north and shatter his ritual."',
-    narrationTh: 'สภาหมู่บ้านเอลเดอร์มัวร์รวมตัวกันใต้แสงดวงดาว เศษเสี้ยวคริสตัลเอเธอร์ที่คุณพกติดตัวส่งเสียงสะท้อนเป็นจังหวะเร่งร้อน สอดรับกับแสงออโรร่าสีครามเหนือยอดเขาหมอกแดนเหนือ\n\n"บันทึกโบราณกล่าวไว้ถูกต้องทุกประการ" ผู้เฒ่าโอ๊คฮาเวนกล่าวด้วยสีหน้าจริงจัง "ปราการซันเคนซิทาเดลเคยเป็นศูนย์กลางแห่งพลังดาราจักรของโลก บัดนี้จอมเวทนอกรีตมาลาคอร์ (Malakor) ได้บุกยึดวิหารและกำลังสูบพลังเพื่อเปิดประตูนรก หากเขาทำสำเร็จ เอเธอร์เรียจะถูกความมืดกลืนกิน จงนำปาร์ตี้ของเจ้าขึ้นเหนือและขัดขวางพิธีกรรมทมิฬนี้ให้จงได้!"',
+    narrationEn: 'Since the night you came home, a blue light has been burning over the mountains in the north, and the village council has stopped pretending not to see it.\n\n"The splinter in the forest was only a fingertip," says Elder Oakhaven. "The trouble is up there, in the sunken citadel of Astralis. A man called Malakor is drinking the light out of a much larger piece: the Astral Heart. The more he drinks, the hungrier..." He stops. "The more restless it gets down here. That is why the Warden lost its mind. Stop him, and bring the Heart to me."',
+    narrationTh: 'ตั้งแต่คืนที่คุณกลับมา มีแสงสีครามลุกอยู่เหนือภูเขาทางเหนือ และสภาหมู่บ้านก็เลิกแกล้งทำเป็นมองไม่เห็น\n\n"เศษผลึกในป่าเป็นแค่ปลายนิ้ว" ผู้เฒ่าโอ๊คฮาเวนกล่าว "ต้นเหตุอยู่ข้างบนนั้น ในปราการจมแห่งแอสตราลิส ชายชื่อมาลาคอร์กำลังดูดแสงออกจากชิ้นที่ใหญ่กว่ามาก มันชื่อหัวใจดาราจักร ยิ่งเขาดูด มันก็ยิ่งหิว..." เขาชะงัก "ข้าหมายถึง ที่นี่ก็ยิ่งวุ่นวาย ผู้พิทักษ์ถึงได้เสียสติไป ไปหยุดเขา แล้วนำหัวใจดวงนั้นกลับมาให้ข้า"',
     background: 'elder_hall',
     weather: 'aether_sparks',
     bgmMood: 'tension',
     choices: [
       {
         id: 'c_embark_mountain_pass',
-        textEn: 'Gather warm gear and begin ascending the freezing Ironpeak mountain pass',
-        textTh: 'จัดเตรียมเสบียงและเริ่มปีนขึ้นสู่ช่องเขาหิมะไอรอนพีค',
+        textEn: 'Set out over the Ironpeak pass with the people you have',
+        textTh: 'ออกเดินทางข้ามช่องเขาไอรอนพีคกับคนที่มี',
         type: 'narrative',
         nextNodeId: 'ch2_mountain_pass'
       },
       {
         id: 'c_back_to_hub_prep',
-        textEn: 'Return to village to buy potions and adjust party formation first',
-        textTh: 'กลับไปเตรียมตัวที่หมู่บ้าน ซื้อโพชั่น และจัดกระบวนทัพก่อน',
+        textEn: 'Not yet: go and get ready first',
+        textTh: 'ยังก่อน ขอไปเตรียมตัว',
         type: 'narrative',
         nextNodeId: 'village_hub'
       }
@@ -1623,8 +1510,8 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     speakerEn: 'Dungeon Master',
     speakerTh: 'ผู้ดำเนินเรื่องราว',
     speakerPortrait: '🏔️',
-    narrationEn: 'Bitter gale winds whip snow and ice crystals across the razor-sharp mountain ridge. Below lies a bottomless abyss. Suddenly, the party spots an avalanche ridge and hears a terrifying draconic screech piercing the blizzard!',
-    narrationTh: 'ลมพายุหิมะกรีดร้องพัดพาผลึกน้ำแข็งบาดผิวตามแนวสันเขาคมกริบ เบื้องล่างคือหุบเหวลึกไร้ก้น ทันใดนั้น ปาร์ตี้ของคุณสังเกตเห็นรอยแตกของหิมะถล่ม และได้ยินเสียงหวีดร้องคำรามของอสูรบินที่แหวกม่านพายุหิมะเข้ามา!',
+    narrationEn: 'The path runs along the edge of the mountain, and the wind is trying to take you off it. Every flake of snow is sharp.\n\nSomething screams above the cloud. It is large, it has wings, and it has seen you.',
+    narrationTh: 'ทางเดินเลียบไปตามขอบเขา และลมก็พยายามผลักคุณลงไป เกล็ดหิมะทุกเกล็ดคมเหมือนเศษแก้ว\n\nมีเสียงกรีดร้องดังมาจากเหนือเมฆ มันตัวใหญ่ มันมีปีก และมันเห็นคุณแล้ว',
     background: 'ruins_rain',
     weather: 'mist',
     bgmMood: 'tension',
@@ -1673,6 +1560,7 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     choices: [
       {
         id: 'c_ambush_drake_combat',
+        opening: 'advantage',
         textEn: 'Unleash surprise volley on the Frost Drake (Combat Advantage)',
         textTh: 'ระดมยิงและเข้าโจมตีสายฟ้าแลบใส่ Frost Drake!',
         type: 'combat',
@@ -1699,6 +1587,7 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     choices: [
       {
         id: 'c_battle_drake_direct',
+        opening: 'ambushed',
         textEn: 'Fight for survival against the Frost Drake! (Combat)',
         textTh: 'ต่อสู้เพื่อเอาชีวิตรอดกับ Frost Drake!',
         type: 'combat',
@@ -1713,17 +1602,17 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     act: 2,
     chapter: 2,
     sceneNameEn: 'The Sunken Citadel of Astralis',
-    sceneNameTh: 'ปราการใต้พิภพซันเคนซิทาเดล',
+    sceneNameTh: 'ปราการจมแห่งแอสตราลิส',
     speakerEn: 'Dungeon Master',
     speakerTh: 'ผู้ดำเนินเรื่องราว',
     speakerPortrait: '🏛️',
-    narrationEn: 'Beyond the mountain crest, the blizzard gives way to an awe-inspiring subterranean chasm. Partially submerged in a subterranean glacial lake stands the Sunken Citadel of Astralis. Soaring basalt towers glow with bioluminescent crystal veins.\n\nAhead stands the Grand Keystone Portal, sealed by three rotating astronomical discs aligned with the constellations.',
-    narrationTh: 'พ้นสันเขาหิมะ พายุสงบลงเผยให้เห็นหุบผาใต้พิภพอันยิ่งใหญ่อลังการ ปราการซันเคนซิทาเดลตั้งตระหง่านอยู่กึ่งกลางทะเลสาบธารน้ำแข็งใต้ดิน หอคอยหินบะซอลต์ส่องแสงเรืองรองด้วยเส้นสายคริสตัลเอเธอร์โบราณ\n\nเบื้องหน้าคือประตูบานยักษ์ที่ถูกปิดผนึกด้วยแผ่นศิลาจักรราศีสามชิ้นที่ต้องจัดตำแหน่งให้ตรงกับดวงดารา',
+    narrationEn: 'Beyond the pass there ought to be a mountain. There is a hole instead, and at the bottom of it a frozen lake, and in the middle of the lake, tilted like a sinking ship, the citadel of Astralis. It used to stand on the summit. One night four hundred years ago the summit went down.\n\nThe gate is held by three stone discs covered in stars. Fresh footprints lead up to it.',
+    narrationTh: 'พ้นช่องเขาไปควรจะเป็นยอดเขา แต่กลับเป็นหลุมยักษ์ ก้นหลุมคือทะเลสาบน้ำแข็ง และกลางทะเลสาบ เอียงเหมือนเรือที่กำลังจม คือปราการแอสตราลิส มันเคยตั้งอยู่บนยอดเขา แล้วคืนหนึ่งเมื่อสี่ร้อยปีก่อน ยอดเขาก็ยุบลงทั้งยอด\n\nประตูถูกยึดไว้ด้วยแผ่นศิลาสามแผ่นที่สลักรูปดวงดาวเต็มไปหมด มีรอยเท้าใหม่ๆ เดินไปถึงหน้าประตู',
     background: 'night_dungeon',
     weather: 'aether_sparks',
     bgmMood: 'mystery',
     onEnter: (state) => ({
-      unlockedLocations: [...state.unlockedLocations, 'sunken_citadel']
+      unlockedLocations: [...new Set([...state.unlockedLocations, 'sunken_citadel'])]
     }),
     choices: [
       {
@@ -1850,8 +1739,8 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     speakerEn: 'Dungeon Master',
     speakerTh: 'ผู้ดำเนินเรื่องราว',
     speakerPortrait: '🔮',
-    narrationEn: 'Deeper in the sanctum, dark-robed sorcerers of the Eclipse Cult chant around a fractured runic conduit. Void sparks crackle in the air. "The Master will have his ascension!" their leader hisses, lunging forward with poisoned daggers!',
-    narrationTh: 'ลึกเข้าไปในห้องศิลา สาวกลัทธิสุริยคราสในชุดคลุมสีดำกำลังสวดมนต์ล้อมรอบท่อส่งพลังเอเธอร์ ประกายไฟแห่งความว่างเปล่าแตกเปรี๊ยะในอากาศ "ท่านอาจารย์จะต้องบรรลุความเป็นอมตะ!" หัวหน้าลัทธิขู่ฟ่อแล้วพุ่งเข้าใส่พร้อมมีดสั้นอาบพิษ!',
+    narrationEn: 'A dozen people in black hoods stand around a pipe as thick as a tree, chanting. Glass tubes of blue light are being emptied into it, one after another.\n\nThey are not soldiers. One is wearing a baker\'s apron under his robe. "Only a few more nights!" the leader shouts when he sees you. "Then nobody will ever be chosen again!" He draws a poisoned knife, and his hand is shaking.',
+    narrationTh: 'คนสวมฮู้ดดำราวสิบคนยืนสวดล้อมท่อที่หนาเท่าต้นไม้ มีคนเทหลอดแก้วบรรจุแสงสีครามลงไปทีละหลอด\n\nพวกเขาไม่ใช่ทหาร คนหนึ่งยังใส่ผ้ากันเปื้อนคนทำขนมปังไว้ใต้เสื้อคลุม "อีกไม่กี่คืนเท่านั้น!" หัวหน้าตะโกนเมื่อเห็นคุณ "แล้วจะไม่มีใครต้องถูกเลือกอีก!" เขาชักมีดอาบพิษออกมา และมือเขากำลังสั่น',
     background: 'night_dungeon',
     weather: 'darkness',
     bgmMood: 'combat',
@@ -1876,8 +1765,8 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     speakerEn: 'Arch-Mage Malakor',
     speakerTh: 'มหาจอมเวทมาลาคอร์ (Malakor)',
     speakerPortrait: '☠️',
-    narrationEn: 'At the apex of the flooded throne room hovers the second, colossal Aether Crystal: the Astral Heart. Suspended before it, shrouded in swirling void tendrils, floats Arch-Mage Malakor.\n\n"You are too late, insects," Malakor laughs with a voice like shattering glass. "Eldermoor was merely the kindling. Here, at the axis of Astralis, I forge the key to unmake reality itself!"\n\nHe raises both hands, summoning a storm of abyssal void spikes!',
-    narrationTh: 'ณ ยอดสูงสุดของห้องบัลลังก์ใต้วารี ผลึกคริสตัลเอเธอร์ชิ้นที่สองขนาดมหึมาลอยเด่นอยู่: "หัวใจดาราจักร (Astral Heart)" ลอยอยู่เบื้องหน้าผลึกคือร่างของมหาจอมเวทมาลาคอร์ที่ห่อหุ้มด้วยเถาวัลย์แห่งความว่างเปล่า\n\n"พวกเจ้ามาช้าไป เจ้ามดปลวก!" มาลาคอร์หัวเราะด้วยน้ำเสียงดังก้องดั่งแก้วแตก "เอลเดอร์มัวร์เป็นแค่เชื้อไฟเริ่มต้น ณ จุดศูนย์กลางแห่งแอสตราลิสนี้ ข้าจะหลอมกุญแจทำลายล้างความจริงทั้งปวง!"\n\nเขายกมือทั้งสองขึ้น เรียกลิ่มหอกทมิฬแห่งแดนว่างเปล่าพุ่งเข้าถล่มปาร์ตี้ของคุณ!',
+    narrationEn: 'The Astral Heart hangs in chains above a throne. The man on the throne has black vines growing from his arms up into the light, and his eyes are shut.\n\n"Eldermoor sent you," says Malakor. "Does he still carry that staff? How many notches are there on it now?" The whole room breathes in with him. "I am nearly large enough. One more night, and I can take its place, and nothing will ever be hungry again."\n\nHe opens his eyes. There is no white left in them. "Go home, or become part of it."',
+    narrationTh: 'หัวใจดาราจักรถูกล่ามโซ่ลอยอยู่เหนือบัลลังก์ ชายบนบัลลังก์มีเถาวัลย์สีดำงอกจากแขนขึ้นไปหาแสง และเขากำลังหลับตา\n\n"เอลเดอร์มัวร์ส่งเจ้ามา" มาลาคอร์พูด "เขายังถือไม้เท้าอันนั้นอยู่ไหม ตอนนี้มีรอยบากกี่รอยแล้ว" ทั้งห้องหายใจเข้าพร้อมกับเขา "ข้าเกือบใหญ่พอแล้ว อีกคืนเดียวข้าจะเข้าไปแทนที่มันได้ แล้วจะไม่มีอะไรต้องหิวอีก"\n\nเขาลืมตา ในนั้นไม่เหลือสีขาวเลย "กลับบ้านไป หรือไม่ก็มาเป็นส่วนหนึ่งของมัน"',
     background: 'boss_arena',
     weather: 'darkness',
     bgmMood: 'boss',
@@ -1902,8 +1791,8 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     speakerEn: 'Dungeon Master',
     speakerTh: 'ผู้ดำเนินเรื่องราว',
     speakerPortrait: '💎',
-    narrationEn: 'Malakor shrieks as his void barrier shatters! The abyssal portal collapses into a singularity, swallowing the corrupt tendrils before vanishing forever. The Astral Heart descends gently into your hands, fusing its harmonizing resonance with your first shard!\n\nA brilliant pillar of sapphire light erupts through the sunken dome into the heavens, purifying the entire northern continent. Your party reaches Level 3, earning 250 Gold, legendary loot, and the prestigious Silver Guild Rank!',
-    narrationTh: 'มาลาคอร์กรีดร้องเมื่อบาเรียความว่างเปล่าของเขาแตกสลาย! ประตูมิติอเวจีหดตัวกลืนกินร่างของเขาและเถาวัลย์ทมิฬจนสูญสลายไปตลอดกาล ผลึกหัวใจดาราจักร (Astral Heart) ลอยลงมาสู่ฝ่ามือของคุณอย่างนุ่มนวล หลอมรวมคลื่นพลังเข้ากับเศษเสี้ยวแรกอย่างสมบูรณ์แบบ!\n\nเสาแสงสีครามอันเจิดจ้าพุ่งทะลุโดมวิหารขึ้นสู่สรวงสวรรค์ ชำระล้างดินแดนแดนเหนือให้กลับมาสงบสุข ปาร์ตี้ของคุณเลเวลอัพ ได้รับทอง 250G ไอเทมระดับตำนาน และเลื่อนยศเป็นกิลด์ระดับเงิน (Silver Rank)!',
+    narrationEn: 'Everything that Malakor drank in thirty years leaves him in one breath, and there is not enough of him left to stand up. The vines turn to ash. The chains let go.\n\nThe Astral Heart comes down into your hands. It is warm. It is beating. And far away to the south, something has just felt it move.',
+    narrationTh: 'ทุกอย่างที่มาลาคอร์ดูดไว้ตลอดสามสิบปีไหลออกจากตัวเขาในลมหายใจเดียว และตัวเขาเองก็เหลือไม่พอจะยืนอยู่ได้ เถาวัลย์กลายเป็นเถ้า โซ่ทุกเส้นคลายออก\n\nหัวใจดาราจักรลอยลงมาในมือคุณ มันอุ่น มันกำลังเต้น และไกลออกไปทางใต้ มีบางสิ่งเพิ่งรู้สึกว่ามันขยับ',
     background: 'ancient_altar',
     weather: 'clear',
     bgmMood: 'victory',
@@ -1926,13 +1815,6 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
         textTh: 'นำพาสหายเดินทางกลับสู่เอลเดอร์มัวร์ในฐานะผู้พิทักษ์แห่งอาณาจักร',
         type: 'narrative',
         nextNodeId: 'village_hub'
-      },
-      {
-        id: 'c_enter_infinite_delve',
-        textEn: 'Explore the newly opened Endless Abyss of Aetheria (Infinite Dungeon)',
-        textTh: 'มุ่งหน้าสู่เขาวงกตใต้พิภพไร้ที่สิ้นสุด (ลุยดันเจี้ยนฟาร์มของไม่รู้จบ)',
-        type: 'narrative',
-        nextNodeId: 'infinite_dungeon_entry'
       }
     ]
   },
@@ -1940,207 +1822,29 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
   // =========================================================================
   // INFINITE EXPEDITION / REPEATABLE DUNGEON DELVER (เล่นได้ไม่รู้จบ 30+ นาที)
   // =========================================================================
-  'infinite_dungeon_entry': {
-    id: 'infinite_dungeon_entry',
-    act: 2,
-    chapter: 2,
-    sceneNameEn: 'The Endless Abyss of Aetheria',
-    sceneNameTh: 'เขาวงกตใต้พิภพไร้ที่สิ้นสุด (Endless Dungeon)',
-    speakerEn: 'Dungeon Master',
-    speakerTh: 'ผู้ดำเนินเรื่องราว',
-    speakerPortrait: '🗝️',
-    narrationEn: 'Beneath the ancient catacombs lies a bottomless labyrinth carved by primordial giants. Here, time and space loop in eternal resonance. Every floor descends deeper into untold dangers, guarded by wandering horrors, cursed gilded chests, and sacred restorative shrines.\n\nHow deep does your party dare to delve?',
-    narrationTh: 'ลึกลงไปใต้สุสานโบราณ คือเขาวงกตไร้ก้นบึ้งที่ถูกแกะสลักโดยเหล่ายักษ์ดึกดำบรรพ์ กาลเวลาและมิติที่นี่บิดเบี้ยววนเวียนไม่รู้จบ แต่ละชั้นซุกซ่อนอันตราย มอนสเตอร์กลายพันธุ์ หีบสมบัติลวงตา และแท่นบูชาศักดิ์สิทธิ์\n\nปาร์ตี้ของคุณกล้าหาญพอที่จะลงลึกไปถึงชั้นใด?',
-    background: 'night_dungeon',
-    weather: 'darkness',
-    bgmMood: 'tension',
-    choices: [
-      {
-        id: 'c_floor1_goblins',
-        textEn: '[Floor 1] Enter the Mossy Caverns (Goblin Hunters & Ambush)',
-        textTh: '[ชั้นที่ 1] โพรงถ้ำมอสเขียว (ล่านายพรานก็อบลิน & สมบัติเบื้องต้น)',
-        type: 'combat',
-        combatEnemyId: 'goblin_hunter',
-        nextNodeId: 'inf_floor_treasure'
-      },
-      {
-        id: 'c_floor2_shadows',
-        textEn: '[Floor 2] The Hall of Faceless Knights (Armored Guardians)',
-        textTh: '[ชั้นที่ 2] โถงอัศวินไร้หน้า (ประจัญบานอัศวินเกราะดำ & ฟาร์มเกราะเหล็ก)',
-        type: 'combat',
-        combatEnemyId: 'faceless_knight',
-        nextNodeId: 'inf_floor_treasure'
-      },
-      {
-        id: 'c_floor3_mimics',
-        textEn: '[Floor 3] The Gilded Vaults (Risk of Mimic Attack / High Gold)',
-        textTh: '[ชั้นที่ 3] ห้องนิรภัยทองคำ (ระวังหีบสมบัติกลายพันธุ์ Mimic / ทองคำมหาศาล)',
-        type: 'combat',
-        combatEnemyId: 'dungeon_mimic',
-        nextNodeId: 'inf_floor_shrine'
-      },
-      {
-        id: 'c_floor4_drakes',
-        textEn: '[Floor 4] The Frozen Wyrm Lair (Frost Drakes & Rare Relics)',
-        textTh: '[ชั้นที่ 4] รังมังกรเหมันต์ (สู้เดรคหิมะ & ชิงไอเทมหายาก)',
-        type: 'combat',
-        combatEnemyId: 'frost_drake',
-        nextNodeId: 'inf_floor_shrine'
-      },
-      {
-        id: 'c_floor5_bloodfang',
-        textEn: '[Floor 5 Boss] The Lair of Bloodfang the Pack Patriarch (Epic Bounty)',
-        textTh: '[ชั้นที่ 5 มินิบอส] ถ้ำจ่าฝูงโลหิต Bloodfang (ล่าค่าหัว 120G + ไอเทมหายาก)',
-        type: 'combat',
-        combatEnemyId: 'bloodfang_alpha',
-        nextNodeId: 'inf_floor_treasure'
-      },
-      {
-        id: 'c_floor6_slime_caverns',
-        textEn: '[Floor 6] The Caustic Ooze Caves (Acid Cavern Slimes & Basilisk)',
-        textTh: '[ชั้นที่ 6] ถ้ำเมือกกรดมรณะ (ฝูงสไลม์กรด Cavern Slime & บาซิลิสก์)',
-        type: 'combat',
-        combatEnemyId: 'cavern_slime',
-        nextNodeId: 'inf_floor_shrine'
-      },
-      {
-        id: 'c_floor7_screech_cliffs',
-        textEn: '[Floor 7] The Screeching Crags (Stormcrest Harpies & Bone Archers)',
-        textTh: '[ชั้นที่ 7] ผาหินเสียงกรีดร้อง (ฮาร์ปี้พายุ Harpy & พลธนูโครงกระดูก)',
-        type: 'combat',
-        combatEnemyId: 'screech_harpy',
-        nextNodeId: 'inf_floor_shrine'
-      },
-      {
-        id: 'c_floor8_troll_chasm',
-        textEn: '[Floor 8 Boss] The Mountain Cave Troll Chasm (Earth Shatter Slam)',
-        textTh: '[ชั้นที่ 8 บอสยักษ์] หุบเหวโทรลล์ถ้ำยักษ์ Cave Troll (กระบองหินแผ่นดินไหว)',
-        type: 'combat',
-        combatEnemyId: 'cave_troll',
-        nextNodeId: 'inf_floor_treasure'
-      },
-      {
-        id: 'c_floor9_lich_crypt',
-        textEn: '[Floor 9 Mythic Boss] The Nether Lich Crypt (Cursed Soul Frost Nova)',
-        textTh: '[ชั้นที่ 9 บอสลิชในตำนาน] สุสานลิชทมิฬ Nether Lich (มนต์แช่แข็งวิญญาณ)',
-        type: 'combat',
-        combatEnemyId: 'ancient_lich',
-        nextNodeId: 'inf_floor_treasure'
-      },
-      {
-        id: 'c_return_hub_from_inf',
-        textEn: 'Surface from the abyss and return to Eldermoor Village',
-        textTh: 'เดินทางกลับขึ้นสู่ผิวดิน กลับสู่หมู่บ้านเอลเดอร์มัวร์',
-        type: 'narrative',
-        nextNodeId: 'village_hub'
-      }
-    ]
-  },
 
-  'inf_floor_treasure': {
-    id: 'inf_floor_treasure',
-    act: 2,
-    chapter: 2,
-    sceneNameEn: 'Sunken Vault Spoils',
-    sceneNameTh: 'หีบสมบัติห้องนิรภัยใต้ดิน',
-    speakerEn: 'Dungeon Master',
-    speakerTh: 'ผู้ดำเนินเรื่องราว',
-    speakerPortrait: '💰',
-    narrationEn: 'With the chamber secured, your party discovers an iron-reinforced chest tucked in a stone alcove. Inside gleams a pile of gold coins and curative potions!',
-    narrationTh: 'หลังกำจัดอสูรคุ้มกันได้สำเร็จ ปาร์ตี้ของคุณพบหีบเหล็กโบราณซ่อนอยู่ในซอกหิน ภายในมีกองเหรียญทองคำส่องประกายและน้ำยาฟื้นฟูพลังชั้นเลิศ!',
-    background: 'night_dungeon',
-    weather: 'clear',
-    bgmMood: 'victory',
-    onEnter: (state) => {
-      const inv = [...state.inventory];
-      const hp = inv.find(i => i.id === 'health_potion');
-      if (hp) hp.quantity = (hp.quantity || 1) + 1;
-      return {
-        inventory: inv,
-        player: { ...state.player, gold: state.player.gold + 45, xp: state.player.xp + 40 }
-      };
-    },
-    choices: [
-      {
-        id: 'c_delve_deeper',
-        textEn: 'Delve deeper into the Endless Abyss',
-        textTh: 'ลงลึกต่อไปในเขาวงกตใต้พิภพไร้ที่สิ้นสุด',
-        type: 'narrative',
-        nextNodeId: 'infinite_dungeon_entry'
-      },
-      {
-        id: 'c_treasure_to_shrine',
-        textEn: 'Seek out the restorative Font of Aether',
-        textTh: 'ค้นหาแท่นบูชาน้ำพุเอเธอร์เพื่อฟื้นฟูร่างกาย',
-        type: 'narrative',
-        nextNodeId: 'inf_floor_shrine'
-      },
-      {
-        id: 'c_treasure_to_village',
-        textEn: 'Cash in spoils at Eldermoor Village',
-        textTh: 'นำสมบัติกลับไปจับจ่ายที่หมู่บ้านเอลเดอร์มัวร์',
-        type: 'narrative',
-        nextNodeId: 'village_hub'
-      }
-    ]
-  },
 
-  'inf_floor_shrine': {
-    id: 'inf_floor_shrine',
-    act: 2,
-    chapter: 2,
-    sceneNameEn: 'Restorative Font of Aether',
-    sceneNameTh: 'น้ำพุเอเธอร์ศักดิ์สิทธิ์ฟื้นฟูพลัง',
-    speakerEn: 'Dungeon Master',
-    speakerTh: 'ผู้ดำเนินเรื่องราว',
-    speakerPortrait: '⛲',
-    narrationEn: 'A tranquil crystalline spring bubbles up through a carved stone lotus. The water radiates soothing celestial warmth, instantly healing your party\'s wounds and restoring spent mana!',
-    narrationTh: 'น้ำพุคริสตัลใสบริสุทธิ์ผุดขึ้นมาจากดอกบัวศิลาแกะสลัก ไออุ่นแห่งดาราจักรแผ่ซ่าน ชำระล้างบาดแผลของทุกคนในปาร์ตี้ให้สมานตัว ฟื้นฟูทั้งพลังชีวิต (HP) และมานา (MP) จนเต็มเปี่ยม!',
-    background: 'crystal_grove',
-    weather: 'clear',
-    bgmMood: 'peaceful',
-    onEnter: (state) => ({
-      player: { ...state.player, hp: state.player.maxHp, mp: state.player.maxMp, isDowned: false },
-      party: state.party.map(c => ({ ...c, hp: c.maxHp, mp: c.maxMp, isDowned: false }))
-    }),
-    choices: [
-      {
-        id: 'c_shrine_continue_delve',
-        textEn: 'Continue expedition with fully restored party',
-        textTh: 'ลุยดันเจี้ยนต่อด้วยพลังที่ฟื้นฟูเต็มเปี่ยม',
-        type: 'narrative',
-        nextNodeId: 'infinite_dungeon_entry'
-      },
-      {
-        id: 'c_shrine_return_camp',
-        textEn: 'Rest by the campfire in the village',
-        textTh: 'กลับไปพักผ่อนข้างกองไฟที่หมู่บ้าน',
-        type: 'narrative',
-        nextNodeId: 'village_hub'
-      }
-    ]
-  },
 
   // =================== EXPEDITION: CAVERN OF ACID SLIMES & SUNKEN LICH CRYPT ===================
   'toxic_cavern_entrance': {
     id: 'toxic_cavern_entrance',
     act: 1,
     chapter: 3,
-    sceneNameEn: 'Mouth of the Corrosive Mine',
-    sceneNameTh: 'ปากถ้ำเหมืองร้างกรดมรณะ',
+    sceneNameEn: 'The Old Mine',
+    sceneNameTh: 'เหมืองเก่า',
     speakerEn: 'Dungeon Master',
     speakerTh: 'ผู้ดำเนินเรื่องราว',
     speakerPortrait: '🧪',
-    narrationEn: 'A pungent, vinegar-sharp odor of caustic acid billows from the gaping rock fracture in the mountainside. Phosphorescent emerald slime drips rhythmically from jagged limestone stalactites, hissing as it dissolves the bedrock.\n\nFrom the humid darkness deeper within, you hear wet bubbling slurps mingled with the hollow clatter of weathered bones. Your companions draw their steel, sensing danger.',
-    narrationTh: 'กลิ่นฉุนแสบจมูกของไอกรดเข้มข้นลอยฟุ้งออกมาจากรอยแยกหินผาขนาดใหญ่บนไหล่เขา สไลม์สีเขียวเรืองแสงหยดลงมาจากหินย้อยแหลมคม เสียงซู่ดังขึ้นทันทีที่หยดกรดกระทบพื้นหินจนละลายเป็นฟองควัน\n\nจากความมืดมิดชื้นแฉะเบื้องลึก เสียงของเหลวหนืดกระเพื่อมดังแว่วมา ผสมผสานกับเสียงกระทบของโครงกระดูกผุกร่อน เพื่อนร่วมปาร์ตี้ของคุณกระชับอาวุธในมือแน่น รับรู้ได้ถึงภัยคุกคามที่รออยู่ข้างหน้า!',
+    narrationEn: 'The old mine was closed two hundred years ago, when the rock began to sweat acid. Green slime drips from the roof, and the stone hisses where it lands. Somewhere below, bones are walking.\n\nA man who wants visitors does not build here. Mal\'Zul chose this place because nobody would ever come in by accident.',
+    narrationTh: 'เหมืองเก่าปิดไปเมื่อสองร้อยปีก่อน ตอนที่หินเริ่มมีกรดซึมออกมา เมือกสีเขียวหยดจากเพดาน ตกตรงไหนหินก็ดังฟู่ ลึกลงไปข้างล่าง มีเสียงกระดูกเดิน\n\nคนที่อยากมีแขกไม่มาอยู่ที่แบบนี้ มัลซูลเลือกที่นี่เพราะไม่มีทางที่ใครจะหลงเข้ามาโดยบังเอิญ',
     background: 'night_dungeon',
     weather: 'mist',
     bgmMood: 'tension',
     choices: [
       {
         id: 'c_cavern_roll_perception',
-        textEn: '🔍 [Perception Check] Scan the slime trails for safe footing and hidden predators',
-        textTh: '🔍 [ทอยสอดส่อง (Perception)] ตรวจสอบรอยทางสไลม์เพื่อหาเส้นทางปลอดภัยและดักฟังสัตว์ร้าย',
+        textEn: '[Wisdom] Look for the safe stones, and listen',
+        textTh: '[ปัญญาญาณ] หาหินที่เหยียบได้ แล้วเงี่ยหูฟัง',
         type: 'roll',
         rollRequest: {
           id: 'roll_cavern_perception',
@@ -2154,16 +1858,16 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
       },
       {
         id: 'c_cavern_charge_in',
-        textEn: '⚔️ Ready shields and march in battle formation into the cavern',
-        textTh: '⚔️ ตั้งโล่และเดินทัพในขบวนรบประจัญบานเข้าไปในถ้ำทันที',
+        textEn: 'Shields up, and straight in',
+        textTh: 'ตั้งโล่แล้วบุกเข้าไปตรงๆ',
         type: 'combat',
         combatEnemyIds: ['cavern_slime', 'cavern_slime', 'bone_archer'],
         nextNodeId: 'toxic_cavern_depths'
       },
       {
         id: 'c_cavern_retreat_hub',
-        textEn: 'Retreat to Eldermoor Village to prepare more antitoxins and provisions',
-        textTh: 'ถอนกำลังกลับไปหมู่บ้านเอลเดอร์มัวร์เพื่อเตรียมยาต้านพิษและเสบียงเพิ่มเติม',
+        textEn: 'Go back to the village and prepare',
+        textTh: 'กลับไปเตรียมตัวที่หมู่บ้านก่อน',
         type: 'narrative',
         nextNodeId: 'village_hub'
       }
@@ -2187,6 +1891,7 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     choices: [
       {
         id: 'c_cavern_strike_with_advantage',
+        opening: 'advantage',
         textEn: '⚔️ Strike the Slime Pack & Bone Archer with surprise initiative!',
         textTh: '⚔️ โจมตีฝูงสไลม์กรดและพลธนูกระดูกด้วยความได้เปรียบในการเปิดฉาก!',
         type: 'combat',
@@ -2213,6 +1918,7 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     choices: [
       {
         id: 'c_cavern_defend_surprise',
+        opening: 'ambushed',
         textEn: '⚔️ Stand ground and battle the acidic mob!',
         textTh: '⚔️ ตั้งรับและเปิดศึกกับฝูงมอนสเตอร์สไลม์และพลธนูกระดูก!',
         type: 'combat',
@@ -2231,15 +1937,14 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     speakerEn: 'Dungeon Master',
     speakerTh: 'ผู้ดำเนินเรื่องราว',
     speakerPortrait: '🪨',
-    narrationEn: 'The corrosive slimes dissolve into harmless green puddles, and the skeletal archer shatters into bone fragments. Sifting through an abandoned minecart nearby, your party discovers 60 Gold, an invigorating flask of Dwarven Stout Ale, and an Elixir of Mana!\n\nAs you press forward, the tunnel opens into a vast subterranean chasm. Spanning the abyss is a perilous bridge of petrified dragon ribs. Perched upon a rocky ledge above, a screeching Harpy flutters its feathered wings, while a colossal, stone-skinned Cave Troll roars and brandishes an entire tree trunk!',
-    narrationTh: 'สไลม์กรดละลายสลายกลายเป็นแอ่งน้ำสีเขียวที่หมดฤทธิ์ และพลธนูกระดูกแหลกสลายกลายเป็นเศษกระดูก เมื่อตรวจค้นรถเหมืองเก่าข้างทาง ปาร์ตี้พบเหรียญทอง 60G, เบียร์ดำคนแคระ (Dwarven Stout Ale) และขวดยาน้ำยามานา!\n\nเมื่อเดินลึกเข้าไป อุโมงค์เปิดออกสู่หุบเหวใต้พิภพอันกว้างใหญ่ มีสะพานกระดูกซี่โครงมังกรโบราณพาดข้ามเหวลึก บนชะง่อนผาด้านบน อสูรฮาร์ปี (Screech Harpy) กรีดร้องสะบัดปีกขนนก ขณะที่โทรลล์ถ้ำขนาดยักษ์ (Cave Troll) ผิวหนังหนาราวหินผาคำรามกึกก้องพร้อมแกว่งท่อนซุงขนาดมหึมา!',
+    narrationEn: 'The slime runs off down the cracks. In an old mine cart you find 60 gold, a bottle of dwarven stout, and nobody to ask about them.\n\nFurther in, the tunnel opens over a drop so deep that it has its own weather. A bridge made of one enormous ribcage goes across. A harpy is sitting on the railing. A cave troll is sitting on the bridge. Until you arrived, they were ignoring each other.',
+    narrationTh: 'เมือกไหลหายลงไปในรอยแตก ในรถเหมืองเก่ามีเงิน 60G เบียร์ดำคนแคระหนึ่งขวด และไม่มีใครให้ถามว่าเป็นของใคร\n\nลึกเข้าไป อุโมงค์เปิดออกเหนือเหวที่ลึกจนมีเมฆของตัวเอง สะพานที่ทำจากซี่โครงยักษ์ทอดข้ามไป มีฮาร์ปีเกาะอยู่บนราวสะพาน และมีโทรลล์ถ้ำนั่งอยู่กลางสะพาน ก่อนคุณจะมา พวกมันต่างฝ่ายต่างทำเป็นไม่เห็นกัน',
     background: 'night_dungeon',
     weather: 'darkness',
     bgmMood: 'tension',
     onEnter: (state) => {
-      const inv = [...state.inventory];
-      const ale = inv.find(i => i.id === 'dwarven_stout_ale');
-      if (ale) ale.quantity = (ale.quantity || 1) + 1;
+      let inv = [...state.inventory];
+      inv = addToBag(inv, GAME_ITEMS.dwarven_stout_ale, 1);
       return {
         player: { ...state.player, gold: state.player.gold + 60, xp: state.player.xp + 50 },
         inventory: inv
@@ -2250,14 +1955,6 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
         id: 'c_troll_chasm_battle',
         textEn: '⚔️ [Engage Multi-Monster Mob] Confront the Cave Troll & Screech Harpy duo!',
         textTh: '⚔️ [ประจัญบานมอนสเตอร์คู่] ปะทะโทรลล์ถ้ำและฮาร์ปีกรีดร้องพร้อมกัน!',
-        type: 'combat',
-        combatEnemyIds: ['cave_troll', 'screech_harpy'],
-        nextNodeId: 'lich_crypt_gates'
-      },
-      {
-        id: 'c_troll_drink_ale_then_fight',
-        textEn: '🍺 Drink Dwarven Stout Ale for Inspired attack bonus (+2 ATK), then charge!',
-        textTh: '🍺 ดื่มเบียร์ดำคนแคระเพื่อรับสถานะฮึกเหิม (+2 ATK) ก่อนเปิดฉากบุก!',
         type: 'combat',
         combatEnemyIds: ['cave_troll', 'screech_harpy'],
         nextNodeId: 'lich_crypt_gates'
@@ -2285,7 +1982,7 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
         textEn: '⚔️ [Epic Boss Battle] Challenge Mal\'Zul the Lich, his Basilisk, and Bone Archer guard!',
         textTh: '⚔️ [ศึกบอสใหญ่ 3 ศัตรู] ท้าประลอง มัลซูล ลิชคิง, บาซิลิสก์หกตา และพลธนูกระดูก!',
         type: 'combat',
-        combatEnemyIds: ['ancient_lich', 'basilisk', 'bone_archer'],
+        combatEnemyIds: ['ancient_lich', 'poisonous_basilisk', 'bone_archer'],
         nextNodeId: 'lich_crypt_victory'
       }
     ]
@@ -2306,11 +2003,9 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     weather: 'clear',
     bgmMood: 'victory',
     onEnter: (state) => {
-      const inv = [...state.inventory];
-      const wine = inv.find(i => i.id === 'moonlit_elven_wine');
-      if (wine) wine.quantity = (wine.quantity || 1) + 2;
-      const boar = inv.find(i => i.id === 'roasted_boar_platter');
-      if (boar) boar.quantity = (boar.quantity || 1) + 1;
+      let inv = [...state.inventory];
+      inv = addToBag(inv, GAME_ITEMS.moonlit_elven_wine, 2);
+      inv = addToBag(inv, GAME_ITEMS.roasted_boar_platter, 1);
       return {
         player: {
           ...state.player,
@@ -2350,408 +2045,106 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     id: 'broken_seal_entrance',
     act: 2,
     chapter: 1,
-    sceneNameEn: 'The Subterranean Vault Gates',
-    sceneNameTh: 'หน้าประตูห้องนิรภัยใต้พิภพ',
+    sceneNameEn: 'The Leaking Vault',
+    sceneNameTh: 'ห้องใต้หอดูดาว',
     speakerEn: 'Dungeon Master',
     speakerTh: 'ผู้ดำเนินเรื่องราว',
     speakerPortrait: '🗝️',
-    narrationEn: 'Deep beneath the basalt foundation of the ancient observatory, you stand before a colossal adamantine portal. A crack running down the center leaks vibrant, unstable azure plasma that hums in dissonance. The doors are locked with three concentric dwarven tumblers, warded by archaic draconic glyphs, and encrusted with corrupted void slime.\n\nSeveral viable paths present themselves to your party:',
-    narrationTh: 'ลึกลงไปใต้ฐานรากหินบะซอลต์ของหอดูดาวโบราณ ปาร์ตี้ของคุณยืนอยู่หน้าประตูเหล็กกล้าอดามันไทน์ขนาดยักษ์ รอยแตกร้าวตรงกึ่งกลางบานประตูกำลังปล่อยพลาสมาเอเธอร์สีครามที่ไม่เสถียร ส่งเสียงครางหึ่งๆ ก้องกังวาน ประตูถูกผนึกด้วยกลไกคนแคระสามชั้น เสริมด้วยอักขระมังกรโบราณ และมีเมือกทมิฬเกาะกุม\n\nปาร์ตี้ของคุณมีทางเลือกในการแก้ปัญหาหลายรูปแบบตามความเชี่ยวชาญ:',
+    narrationEn: 'Under the ruined observatory a steel door is humming. There is a crack down the middle, and blue light leaks through it and creeps along the floor like water, always to the south.\n\nThe people of Astralis built this to tap something that runs through the rock. The door has three dwarven locks, a line of script, rusty hinges, and four hundred years of black slime.',
+    narrationTh: 'ใต้ซากหอดูดาวเก่า ประตูเหล็กบานหนึ่งกำลังครางหึ่งๆ ตรงกลางมีรอยแตก แสงสีครามรั่วออกมาแล้วไหลไปตามพื้นเหมือนน้ำ มันไหลลงใต้เสมอ\n\nชาวแอสตราลิสสร้างที่นี่ไว้เจาะเอาบางสิ่งที่ไหลอยู่ในเนื้อหิน ประตูมีกลอนคนแคระสามชั้น อักขระหนึ่งแถว บานพับขึ้นสนิม และเมือกดำที่จับมาสี่ร้อยปี',
     background: 'night_dungeon',
     weather: 'aether_sparks',
     bgmMood: 'tension',
     choices: [
       {
-        id: 'c_seal_wiz',
-        textEn: '[Wizard / Arcane] Align magical frequencies with the humming seal',
-        textTh: '[จอมเวท/เวทมนตร์] ปรับความถี่คลื่นมนตราให้สอดคล้องกับผนึก',
-        type: 'roll',
-        tag: '[INT DC 12]',
-        rollRequest: {
-          id: 'roll_seal_wizard',
-          reasonEn: 'Deciphering the arcane oscillation frequency to unlock the glyphs',
-          reasonTh: 'ถอดรหัสคลื่นความถี่สั่นพ้องเพื่อปลดผนึกอักขระเวท',
-          abilityKey: 'int',
-          dc: 12,
-          onSuccessNodeId: 'broken_seal_arcane_success',
-          onFailureNodeId: 'broken_seal_arcane_fail_forward'
+        id: 'c_seal_wiz', type: 'roll', tag: '[INT DC 12]',
+        textEn: '[Intelligence] Read the script and say it back', textTh: '[สติปัญญา] อ่านอักขระแล้วเอ่ยตาม',
+        rollRequest: { id: 'roll_c_seal_wiz', reasonEn: 'Read the script and say it back', reasonTh: 'อ่านอักขระแล้วเอ่ยตาม', abilityKey: 'int', dc: 12, onSuccessNodeId: 'broken_seal_chamber_core', onFailureNodeId: 'broken_seal_chamber_core' },
+        after: {
+          success: { outcomeEn: 'It is not a spell. It is a request, and a polite one: "Please let us in." The door does.', outcomeTh: 'มันไม่ใช่คาถา มันคือคำขอที่สุภาพมาก "ได้โปรดให้พวกเราเข้าไป" แล้วประตูก็ยอม', effects: { xp: 40, mp: 5 } },
+          failure: { outcomeEn: 'You get one vowel wrong. The door throws you across the room, and then falls open out of embarrassment.', outcomeTh: 'คุณออกเสียงผิดไปหนึ่งสระ ประตูดีดคุณกระเด็นไปอีกฟากห้อง แล้วก็เปิดอ้าออกเหมือนรู้สึกผิด', effects: { hp: -8, mp: -6 } }
         }
       },
       {
-        id: 'c_seal_rog',
-        textEn: '[Rogue / Dexterity] Pick the intricate three-tumbler dwarven lock',
-        textTh: '[โร้ก/DEX] สะเดาะกลอนสามชั้นอันซับซ้อนของช่างคนแคระ',
-        type: 'roll',
-        tag: '[DEX DC 13]',
-        rollRequest: {
-          id: 'roll_seal_rogue',
-          reasonEn: 'Delicately manipulating the internal adamantine pins',
-          reasonTh: 'ใช้เหล็กสะเดาะเลื่อนสลักกลไกอดามันไทน์ภายใน',
-          abilityKey: 'dex',
-          dc: 13,
-          onSuccessNodeId: 'broken_seal_rogue_success',
-          onFailureNodeId: 'broken_seal_rogue_fail_forward'
+        id: 'c_seal_rog', type: 'roll', tag: '[DEX DC 13]',
+        textEn: '[Dexterity] Pick the three locks', textTh: '[ความคล่องแคล่ว] สะเดาะกลอนทั้งสามชั้น',
+        rollRequest: { id: 'roll_c_seal_rog', reasonEn: 'Pick the three locks', reasonTh: 'สะเดาะกลอนทั้งสามชั้น', abilityKey: 'dex', dc: 13, onSuccessNodeId: 'broken_seal_chamber_core', onFailureNodeId: 'broken_seal_chamber_core' },
+        after: {
+          success: { outcomeEn: 'Click. Click. A very long wait. Click. Behind the third lock somebody left a dwarven coin for whoever got this far.', outcomeTh: 'คลิก คลิก แล้วก็รอนานมาก คลิก หลังกลอนชั้นที่สาม มีคนทิ้งเหรียญคนแคระไว้ให้คนที่มาถึงตรงนี้ได้', effects: { gold: 60, relation: { mira: 6 } } },
+          failure: { outcomeEn: 'The pick snaps. You open the rest of the way with a crowbar and no dignity.', outcomeTh: 'เหล็กสะเดาะหักคากลอน คุณเปิดส่วนที่เหลือด้วยชะแลงและไร้ศักดิ์ศรี', effects: { gold: -15 } }
         }
       },
       {
-        id: 'c_seal_cle',
-        textEn: '[Cleric / Holy] Consecrate and dissolve the corrupted slime binding the hinges',
-        textTh: '[เคลริก/ศักดิ์สิทธิ์] สวดภาวนาชำระล้างเมือกทมิฬที่เกาะกุมบานพับ',
-        type: 'roll',
-        tag: '[WIS DC 11]',
-        rollRequest: {
-          id: 'roll_seal_cleric',
-          reasonEn: 'Channeling radiant light to burn away void corruption',
-          reasonTh: 'อัญเชิญแสงศักดิ์สิทธิ์เผาผลาญไอพิษแห่งความมืด',
-          abilityKey: 'wis',
-          dc: 11,
-          onSuccessNodeId: 'broken_seal_cleric_success',
-          onFailureNodeId: 'broken_seal_cleric_fail_forward'
+        id: 'c_seal_cle', type: 'roll', tag: '[WIS DC 11]',
+        textEn: '[Wisdom] Pray the black slime off the hinges', textTh: '[ปัญญาญาณ] สวดภาวนาไล่เมือกดำออกจากบานพับ',
+        rollRequest: { id: 'roll_c_seal_cle', reasonEn: 'Pray the black slime off the hinges', reasonTh: 'สวดภาวนาไล่เมือกดำออกจากบานพับ', abilityKey: 'wis', dc: 11, onSuccessNodeId: 'broken_seal_chamber_core', onFailureNodeId: 'broken_seal_chamber_core' },
+        after: {
+          success: { outcomeEn: 'It lets go with a sigh. Underneath, somebody has scratched: "forgive us".', outcomeTh: 'มันยอมปล่อยพร้อมเสียงถอนหายใจ ข้างใต้มีรอยขีดไว้ว่า "ยกโทษให้พวกเราด้วย"', effects: { corruption: -5, relation: { boran: 6 } } },
+          failure: { outcomeEn: 'The slime does not like being prayed at. It says so, all over your hands.', outcomeTh: 'เมือกไม่ชอบให้ใครสวดใส่ และมันแสดงออกทั่วมือทั้งสองข้างของคุณ', effects: { hp: -6, corruption: 2 } }
         }
       },
       {
-        id: 'c_seal_fig',
-        textEn: '[Fighter / Strength] Batter the rusted hinges with a shielded sledge breach',
-        textTh: '[ไฟเตอร์/STR] ใช้โล่หนาและค้อนกระแทกทำลายบานพับขึ้นสนิม',
-        type: 'roll',
-        tag: '[STR DC 13]',
-        rollRequest: {
-          id: 'roll_seal_fighter',
-          reasonEn: 'Forcing the massive vault door open through sheer athletic power',
-          reasonTh: 'ออกแรงมหาศาลกระแทกประตูนิรภัยให้เปิดออก',
-          abilityKey: 'str',
-          dc: 13,
-          onSuccessNodeId: 'broken_seal_fighter_success',
-          onFailureNodeId: 'broken_seal_fighter_fail_forward'
+        id: 'c_seal_fig', type: 'roll', tag: '[STR DC 13]',
+        textEn: '[Strength] Hit the hinges until there are no hinges', textTh: '[พละกำลัง] ทุบบานพับจนไม่เหลือบานพับ',
+        rollRequest: { id: 'roll_c_seal_fig', reasonEn: 'Hit the hinges until there are no hinges', reasonTh: 'ทุบบานพับจนไม่เหลือบานพับ', abilityKey: 'str', dc: 13, onSuccessNodeId: 'broken_seal_chamber_core', onFailureNodeId: 'broken_seal_chamber_core' },
+        after: {
+          success: { outcomeEn: 'The door comes down flat, with a noise they hear in the village.', outcomeTh: 'ประตูล้มลงทั้งบาน เสียงดังไปถึงหมู่บ้าน', effects: { xp: 50, relation: { grok: 6, aria: 3 } } },
+          failure: { outcomeEn: 'The hinges give way at last. So does something in your shoulder.', outcomeTh: 'ในที่สุดบานพับก็ยอม แล้วไหล่คุณก็ยอมตามไปด้วย', effects: { hp: -7, xp: 20 } }
         }
       },
       {
-        id: 'c_seal_syndicate',
-        textEn: '[Black Hollow Key] Unlock secret maintenance bypass (Requires Syndicate Rep >= 10)',
-        textTh: '[กุญแจสมาคมเงามืด] ใช้ดอกกุญแจลับเปิดช่องระบายน้ำฉุกเฉิน (ต้องการชื่อเสียงโจร >= 10)',
-        type: 'narrative',
-        requiredCondition: (state) => (state.reputation.outlaws || 0) >= 10,
-        nextNodeId: 'broken_seal_syndicate_success'
-      },
-      {
-        id: 'c_seal_scholar',
-        textEn: '[Scholar Lore] Recite the ancient draconic phonetic bypass phrases',
-        textTh: '[ภูมิหลังนักวิชาการ] เอ่ยรหัสผ่านภาษาโบราณตามที่สลักไว้บนศิลาเอก',
-        type: 'roll',
-        tag: '[INT DC 11]',
-        rollRequest: {
-          id: 'roll_seal_scholar',
-          reasonEn: 'Translating archaic celestial script accurately',
-          reasonTh: 'แปลและอ่านออกเสียงอักขระโบราณอย่างถูกต้อง',
-          abilityKey: 'int',
-          dc: 11,
-          onSuccessNodeId: 'broken_seal_scholar_success',
-          onFailureNodeId: 'broken_seal_arcane_fail_forward'
-        }
+        id: 'c_seal_syndicate', type: 'narrative', nextNodeId: 'broken_seal_chamber_core',
+        textEn: 'Use the drain that the Syndicate has been using for years', textTh: 'มุดท่อระบายน้ำที่สมาคมเงามืดใช้มาหลายปีแล้ว',
+        outcomeEn: 'The drain is swept clean and has a lamp in it. Somebody has been carrying glass tubes out of here by the crate.', outcomeTh: 'ในท่อสะอาดเอี่ยมและมีตะเกียงแขวนไว้ให้ มีคนขนหลอดแก้วออกไปจากที่นี่เป็นลังๆ',
+        effects: { xp: 25, rep: { outlaws: 5 } },
+        requiredCondition: s => (s.reputation.outlaws || 0) >= 10
       }
     ]
   },
 
-  'broken_seal_arcane_success': {
-    id: 'broken_seal_arcane_success',
-    act: 2,
-    chapter: 1,
-    sceneNameEn: 'Harmonic Attunement Triumph',
-    sceneNameTh: 'การปรับคลื่นเวทมนตร์สำเร็จอย่างหมดจด',
-    speakerEn: 'Dungeon Master',
-    speakerTh: 'ผู้ดำเนินเรื่องราว',
-    speakerPortrait: '✨',
-    narrationEn: 'You close your eyes and hum a gentle counter-frequency. The screaming aether plasma stabilizes into a serene blue glow. The glowing runes chime in perfect octaves, and the colossal adamantine doors slide open smoothly on oiled bearings!',
-    narrationTh: 'คุณหลับตาลงและถ่ายทอดคลื่นเวทหักล้างอย่างนุ่มนวล พลาสมาเอเธอร์ที่เคยสั่นไหวรุนแรงสงบลงเป็นแสงสีครามนิ่งสงบ อักขระเวทส่งเสียงกังวานไพเราะ และประตูเหล็กหนาเลื่อนเปิดออกอย่างไร้เสียง!',
-    background: 'night_dungeon',
-    weather: 'clear',
-    bgmMood: 'victory',
-    choices: [
-      {
-        id: 'c_enter_core_chamber_arcane',
-        textEn: 'Step inside the Aether Nexus Core Chamber',
-        textTh: 'ก้าวเข้าสู่ห้องแกนกลางเอเธอร์เน็กซัส',
-        type: 'narrative',
-        nextNodeId: 'broken_seal_chamber_core'
-      }
-    ]
-  },
 
-  'broken_seal_arcane_fail_forward': {
-    id: 'broken_seal_arcane_fail_forward',
-    act: 2,
-    chapter: 1,
-    sceneNameEn: 'Arcane Backlash (Fail-Forward)',
-    sceneNameTh: 'คลื่นสะท้อนกลับ (ผ่านโดยมีเงื่อนไข)',
-    speakerEn: 'Dungeon Master',
-    speakerTh: 'ผู้ดำเนินเรื่องราว',
-    speakerPortrait: '⚡',
-    narrationEn: 'Your attunement wobbles! A burst of ozone and blue lightning arcs across your chest. The surge drains 10 MP and shocks your party for 8 damage, but the chaotic overload shatters the central locking crystal, forcing the doors ajar!',
-    narrationTh: 'การควบคุมคลื่นเวทของคุณคลาดเคลื่อนเล็กน้อย! สายฟ้าเอเธอร์สีครามฟาดเปรี้ยงใส่แผงอก สูบมานาไป 10 MP และสร้างความเสียหาย 8 แต้ม ทว่าพลังระเบิดที่ล้นทะลักได้ทำให้ผลึกสลักแตกกระจาย และผลักประตูให้เปิดอ้าออก!',
-    background: 'night_dungeon',
-    weather: 'aether_sparks',
-    bgmMood: 'tension',
-    onEnter: (state) => ({
-      player: {
-        ...state.player,
-        hp: Math.max(1, state.player.hp - 8),
-        mp: Math.max(0, state.player.mp - 10)
-      }
-    }),
-    choices: [
-      {
-        id: 'c_enter_core_chamber_backlash',
-        textEn: 'Shake off the shock and slip through the cracked doors',
-        textTh: 'สะบัดความชาออกจากตัวแล้วแทรกตัวผ่านประตูเข้าไป',
-        type: 'narrative',
-        nextNodeId: 'broken_seal_chamber_core'
-      }
-    ]
-  },
 
-  'broken_seal_rogue_success': {
-    id: 'broken_seal_rogue_success',
-    act: 2,
-    chapter: 1,
-    sceneNameEn: 'Master Locksmith Bypass',
-    sceneNameTh: 'ฝีมือสะเดาะกลอนชั้นครู',
-    speakerEn: 'Dungeon Master',
-    speakerTh: 'ผู้ดำเนินเรื่องราว',
-    speakerPortrait: '🗝️',
-    narrationEn: 'Click... click... clack! With surgeon-like precision, your picks coax the three dwarven tumblers into alignment. Not a single ward triggers as the heavy counterweights swing the portal wide open.',
-    narrationTh: 'คลิก... คลิก... แก๊ก! ด้วยความประณีตระดับมืออาชีพ เหล็กสะเดาะของคุณเลื่อนสลักคนแคระทั้งสามชั้นลงล็อกโดยสมบูรณ์ ไม่มีกับดักหรือสัญญาณเตือนใดถูกกระตุ้น ประตูเปิดกว้างอย่างราบรื่น',
-    background: 'night_dungeon',
-    weather: 'clear',
-    bgmMood: 'victory',
-    choices: [
-      {
-        id: 'c_enter_core_chamber_rogue',
-        textEn: 'Slip into the Core Chamber unseen',
-        textTh: 'ลอบเร้นเข้าสู่ห้องแกนกลางอย่างเงียบกริบ',
-        type: 'narrative',
-        nextNodeId: 'broken_seal_chamber_core'
-      }
-    ]
-  },
 
-  'broken_seal_rogue_fail_forward': {
-    id: 'broken_seal_rogue_fail_forward',
-    act: 2,
-    chapter: 1,
-    sceneNameEn: 'Broken Pick & Alarm (Fail-Forward)',
-    sceneNameTh: 'เหล็กสะเดาะหักและสัญญาณเตือนภัย',
-    speakerEn: 'Dungeon Master',
-    speakerTh: 'ผู้ดำเนินเรื่องราว',
-    speakerPortrait: '🚨',
-    narrationEn: 'SNAP! The final tungsten pick snaps inside the lock housing. You frantically jam a crowbar into the seam, wrenching the bolt free (-15 Gold worth of ruined tools). An iron siren clangs through the corridors, but the entrance is breached!',
-    narrationTh: 'เป๊าะ! เหล็กสะเดาะหักคาอยู่ในรูกลอน คุณตัดสินใจใช้ชะแลงงัดกระแทกจนสลักหลุดออก (สูญเสียอุปกรณ์มูลค่า 15G) แม้เสียงไซเรนโลหะจะดังลั่นก้องทางเดิน แต่ประตูก็ถูกเปิดออกแล้ว!',
-    background: 'night_dungeon',
-    weather: 'darkness',
-    bgmMood: 'tension',
-    onEnter: (state) => ({
-      player: {
-        ...state.player,
-        gold: Math.max(0, state.player.gold - 15)
-      },
-      storyFlags: { ...state.storyFlags, vaultAlarmRaised: true }
-    }),
-    choices: [
-      {
-        id: 'c_enter_core_chamber_alarm',
-        textEn: 'Hurry through before automated sentries converge',
-        textTh: 'รีบเข้าไปข้างในก่อนที่องครักษ์กลไกจะมารวมตัว',
-        type: 'narrative',
-        nextNodeId: 'broken_seal_chamber_core'
-      }
-    ]
-  },
 
-  'broken_seal_cleric_success': {
-    id: 'broken_seal_cleric_success',
-    act: 2,
-    chapter: 1,
-    sceneNameEn: 'Sacred Purification',
-    sceneNameTh: 'การชำระล้างศักดิ์สิทธิ์',
-    speakerEn: 'Dungeon Master',
-    speakerTh: 'ผู้ดำเนินเรื่องราว',
-    speakerPortrait: '✨',
-    narrationEn: 'Radiant golden warmth pours from your holy symbol. The void corruption hisses, vaporizing into white steam. Blessed glyphs flare on the archway, welcoming your righteous party inside.',
-    narrationTh: 'ไออุ่นสีทองเปล่งประกายจากสัญลักษณ์ศักดิ์สิทธิ์ของคุณ เมือกทมิฬส่งเสียงฟู่และระเหยกลายเป็นไอขาว อักขระที่ได้รับการอวยพรสว่างวาบเชื้อเชิญปาร์ตี้ของคุณเข้าสู่ภายใน',
-    background: 'night_dungeon',
-    weather: 'clear',
-    bgmMood: 'peaceful',
-    choices: [
-      {
-        id: 'c_enter_core_chamber_cleric',
-        textEn: 'Enter the sanctified Core Chamber',
-        textTh: 'ก้าวเข้าสู่ห้องแกนกลางที่ได้รับการชำระล้าง',
-        type: 'narrative',
-        nextNodeId: 'broken_seal_chamber_core'
-      }
-    ]
-  },
 
-  'broken_seal_cleric_fail_forward': {
-    id: 'broken_seal_cleric_fail_forward',
-    act: 2,
-    chapter: 1,
-    sceneNameEn: 'Purifying Trial (Fail-Forward)',
-    sceneNameTh: 'บททดสอบแห่งการชำระล้าง',
-    speakerEn: 'Dungeon Master',
-    speakerTh: 'ผู้ดำเนินเรื่องราว',
-    speakerPortrait: '🕯️',
-    narrationEn: 'The corruption resists your prayers, unleashing a stinging miasma before disintegrating. You suffer 6 necrotic burn damage, but the hinges yield and the doors part.',
-    narrationTh: 'ความมืดพยายามขัดขืนบทสวด พ่นละอองพิษเฉียบพลันใส่คุณทำให้เสียเลือด 6 HP ก่อนจะสลายตัวไป ประตูหินคลายตัวและเปิดออกให้ผ่านไปได้',
-    background: 'night_dungeon',
-    weather: 'mist',
-    bgmMood: 'tension',
-    onEnter: (state) => ({
-      player: { ...state.player, hp: Math.max(1, state.player.hp - 6) }
-    }),
-    choices: [
-      {
-        id: 'c_enter_core_chamber_cleric_ff',
-        textEn: 'Press on into the chamber',
-        textTh: 'ก้าวเดินต่อเข้าสู่ห้องแกนกลาง',
-        type: 'narrative',
-        nextNodeId: 'broken_seal_chamber_core'
-      }
-    ]
-  },
 
-  'broken_seal_fighter_success': {
-    id: 'broken_seal_fighter_success',
-    act: 2,
-    chapter: 1,
-    sceneNameEn: 'Vanguard Breach',
-    sceneNameTh: 'การบุกทะลวงของแถวหน้า',
-    speakerEn: 'Dungeon Master',
-    speakerTh: 'ผู้ดำเนินเรื่องราว',
-    speakerPortrait: '🛡️',
-    narrationEn: 'With a roar of martial discipline, you smash your steel bulwark against the weakened hinge pins. Stone dust showers down as the heavy portal groans and falls back with a resounding crash!',
-    narrationTh: 'ด้วยเสียงคำรามแห่งระเบียบวินัยนักรบ คุณกระแทกโล่เหล็กกล้าเข้าใส่สลักบานพับที่ผุกร่อน เศษหินร่วงกราวขณะที่ประตูยักษ์เปิดอ้าออกด้วยเสียงดังกึกก้อง!',
-    background: 'night_dungeon',
-    weather: 'clear',
-    bgmMood: 'victory',
-    choices: [
-      {
-        id: 'c_enter_core_chamber_fighter',
-        textEn: 'March through the shattered portal',
-        textTh: 'เดินทัพผ่านซากประตูเข้าไป',
-        type: 'narrative',
-        nextNodeId: 'broken_seal_chamber_core'
-      }
-    ]
-  },
 
-  'broken_seal_fighter_fail_forward': {
-    id: 'broken_seal_fighter_fail_forward',
-    act: 2,
-    chapter: 1,
-    sceneNameEn: 'Dented Bulwark (Fail-Forward)',
-    sceneNameTh: 'โล่บุบจากการปะทะ (ผ่านโดยมีเงื่อนไข)',
-    speakerEn: 'Dungeon Master',
-    speakerTh: 'ผู้ดำเนินเรื่องราว',
-    speakerPortrait: '🔨',
-    narrationEn: 'The impact jars your shoulders and leaves a deep dent in your shield rim (-1 AC until your next camp rest). But your raw persistence pays off: the rusted bolts buckle and the gates break open.',
-    narrationTh: 'แรงปะทะสะเทือนไปถึงหัวไหล่และทำให้ขอบโล่ของคุณบุบลง (-1 AC จนกว่าจะได้พักแรม) แต่ความมุ่งมั่นของคุณสัมฤทธิ์ผล สลักขึ้นสนิมหักสะบั้นและประตูเปิดออก',
-    background: 'night_dungeon',
-    weather: 'clear',
-    bgmMood: 'tension',
-    choices: [
-      {
-        id: 'c_enter_core_chamber_fig_ff',
-        textEn: 'Catch your breath and advance into the core',
-        textTh: 'สูดหายใจลึกแล้วเดินหน้าเข้าสู่ห้องแกนกลาง',
-        type: 'narrative',
-        nextNodeId: 'broken_seal_chamber_core'
-      }
-    ]
-  },
 
-  'broken_seal_syndicate_success': {
-    id: 'broken_seal_syndicate_success',
-    act: 2,
-    chapter: 1,
-    sceneNameEn: 'Syndicate Contraband Bypass',
-    sceneNameTh: 'ช่องทางลับของสมาคมเงามืด',
-    speakerEn: 'Dungeon Master',
-    speakerTh: 'ผู้ดำเนินเรื่องราว',
-    speakerPortrait: '🗝️',
-    narrationEn: 'You produce the black iron key stamped with the Baron’s signet and insert it into a disguised drainage grate. A hidden stone counterweight shifts, revealing a dry maintenance tunnel that leads directly behind the reinforced vault doors!',
-    narrationTh: 'คุณหยิบกุญแจเหล็กดำประทับตราของบารอนเสียบเข้ากับช่องตะแกรงระบายน้ำที่พรางตัวไว้ กลไกถ่วงน้ำหนักทำงาน เผยอุโมงค์บำรุงรักษาแห้งที่พาปาร์ตี้อ้อมผ่านประตูนิมิตเข้าสู่ห้องแกนกลางโดยตรง!',
-    background: 'night_dungeon',
-    weather: 'clear',
-    bgmMood: 'mystery',
-    choices: [
-      {
-        id: 'c_enter_core_chamber_syn',
-        textEn: 'Emerge inside the Core Chamber via the secret sluice',
-        textTh: 'ก้าวออกจากอุโมงค์ลับเข้าสู่ห้องแกนกลาง',
-        type: 'narrative',
-        nextNodeId: 'broken_seal_chamber_core'
-      }
-    ]
-  },
 
-  'broken_seal_scholar_success': {
-    id: 'broken_seal_scholar_success',
-    act: 2,
-    chapter: 1,
-    sceneNameEn: 'Words of the First Archons',
-    sceneNameTh: 'วจนะแห่งปฐมอัครมหาจารย์',
-    speakerEn: 'Dungeon Master',
-    speakerTh: 'ผู้ดำเนินเรื่องราว',
-    speakerPortrait: '📜',
-    narrationEn: 'You trace the ancient draconic phonetic runes carved on the lintel: "Aeth-Vaelon Cor-Kalis". As you speak the phrase aloud, the crystalline network chimes in recognition, disarming every trap and sliding open the gates.',
-    narrationTh: 'คุณลูบไล้อักขระมังกรโบราณบนกรอบประตู: "เอธ-วาเอลอน คอร์-คาลิส" เมื่อคุณเปล่งเสียงวจนะนี้อย่างถูกต้อง โครงข่ายคริสตัลตอบรับทันที กับดักทั้งหมดถูกปลด และประตูเลื่อนเปิดอย่างสง่างาม',
-    background: 'night_dungeon',
-    weather: 'clear',
-    bgmMood: 'peaceful',
-    choices: [
-      {
-        id: 'c_enter_core_chamber_scholar',
-        textEn: 'Step gracefully into the Nexus Chamber',
-        textTh: 'ก้าวเข้าสู่ห้องเน็กซัสอย่างสง่างาม',
-        type: 'narrative',
-        nextNodeId: 'broken_seal_chamber_core'
-      }
-    ]
-  },
 
   'broken_seal_chamber_core': {
     id: 'broken_seal_chamber_core',
     act: 2,
     chapter: 1,
-    sceneNameEn: 'The Broken Nexus Core',
-    sceneNameTh: 'แกนกลางเน็กซัสที่แตกร้าว',
+    sceneNameEn: 'The Vein of Light',
+    sceneNameTh: 'เส้นเลือดแห่งแสง',
     speakerEn: 'Dungeon Master',
     speakerTh: 'ผู้ดำเนินเรื่องราว',
     speakerPortrait: '🔮',
-    narrationEn: 'You stand in a vast domed chamber. At the center levitates the Great Aether Seal—a spinning gyro of sapphire crystal rings fractured by creeping fissures. Raw celestial magic floods the room, awaiting calibration.\n\nThree distinct fates lie in the party’s hands:',
-    narrationTh: 'คุณยืนอยู่ใจกลางห้องโถงทรงโดมอันโอ่อ่า ตรงกลางมีมหาผนึกเอเธอร์ลอยเคว้งอยู่—วงแหวนผลึกแซฟไฟร์สามชั้นที่กำลังหมุนวนแต่มีรอยแตกร้าวลึก พลังงานเวทมนตร์สวรรค์อันบริสุทธิ์ไหลทะลักออกมา รอคอยการปรับสมดุล\n\nการตัดสินใจขั้นสูงสุดตกอยู่ในมือปาร์ตี้ของคุณ:',
+    narrationEn: 'Three rings of crystal turn around a bright thread that comes up out of the floor and goes down into it again. It is not a machine. It is a vein. Something very large and a long way off is bleeding light through it.\n\nOne of the rings has cracked. You can feel the pull from here: always south, and always down.',
+    narrationTh: 'วงแหวนผลึกสามวงหมุนรอบเส้นแสงเส้นหนึ่ง มันโผล่ขึ้นมาจากพื้นแล้วมุดกลับลงไป นี่ไม่ใช่เครื่องจักร มันคือเส้นเลือด บางสิ่งที่ใหญ่มากและอยู่ไกลออกไปกำลังเสียเลือดเป็นแสงอยู่ตรงนี้\n\nวงแหวนวงหนึ่งแตกแล้ว คุณรู้สึกได้ถึงแรงดึง ลงใต้เสมอ และลึกลงไปเสมอ',
     background: 'crystal_grove',
     weather: 'aether_sparks',
     bgmMood: 'tension',
     choices: [
       {
         id: 'c_seal_decision_guild',
-        textEn: '[Adventurers Guild] Dedicate the repaired Seal to Guild Protection (+30 Guild, -15 Outlaws, Sunforged Weapon)',
-        textTh: '[กิลด์นักผจญภัย] มอบสิทธิ์การดูแลผนึกให้กิลด์นักผจญภัย (+30 กิลด์, -15 โจร, ปลดล็อกอาวุธสุริยัน)',
+        textEn: 'Mend the ring, and let the Guild stand guard over it',
+        textTh: 'ซ่อมวงแหวน แล้วให้กิลด์มาเฝ้า',
         type: 'narrative',
         nextNodeId: 'broken_seal_resolve_guild'
       },
       {
         id: 'c_seal_decision_syndicate',
-        textEn: '[Black Hollow Syndicate] Sell a siphon conduit to the Syndicate (+35 Outlaws, -20 Guild, 250 Gold, Eclipse Dagger)',
-        textTh: '[สมาคมเงามืด] แอบต่อท่อถ่ายเทพลังงานขายให้สมาคมเงามืด (+35 โจร, -20 กิลด์, 250G, กริชคราส)',
+        textEn: 'Let the Syndicate put a tap on it, for a price',
+        textTh: 'ให้สมาคมเงามืดต่อก๊อก แลกกับเงินก้อนใหญ่',
         type: 'narrative',
         nextNodeId: 'broken_seal_resolve_syndicate'
       },
       {
         id: 'c_seal_decision_village',
-        textEn: '[Eldermoor Villagers] Channel the purified font to warm Eldermoor forever (+35 Village, +25 Aether Resonance)',
-        textTh: '[ชาวบ้านเอลเดอร์มัวร์] น้อมนำพลังงานบริสุทธิ์ไปหล่อเลี้ยงและปกป้องหมู่บ้าน (+35 หมู่บ้าน, +25 พลังเอเธอร์)',
+        textEn: 'Lead the light into the village',
+        textTh: 'ต่อแสงเข้าไปใช้ในหมู่บ้าน',
         type: 'narrative',
         nextNodeId: 'broken_seal_resolve_village'
       }
@@ -2762,13 +2155,13 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     id: 'broken_seal_resolve_guild',
     act: 2,
     chapter: 1,
-    sceneNameEn: 'The Wardens of the Citadel',
-    sceneNameTh: 'ผู้พิทักษ์แห่งปราการ',
+    sceneNameEn: 'A Bandage',
+    sceneNameTh: 'ผ้าพันแผล',
     speakerEn: 'Guildmaster Valdis',
     speakerTh: 'กิลด์มาสเตอร์วัลดิส',
     speakerPortrait: '🛡️',
-    narrationEn: '"An exemplary victory for the realm!" Valdis proclaims as guild engineers anchor heavy brass stabilizers onto the seal. "The Adventurers Guild officially names your party Champions of the Seal. Elite gear is now unlocked in the Guild Armory!"',
-    narrationTh: '"ชัยชนะอันเป็นแบบอย่างแก่ปวงชน!" วัลดิสประกาศก้องขณะที่วิศวกรของกิลด์ติดตั้งเสาค้ำยันทัศนูปกรณ์เข้ากับผนึก "กิลด์นักผจญภัยขอแต่งตั้งปาร์ตี้ของท่านเป็นวีรบุรุษแห่งมหาผนึก คลังสรรพาวุธระดับสูงเปิดให้ท่านใช้งานได้ทันที!"',
+    narrationEn: 'Valdis\'s engineers put iron around the crack, and two bored knights in front of the iron. The leak becomes a drip.\n\n"I do not know what we are bandaging," she says, and pays you. "But things that bleed usually belong to somebody."',
+    narrationTh: 'วิศวกรของวัลดิสเอาเหล็กมารัดรอยแตก แล้วเอาอัศวินหน้าเบื่อสองคนมายืนหน้าเหล็กอีกที แสงที่รั่วเหลือแค่หยดๆ\n\n"ข้าไม่รู้หรอกว่าเรากำลังพันแผลให้อะไร" เธอว่าขณะจ่ายเงินให้คุณ "แต่สิ่งที่มีเลือดออก มักจะเป็นของใครสักคน"',
     background: 'eldermoor_village',
     weather: 'clear',
     bgmMood: 'victory',
@@ -2781,11 +2174,12 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
           currentStage: 3,
           chosenBranch: 'Adventurers Guild Custody',
           outcome: 'triumph',
-          consequenceEn: 'Guild fortified the seal and stationed knights. Guild armory unlocked, but Syndicate holds a grudge.',
-          consequenceTh: 'กิลด์ตั้งกองกำลังปกป้องผนึก คลังอาวุธกิลด์เปิดเต็มรูปแบบ แต่สมาคมเงามืดไม่พอใจ'
+          consequenceEn: 'Two bored knights are guarding a bandage.',
+          consequenceTh: 'อัศวินหน้าเบื่อสองคนกำลังเฝ้าผ้าพันแผล'
         };
       }
       return {
+        storyFlags: { ...state.storyFlags, sealGuild: true },
         quests: updatedQuests,
         reputation: {
           ...state.reputation,
@@ -2798,8 +2192,8 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     choices: [
       {
         id: 'c_seal_guild_back_hub',
-        textEn: 'Return to the Guild Outpost as celebrated champions',
-        textTh: 'กลับสู่ที่ทำการกิลด์ในฐานะแชมเปียนผู้ยิ่งใหญ่',
+        textEn: 'Back to the toll house',
+        textTh: 'กลับไปที่ทำการกิลด์',
         type: 'narrative',
         nextNodeId: 'guild_outpost_arrival'
       }
@@ -2810,13 +2204,13 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     id: 'broken_seal_resolve_syndicate',
     act: 2,
     chapter: 1,
-    sceneNameEn: 'Black Market Conduit',
-    sceneNameTh: 'ช่องทางส่งกำลังตลาดมืด',
+    sceneNameEn: 'The Tap',
+    sceneNameTh: 'ก๊อก',
     speakerEn: 'The Whispering Baron',
     speakerTh: 'บารอนผู้กระซิบ',
     speakerPortrait: '🗡️',
-    narrationEn: '"Exquisite pragmatism," the Baron whispers as rogue artificers tap an invisible conduit to the subterranean grid. "The Syndicate now controls the purest power market on the continent. Enjoy your riches—and access to our contraband armory!"',
-    narrationTh: '"ความเฉียบแหลมที่ยอดเยี่ยม" บารอนกระซิบขณะที่ช่างกลนอกกฎหมายต่อท่อส่งพลังงานลับเข้าสู่โครงข่ายใต้ดิน "บัดนี้สมาคมเป็นผู้กุมตลาดพลังงานบริสุทธิ์ที่สุดในทวีป ขอให้ท่านเพลิดเพลินกับทรัพย์สิน—และคลังสินค้าเถื่อนของเรา!"',
+    narrationEn: 'By midnight there is a brass tap on the crack and a queue of men with crates. "A thing of beauty," whispers the Baron, watching the tubes fill. "There is always a gentleman somewhere who will take every drop."\n\nYour share is very large. The light coming out is a little paler than it was this morning.',
+    narrationTh: 'พอเที่ยงคืนก็มีก๊อกทองเหลืองติดอยู่ตรงรอยแตก และมีคนหิ้วลังมาต่อแถว "งดงามจริงๆ" บารอนกระซิบขณะมองหลอดแก้วเต็มทีละหลอด "มีสุภาพบุรุษสักคนรับซื้อทุกหยดเสมอ"\n\nส่วนแบ่งของคุณก้อนใหญ่มาก แสงที่ไหลออกมาซีดกว่าเมื่อเช้าเล็กน้อย',
     background: 'tavern_warm',
     weather: 'clear',
     bgmMood: 'mystery',
@@ -2829,11 +2223,12 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
           currentStage: 3,
           chosenBranch: 'Black Hollow Syndicate Siphon',
           outcome: 'compromised',
-          consequenceEn: 'Syndicate established black market aether pipeline (+35 Outlaws Rep, 250 Gold). Guild relations strained.',
-          consequenceTh: 'สมาคมเงามืดควบคุมท่อส่งพลังงานตลาดมืด (+35 โจร, 250G) ความสัมพันธ์กับกิลด์ตึงเครียด'
+          consequenceEn: 'There is a tap on the wound now, and a queue.',
+          consequenceTh: 'ตอนนี้มีก๊อกติดอยู่บนแผล และมีคนมาต่อแถว'
         };
       }
       return {
+        storyFlags: { ...state.storyFlags, sealSyndicate: true },
         quests: updatedQuests,
         reputation: {
           ...state.reputation,
@@ -2846,8 +2241,8 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     choices: [
       {
         id: 'c_seal_syndicate_back_hub',
-        textEn: 'Return to the village tavern with your spoils',
-        textTh: 'กลับสู่โรงเตี๊ยมหมู่บ้านพร้อมทรัพย์สินและของตอบแทน',
+        textEn: 'Take your share home',
+        textTh: 'รับส่วนแบ่งแล้วกลับหมู่บ้าน',
         type: 'narrative',
         nextNodeId: 'village_hub'
       }
@@ -2858,13 +2253,13 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     id: 'broken_seal_resolve_village',
     act: 2,
     chapter: 1,
-    sceneNameEn: 'The Font of Renewal',
-    sceneNameTh: 'ตาน้ำพุแห่งการฟื้นฟู',
+    sceneNameEn: 'The Blue Fountain',
+    sceneNameTh: 'น้ำพุสีคราม',
     speakerEn: 'Elder Oakhaven',
     speakerTh: 'ผู้เฒ่าโอ๊คฮาเวน',
     speakerPortrait: '🌿',
-    narrationEn: 'A warm cerulean glow radiates across the valley. Crops bloom overnight, hearths blaze with gentle warmth, and the weeping mist permanently disperses from Eldermoor. Elder Oakhaven clasps your hands in tears of boundless joy.\n\n"You did not hoard this power for war or greed. You gave life back to the land. Eldermoor will sing your names for generations!"',
-    narrationTh: 'ไออุ่นสีครามแผ่ซ่านไปทั่วหุบเขา พืชผลในไร่เบ่งบานชั่วข้ามคืน เตาผิงในบ้านทุกหลังสว่างไสวด้วยความอบอุ่น และหมอกพิษสลายไปจากเอลเดอร์มัวร์ตลอดกาล ผู้เฒ่าโอ๊คฮาเวนกุมมือคุณด้วยน้ำตาแห่งความสุขล้นพ้น\n\n"พวกท่านมิได้กักตุนพลังนี้เพื่อสงครามหรือความโลภ แต่ได้คืนชีวิตให้แก่แผ่นดิน ชาวเอลเดอร์มัวร์จะขับขานชื่อของพวกท่านสืบไปชั่วลูกชั่วหลาน!"',
+    narrationEn: 'They build a small fountain for it on the street behind the chapel. It gives light all night, and it is warm, and the beans beside it come up in a week. Children sit around it to do their sums.\n\nElder Oakhaven stands and looks at the fountain for a long time. "You mean well," he says at last. He does not drink from it.',
+    narrationTh: 'พวกเขาสร้างน้ำพุเล็กๆ ให้มันบนถนนหลังโบสถ์ มันส่องสว่างทั้งคืน มันอุ่น และถั่วที่ปลูกข้างๆ งอกภายในสัปดาห์เดียว เด็กๆ มานั่งทำการบ้านล้อมมัน\n\nผู้เฒ่าโอ๊คฮาเวนยืนมองน้ำพุอยู่นาน "ท่านหวังดี" ในที่สุดเขาก็พูด แต่เขาไม่ดื่มน้ำจากมัน',
     background: 'eldermoor_village',
     weather: 'clear',
     bgmMood: 'victory',
@@ -2877,11 +2272,12 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
           currentStage: 3,
           chosenBranch: 'Dedicated to Eldermoor Commons',
           outcome: 'triumph',
-          consequenceEn: 'Eldermoor Village transformed into a prosperous haven (+35 Village Rep, +25 Aether Resonance).',
-          consequenceTh: 'เอลเดอร์มัวร์กลายเป็นเมืองที่รุ่งเรืองและปลอดภัย (+35 ชื่อเสียงหมู่บ้าน, +25 พลังเอเธอร์)'
+          consequenceEn: 'The village has a fountain that glows. The Elder does not drink from it.',
+          consequenceTh: 'หมู่บ้านมีน้ำพุที่เรืองแสงได้ ผู้เฒ่าไม่ดื่มน้ำจากมัน'
         };
       }
       return {
+        storyFlags: { ...state.storyFlags, sealVillage: true },
         quests: updatedQuests,
         reputation: {
           ...state.reputation,
@@ -2893,8 +2289,8 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
     choices: [
       {
         id: 'c_seal_village_back_hub',
-        textEn: 'Celebrate with the grateful villagers in the square',
-        textTh: 'ร่วมเฉลิมฉลองกับชาวบ้านที่ลานกลางหมู่บ้าน',
+        textEn: 'Sit by the fountain for a while',
+        textTh: 'นั่งเล่นข้างน้ำพุสักพัก',
         type: 'narrative',
         nextNodeId: 'village_hub'
       }
@@ -2902,3 +2298,15 @@ export const STORY_GRAPH: Record<string, StoryNode> = {
   }
 };
 
+
+/** The whole story: base scenes, plus the results, routes and callbacks layered on top. */
+export const STORY_GRAPH: Record<string, StoryNode> = Object.fromEntries(
+  [...Object.values(BASE_SCENES), ...ORIGIN_SCENES, ...NEW_SCENES, ...CHAPTER_SCENES, ...FINALE_SCENES, ...PAST_SCENES, ...MEET_SCENES, ...AGAIN_SCENES, ...QUEST_SCENES].map(node => {
+    const base = node.choices.filter(c => !REPLACED_CHOICES.has(c.id)).map(c => ({ ...c, ...CHOICE_RESULTS[c.id] }));
+    const extra = [...(EXTRA_CHOICES[node.id] || []), ...(CHAPTER_CHOICES[node.id] || []), ...(ORIGIN_CHOICES[node.id] || []), ...(PAST_CHOICES[node.id] || [])];
+    // In the hub the main story goes first; elsewhere new options follow the original ones.
+    const choices = node.id === 'village_hub' ? [...extra, ...base] : [...base, ...extra];
+    const scene = { ...node, ...SCENE_CHANGES[node.id], choices };
+    return [node.id, ORIGIN_ECHOES[node.id] ? { ...scene, echoes: [...ORIGIN_ECHOES[node.id], ...(scene.echoes || [])] } : scene];
+  })
+);

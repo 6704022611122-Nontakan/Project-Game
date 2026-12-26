@@ -1,332 +1,122 @@
 import React, { useState } from 'react';
-import { PlayerStats, Language } from '../types/game';
-import { CLASS_SKILL_TREES, SkillTreeNode } from '../data/skillTrees';
+import { Language, PlayerStats } from '../types/game';
+import { CLASS_SKILL_TREES, SkillTreeNode, knownSkillIds } from '../data/skillTrees';
+import { BRANCH_NAMES, PASSIVE_POWERS, SPECIALISATIONS } from '../data/skillTreesExtra';
+import { STATUS_NAMES } from '../engine/combatEngine';
+import { describePower } from '../engine/powers';
+import { skillCost } from '../engine/rules';
 import { soundManager } from '../audio/audioManager';
-import { X, Sparkles, Check, Lock, ChevronRight, Zap, ArrowUpCircle } from 'lucide-react';
-import { handleModalWheel } from '../utils/scrollHelper';
 
 interface SkillTreeModalProps {
   player: PlayerStats;
   language: Language;
   onUnlockSkill: (node: SkillTreeNode) => void;
   onUpgradeSkill: (node: SkillTreeNode) => void;
+  onSpecialise: (id: string) => void;
   onClose: () => void;
 }
 
-export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
-  player,
-  language,
-  onUnlockSkill,
-  onUpgradeSkill,
-  onClose
-}) => {
-  const isTh = language === 'th';
-  const treeNodes: SkillTreeNode[] = CLASS_SKILL_TREES[player.classId] || CLASS_SKILL_TREES.fighter;
+const TARGET: Record<string, [string, string]> = {
+  single_enemy: ['One enemy', 'ศัตรูหนึ่งตัว'], all_enemies: ['Every enemy', 'ศัตรูทุกตัว'], self: ['Whoever is hurt worst', 'คนที่เจ็บหนักที่สุด'], single_ally: ['Whoever is hurt worst', 'คนที่เจ็บหนักที่สุด'], all_allies: ['The whole party', 'ทั้งปาร์ตี้']
+};
 
-  // Group by branch
-  const branches = Array.from(new Set(treeNodes.map(n => n.branch)));
-  const [selectedBranch, setSelectedBranch] = useState<string>(branches[0] || '');
-  const [selectedSkillId, setSelectedSkillId] = useState<string>(treeNodes[0]?.id || '');
-
-  const availableSkillPoints = player.skillPoints ?? 1;
-  const learnedIds = player.learnedSkillIds || treeNodes.filter(n => n.tier === 1 && n.requiredLevel === 1).map(n => n.id);
-  const skillRanks = player.skillRanks || {};
-
-  const currentSkillNode = treeNodes.find(n => n.id === selectedSkillId) || treeNodes[0];
-
-  const branchNodes = treeNodes.filter(n => n.branch === selectedBranch);
-
-  const isLearned = (nodeId: string) => learnedIds.includes(nodeId);
-  const getRank = (nodeId: string) => skillRanks[nodeId] || 1;
-
-  const canUnlock = (node: SkillTreeNode) => {
-    if (isLearned(node.id)) return false;
-    if (player.level < node.requiredLevel) return false;
-    if (availableSkillPoints < node.skillPointCost) return false;
-    if (node.prerequisiteSkillId && !isLearned(node.prerequisiteSkillId)) return false;
-    return true;
+export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({ player, language, onUnlockSkill, onUpgradeSkill, onSpecialise, onClose }) => {
+  const th = language === 'th', k = th ? 1 : 0;
+  const tree = CLASS_SKILL_TREES[player.classId] || [];
+  const known = knownSkillIds(player), points = player.skillPoints ?? 0;
+  const branches = [...new Set(tree.map(n => n.branch))];
+  const [chosenId, setChosenId] = useState(tree[0]?.id || '');
+  const [confirmPath, setConfirmPath] = useState('');
+  const node = tree.find(n => n.id === chosenId) || tree[0];
+  const name = (n: { nameFallbackEn: string; nameFallbackTh: string }) => (th ? n.nameFallbackTh : n.nameFallbackEn).replace(/\s*\([^)]*\)/, '');
+  const rank = (id: string) => (known.includes(id) ? player.skillRanks?.[id] || 1 : 0);
+  const blocker = (n: SkillTreeNode): string | null => {
+    if (rank(n.id) >= n.maxRank) return th ? 'ขั้นสูงสุดแล้ว' : 'Highest rank';
+    if (rank(n.id) === 0 && player.level < n.requiredLevel) return th ? `ต้องเลเวล ${n.requiredLevel}` : `Needs level ${n.requiredLevel}`;
+    if (rank(n.id) === 0 && n.prerequisiteSkillId && !known.includes(n.prerequisiteSkillId)) {
+      const pre = tree.find(x => x.id === n.prerequisiteSkillId);
+      return th ? `ต้องเรียน${pre ? name(pre) : ''}ก่อน` : `Learn ${pre ? name(pre) : ''} first`;
+    }
+    const cost = rank(n.id) ? 1 : n.skillPointCost;
+    return points < cost ? (th ? `ต้องใช้ ${cost} แต้ม` : `Needs ${cost} point(s)`) : null;
   };
+  const paths = SPECIALISATIONS.filter(s => s.classId === player.classId);
+  const mine = paths.find(s => s.id === player.specialisationId);
+  const status = (type?: string) => (type ? STATUS_NAMES[type as keyof typeof STATUS_NAMES]?.[th ? 'th' : 'en'] || type : '');
 
-  const canUpgrade = (node: SkillTreeNode) => {
-    if (!isLearned(node.id)) return false;
-    const rank = getRank(node.id);
-    if (rank >= node.maxRank) return false;
-    if (availableSkillPoints < 1) return false;
-    return true;
+  const facts = (n: SkillTreeNode): string[] => {
+    const r = Math.max(1, rank(n.id));
+    if (n.passive) return describePower(PASSIVE_POWERS[n.id], language).map(l => `${l}${n.maxRank > 1 ? (th ? ' ต่อขั้น' : ' per rank') : ''}`);
+    const out = [`${TARGET[n.targetType][k]} • ${skillCost(player, n)} MP`];
+    if (n.baseDamageMultiplier) out.push(`${th ? 'ดาเมจ' : 'Damage'} x${(n.baseDamageMultiplier + (r - 1) * (n.damageMultiplierPerRank || 0)).toFixed(2).replace(/0$/, '')}${n.hits ? (th ? ` จำนวน ${n.hits} ครั้ง` : `, ${n.hits} times`) : ''}`);
+    if (n.healAmount) out.push(`${th ? 'รักษา' : 'Heals'} ${n.healAmount + (r - 1) * (n.healPerRank || 0)} HP`);
+    if (n.inflictsStatus) out.push(`${th ? 'ทำให้ติด' : 'Causes: '}${status(n.inflictsStatus)}`);
+    if (n.comboOn) out.push(`+${n.comboOn.pct}% ${th ? 'ใส่ศัตรูที่ติด' : 'against: '}${n.comboOn.status.map(status).join(', ')}`);
+    if (n.finisher) out.push(th ? `+${n.finisher}% เมื่อ HP ต่ำกว่า 1 ใน 3` : `+${n.finisher}% below a third HP`);
+    if (n.drain) out.push(th ? `ดูดกลับ ${n.drain}% เป็น HP` : `Returns ${n.drain}% as HP`);
+    if (n.cleanse) out.push(th ? 'ล้างสถานะผิดปกติ' : 'Clears bad conditions');
+    return out;
   };
 
   return (
-    <div 
-      onWheel={handleModalWheel}
-      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-6 bg-black/85 backdrop-blur-sm animate-fade-in overflow-y-auto"
-    >
-      <div className="w-full max-w-4xl pixel-box-wood p-4 sm:p-7 relative flex flex-col gap-3 sm:gap-4 max-h-[92vh] overflow-hidden border-4 border-[#120803] shadow-2xl my-auto">
-        {/* Rivets */}
-        <div className="pixel-rivet absolute top-2 left-2" />
-        <div className="pixel-rivet absolute top-2 right-2" />
-        <div className="pixel-rivet absolute bottom-2 left-2" />
-        <div className="pixel-rivet absolute bottom-2 right-2" />
-
-        {/* Modal Top Bar */}
-        <div className="flex items-center justify-between border-b-2 border-[#452814] pb-3 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 bg-[#140b06] border-2 border-amber-600 flex items-center justify-center text-3xl shadow-inner">
-              ⚡
-            </div>
-            <div>
-              <span className="font-pixel text-[10px] text-amber-400 font-bold uppercase tracking-widest block">
-                ✦ {isTh ? 'สายพัฒนาทักษะและความสามารถเฉพาะทาง' : 'SKILL TREE & TALENT SPECIALIZATION'} ✦
-              </span>
-              <h2 className="text-xl sm:text-2xl font-black text-amber-100 font-['Cinzel',serif] tracking-wider drop-shadow-[0_2px_0_#000]">
-                {isTh ? `ผังทักษะอาชีพ: ${player.classId.toUpperCase()}` : `${player.classId.toUpperCase()} SKILL TREE`}
-              </h2>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3">
-            {/* Available Skill Points Badge */}
-            <div className="px-3.5 py-1.5 bg-[#140b06] border-2 border-amber-500/90 flex items-center gap-2 font-pixel text-amber-300 text-xs shadow-lg">
-              <Zap className="w-4 h-4 text-amber-400 animate-pulse" />
-              <span>{isTh ? 'แต้มสกิล:' : 'Skill Points:'} <strong className="font-mono text-sm text-yellow-300">{availableSkillPoints}</strong></span>
-            </div>
-
-            <button
-              onClick={() => { soundManager.playClick(); onClose(); }}
-              className="p-1.5 bg-stone-900 border border-stone-700 text-stone-300 hover:text-white hover:border-red-400 transition"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
+    <div className="fixed inset-0 z-50 flex overflow-y-auto p-2 sm:p-6 bg-black/85 animate-fade-in">
+      <div role="dialog" aria-modal="true" aria-label={th ? 'สกิล' : 'Skills'} className="m-auto w-full max-w-5xl pixel-box-wood border-4 border-[#120803] p-4 sm:p-5 flex flex-col gap-4 shadow-2xl">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-xl font-bold text-amber-100">{th ? 'สกิล' : 'Skills'} <span className="text-base font-normal text-amber-200">{th ? `แต้มเหลือ ${points}` : `${points} point(s) left`}</span></h2>
+          <button type="button" onClick={() => { soundManager.playClick(); onClose(); }} className="pixel-btn-wood px-4 py-2 text-sm text-amber-100 cursor-pointer">{th ? 'ปิด' : 'Close'}</button>
         </div>
 
-        {/* Branch Selection Tabs */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 border-b border-[#3b200e] shrink-0 touch-scroll">
-          {branches.map(b => (
-            <button
-              key={b}
-              onClick={() => { soundManager.playClick(); setSelectedBranch(b); }}
-              className={`px-4 py-2 font-pixel text-xs tracking-wider border-2 transition ${
-                selectedBranch === b
-                  ? 'bg-amber-700 text-amber-100 border-amber-300 shadow-md font-bold'
-                  : 'bg-[#180e07] text-stone-400 border-[#452814] hover:text-stone-200 hover:border-amber-600'
-              }`}
-            >
-              ⚔️ {b}
-            </button>
-          ))}
-        </div>
-
-        {/* Skill Tree Branch Layout & Detail Panel */}
-        <div className="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-12 gap-3.5 overflow-y-auto touch-scroll overscroll-contain">
-          {/* Branch Nodes Column (Visual Flow with connecting paths) */}
-          <div className="md:col-span-7 flex flex-col gap-3.5 p-3 pixel-box-wood border-2 border-[#452814] overflow-visible md:overflow-y-auto md:max-h-[460px] min-h-0 touch-scroll">
-            <div className="text-[11px] font-pixel text-amber-300 font-bold uppercase tracking-wider mb-1">
-              ✦ {isTh ? `ลำดับขั้นในสาย ${selectedBranch}` : `${selectedBranch} Progression Path`}:
-            </div>
-
-            {branchNodes.map((node, index) => {
-              const learned = isLearned(node.id);
-              const rank = getRank(node.id);
-              const unlockable = canUnlock(node);
-              const isSelected = selectedSkillId === node.id;
-              const hasParent = !!node.prerequisiteSkillId;
-
-              return (
-                <div key={node.id} className="flex flex-col items-center">
-                  {/* Visual Connection Linkage Arrow */}
-                  {hasParent && (
-                    <div className="w-0.5 h-4 bg-amber-600/70 my-0.5" />
-                  )}
-
-                  <div
-                    onClick={() => {
-                      soundManager.playClick();
-                      setSelectedSkillId(node.id);
-                    }}
-                    className={`w-full p-3 border-2 flex items-center justify-between cursor-pointer transition ${
-                      isSelected
-                        ? 'border-amber-300 bg-[#3b200e] shadow-lg translate-x-1'
-                        : learned
-                        ? 'border-emerald-700/80 bg-[#0e2416] hover:border-emerald-500'
-                        : unlockable
-                        ? 'border-amber-600/80 bg-[#28180c] hover:border-amber-400 animate-pulse'
-                        : 'border-[#2d1a0e] bg-[#120803] opacity-65'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className={`w-10 h-10 border flex items-center justify-center text-2xl ${
-                        learned ? 'bg-emerald-950 border-emerald-500 text-emerald-200' :
-                        unlockable ? 'bg-amber-950 border-amber-400' :
-                        'bg-stone-950 border-stone-800'
-                      }`}>
-                        {node.icon}
-                      </div>
-
-                      <div>
-                        <div className="font-pixel text-xs font-bold flex items-center gap-1.5">
-                          <span className={learned ? 'text-emerald-200' : unlockable ? 'text-amber-200' : 'text-stone-400'}>
-                            {isTh ? node.nameFallbackTh : node.nameFallbackEn}
-                          </span>
-                          {learned && (
-                            <span className="px-1.5 py-0.2 bg-emerald-900 border border-emerald-600 text-emerald-300 text-[9px] font-mono">
-                              Rank {rank}/{node.maxRank}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="text-[10px] text-stone-400 flex items-center gap-2 mt-0.5">
-                          <span>Lv {node.requiredLevel}</span>
-                          <span>•</span>
-                          <span>{node.mpCost} MP</span>
-                          <span>•</span>
-                          <span className={node.targetType === 'all_enemies' ? 'text-orange-400 font-bold font-mono' : 'text-stone-400'}>
-                            {node.targetType === 'all_enemies' ? '💥 AOE' : '🎯 Single'}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      {learned ? (
-                        <div className="w-6 h-6 rounded-full bg-emerald-900 border border-emerald-500 flex items-center justify-center text-emerald-300 text-xs">
-                          ✓
-                        </div>
-                      ) : unlockable ? (
-                        <span className="font-pixel text-[10px] px-2 py-1 bg-amber-600 border border-amber-300 text-stone-950 font-bold shadow">
-                          {isTh ? 'ปลดล็อค' : 'UNLOCK'}
-                        </span>
-                      ) : (
-                        <div className="flex items-center gap-1 text-[10px] text-stone-500 font-pixel">
-                          <Lock className="w-3.5 h-3.5" />
-                          <span>Lv {node.requiredLevel}</span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Selected Skill Details & Upgrade Controller */}
-          <div className="md:col-span-5 pixel-box-wood p-3.5 flex flex-col justify-between border-2 border-[#5c3a1e] overflow-visible md:overflow-y-auto md:max-h-[460px] min-h-0 touch-scroll">
-            {currentSkillNode && (
-              <div className="flex flex-col gap-3">
-                <div className="flex items-center gap-3 border-b border-[#452814] pb-2">
-                  <div className="w-12 h-12 bg-[#0c0603] border-2 border-amber-500/80 flex items-center justify-center text-3xl">
-                    {currentSkillNode.icon}
-                  </div>
-                  <div>
-                    <h3 className="font-pixel text-xs font-bold text-amber-200">
-                      {isTh ? currentSkillNode.nameFallbackTh : currentSkillNode.nameFallbackEn}
-                    </h3>
-                    <div className="text-[10px] text-stone-400 flex items-center gap-2 mt-0.5">
-                      <span>{currentSkillNode.branch}</span>
-                      <span>•</span>
-                      <span>Tier {currentSkillNode.tier}</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Description in Parchment Box */}
-                <div className="pixel-box-parchment p-2.5 text-[11px] leading-relaxed text-[#2b180d]">
-                  {isTh ? currentSkillNode.descFallbackTh : currentSkillNode.descFallbackEn}
-                </div>
-
-                {/* Tactical Stats Matrix */}
-                <div className="flex flex-col gap-1.5 text-[10px] font-pixel bg-[#140b06] p-2.5 border border-[#452814]">
-                  <div className="flex items-center justify-between text-stone-300">
-                    <span>{isTh ? 'เป้าหมาย:' : 'Targeting:'}</span>
-                    <span className={currentSkillNode.targetType === 'all_enemies' ? 'text-orange-400 font-bold' : 'text-stone-300'}>
-                      {currentSkillNode.targetType === 'all_enemies' ? (isTh ? '💥 ศัตรูทุกตัว (AOE)' : '💥 ALL ENEMIES (AOE)') : (isTh ? '🎯 ศัตรูตัวเดียว' : '🎯 Single Target')}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between text-stone-300">
-                    <span>{isTh ? 'ค่าใช้จ่ายมานา:' : 'Mana Cost:'}</span>
-                    <span className="text-cyan-300 font-mono font-bold">{currentSkillNode.mpCost} MP</span>
-                  </div>
-
-                  {currentSkillNode.baseDamageMultiplier && (
-                    <div className="flex items-center justify-between text-stone-300">
-                      <span>{isTh ? 'ตัวคูณความเสียหาย:' : 'Damage Multiplier:'}</span>
-                      <span className="text-amber-300 font-mono font-bold">
-                        {currentSkillNode.baseDamageMultiplier + (getRank(currentSkillNode.id) - 1) * (currentSkillNode.damageMultiplierPerRank || 0)}x ATK
-                      </span>
-                    </div>
-                  )}
-
-                  {currentSkillNode.inflictsStatus && (
-                    <div className="flex items-center justify-between text-stone-300">
-                      <span>{isTh ? 'สถานะผิดปกติ:' : 'Status Inflicted:'}</span>
-                      <span className="text-purple-300 font-bold uppercase">{currentSkillNode.inflictsStatus}</span>
-                    </div>
-                  )}
-
-                  <div className="flex items-center justify-between text-stone-300 border-t border-[#382010] pt-1">
-                    <span>{isTh ? 'เงื่อนไขเลเวล:' : 'Level Required:'}</span>
-                    <span className={player.level >= currentSkillNode.requiredLevel ? 'text-emerald-400' : 'text-red-400'}>
-                      Lv {currentSkillNode.requiredLevel} ({player.level >= currentSkillNode.requiredLevel ? '✓' : '✗'})
-                    </span>
-                  </div>
-
-                  {currentSkillNode.prerequisiteSkillId && (
-                    <div className="flex items-center justify-between text-stone-300">
-                      <span>{isTh ? 'ทักษะบังคับก่อนหน้า:' : 'Prerequisite:'}</span>
-                      <span className={isLearned(currentSkillNode.prerequisiteSkillId) ? 'text-emerald-400' : 'text-red-400'}>
-                        {isLearned(currentSkillNode.prerequisiteSkillId) ? '✓ ผ่านแล้ว' : '✗ ยังไม่ได้ปลดล็อค'}
-                      </span>
-                    </div>
-                  )}
-                </div>
+        <section className="border-2 border-[#5c371d] bg-[#1a0e07] p-3 sm:p-4">
+          <h3 className="text-sm font-bold text-amber-300 mb-2">{mine ? (th ? 'เส้นทางของคุณ' : 'Your path') : player.level >= 3 ? (th ? 'เลือกเส้นทาง (เลือกได้ครั้งเดียว)' : 'Choose your path (only once)') : (th ? 'เส้นทาง ปลดล็อกที่เลเวล 3' : 'Paths open at level 3')}</h3>
+          <div className="grid sm:grid-cols-2 gap-2.5">
+            {(mine ? [mine] : paths).map(s => (
+              <div key={s.id} className={`p-3 border-2 flex flex-col gap-1.5 ${mine ? 'border-amber-300 bg-[#4a2509]' : 'border-[#452814] bg-[#120904]'}`}>
+                <p className="text-base font-bold text-amber-50">{s.icon} {s.name[k]}</p>
+                <p className="text-sm text-stone-300">{s.text[k]}</p>
+                <ul className="text-sm text-emerald-200">{describePower(s.power, language).map(l => <li key={l}>• {l}</li>)}</ul>
+                <p className="text-sm text-stone-100">{s.skill.icon} <b>{name(s.skill)}</b> {th ? s.skill.descFallbackTh : s.skill.descFallbackEn}</p>
+                {!mine && player.level >= 3 && (
+                  <button type="button" onClick={() => { if (confirmPath === s.id) onSpecialise(s.id); else { soundManager.playClick(); setConfirmPath(s.id); } }}
+                    className="pixel-btn-gold mt-1 py-2.5 text-sm font-bold text-stone-950 cursor-pointer">{confirmPath === s.id ? (th ? 'กดอีกครั้งเพื่อยืนยัน' : 'Press again to confirm') : (th ? 'เลือกเส้นทางนี้' : 'Walk this path')}</button>
+                )}
               </div>
-            )}
-
-            {/* Action Buttons: UNLOCK or UPGRADE RANK */}
-            <div className="mt-3 flex flex-col gap-2">
-              {!isLearned(currentSkillNode.id) ? (
-                <button
-                  disabled={!canUnlock(currentSkillNode)}
-                  onClick={() => {
-                    soundManager.playLevelUp();
-                    onUnlockSkill(currentSkillNode);
-                  }}
-                  className={`w-full py-3 px-4 flex items-center justify-center gap-2 text-xs font-pixel uppercase tracking-wider transition ${
-                    canUnlock(currentSkillNode)
-                      ? 'pixel-btn-gold'
-                      : 'bg-stone-900 border-2 border-stone-800 text-stone-500 cursor-not-allowed'
-                  }`}
-                >
-                  <Sparkles className="w-4 h-4 text-amber-300" />
-                  <span>
-                    {isTh
-                      ? `ปลดล็อคทักษะ (ใช้ 1 แต้มสกิล)`
-                      : `UNLOCK SKILL (1 SKILL POINT)`}
-                  </span>
-                </button>
-              ) : (
-                <button
-                  disabled={!canUpgrade(currentSkillNode)}
-                  onClick={() => {
-                    soundManager.playLevelUp();
-                    onUpgradeSkill(currentSkillNode);
-                  }}
-                  className={`w-full py-3 px-4 flex items-center justify-center gap-2 text-xs font-pixel uppercase tracking-wider transition ${
-                    canUpgrade(currentSkillNode)
-                      ? 'pixel-btn-wood text-emerald-200 border-emerald-500'
-                      : 'bg-stone-900 border-2 border-stone-800 text-stone-500 cursor-not-allowed'
-                  }`}
-                >
-                  <ArrowUpCircle className="w-4 h-4 text-emerald-400" />
-                  <span>
-                    {getRank(currentSkillNode.id) >= currentSkillNode.maxRank
-                      ? (isTh ? 'อัปเกรดถึงขั้นสูงสุดแล้ว' : 'MAX RANK REACHED')
-                      : (isTh ? `อัปเกรดขั้น [ ${getRank(currentSkillNode.id) + 1}/${currentSkillNode.maxRank} ] (1 แต้ม)` : `UPGRADE RANK [ ${getRank(currentSkillNode.id) + 1}/${currentSkillNode.maxRank} ]`)}
-                  </span>
-                </button>
-              )}
-            </div>
+            ))}
           </div>
+        </section>
+
+        <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_290px] gap-4 items-start">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {branches.map(b => (
+              <section key={b} className="flex flex-col gap-2">
+                <h3 className="text-sm font-bold text-amber-300">{th ? BRANCH_NAMES[b] || b : b}</h3>
+                {tree.filter(n => n.branch === b).sort((x, y) => x.tier - y.tier).map(n => {
+                  const r = rank(n.id), stop = blocker(n);
+                  return (
+                    <button key={n.id} type="button" aria-pressed={node?.id === n.id} onClick={() => { soundManager.playClick(); setChosenId(n.id); }}
+                      className={`p-2.5 border-2 text-left flex items-center gap-2.5 cursor-pointer ${node?.id === n.id ? 'ring-2 ring-amber-300' : ''} ${r ? 'border-emerald-600 bg-[#0f2417]' : stop ? 'border-[#452814] bg-[#120904]' : 'border-amber-400 bg-[#3a1f0e]'}`}>
+                      <span className={`text-2xl shrink-0 ${!r && stop ? 'grayscale opacity-60' : ''}`}>{n.icon}</span>
+                      <span className="min-w-0">
+                        <span className="block text-sm font-bold text-amber-50 leading-snug">{name(n)}</span>
+                        <span className="block text-xs text-stone-300">{n.passive ? (th ? 'ติดตัว' : 'Passive') : `${skillCost(player, n)} MP`} • {r ? `${th ? 'ขั้น' : 'Rank'} ${r}/${n.maxRank}` : stop || (th ? 'เรียนได้' : 'Ready to learn')}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </section>
+            ))}
+          </div>
+
+          {node && (
+            <aside className="border-2 border-[#5c371d] bg-[#1a0e07] p-4 flex flex-col gap-3 md:sticky md:top-2">
+              <h3 className="text-base font-bold text-amber-50">{node.icon} {name(node)}</h3>
+              <p className="text-sm text-stone-200 leading-relaxed">{th ? node.descFallbackTh : node.descFallbackEn}</p>
+              <ul className="text-sm text-emerald-200">{facts(node).map(f => <li key={f}>• {f}</li>)}</ul>
+              <button type="button" disabled={!!blocker(node)} onClick={() => { soundManager.playLevelUp(); (rank(node.id) ? onUpgradeSkill : onUnlockSkill)(node); }}
+                className={`py-3 text-sm font-bold ${blocker(node) ? 'bg-stone-900 border-2 border-stone-700 text-stone-300 cursor-not-allowed' : 'pixel-btn-gold text-stone-950 cursor-pointer'}`}>
+                {blocker(node) || (rank(node.id) ? (th ? 'เพิ่มขั้น (1 แต้ม)' : 'Raise rank (1 point)') : (th ? `เรียน (${node.skillPointCost} แต้ม)` : `Learn (${node.skillPointCost} point(s))`))}
+              </button>
+            </aside>
+          )}
         </div>
       </div>
     </div>

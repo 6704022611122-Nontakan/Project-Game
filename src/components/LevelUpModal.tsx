@@ -45,8 +45,8 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/90 backdrop-blur-md animate-fade-in select-none">
-      <div className="w-full max-w-xl pixel-box-wood p-6 sm:p-8 relative flex flex-col items-center gap-5 border-4 border-[#120803] shadow-[0_0_60px_rgba(245,158,11,0.35)] text-center">
+    <div className="fixed inset-0 z-50 flex overflow-y-auto p-3 sm:p-6 bg-black/90 backdrop-blur-md animate-fade-in select-none">
+      <div className="m-auto w-full max-w-xl pixel-box-wood p-6 sm:p-8 relative flex flex-col items-center gap-5 border-4 border-[#120803] shadow-[0_0_60px_rgba(245,158,11,0.35)] text-center">
         {/* Metal Corner Rivets */}
         <div className="pixel-rivet absolute top-2 left-2" />
         <div className="pixel-rivet absolute top-2 right-2" />

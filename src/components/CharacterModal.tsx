@@ -1,3 +1,6 @@
+import { BACKGROUND_POWERS, FOLK_POWERS, TEMPERS } from '../data/origins';
+import { SPECIALISATIONS } from '../data/skillTreesExtra';
+import { describePower, powerOf } from '../engine/powers';
 import React, { useState } from 'react';
 import { PlayerStats, Companion, Language } from '../types/game';
 import { DiceEngine } from '../engine/diceEngine';
@@ -5,6 +8,7 @@ import { translations } from '../localization/translations';
 import { soundManager } from '../audio/audioManager';
 import { X, User, Shield, Swords, Sparkles, Award, Zap, Compass, Flag, BookOpen, UserCheck } from 'lucide-react';
 import { PixelCharacterRenderer } from './PixelCharacterRenderer';
+import { dressed } from '../art/dress';
 import { PixelItemRenderer } from './PixelItemRenderer';
 import { BACKGROUNDS } from '../data/backgrounds';
 import { RACES } from '../data/races';
@@ -132,7 +136,7 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
           <div className="pixel-box-parchment p-3.5 flex items-center gap-4 shadow-inner">
             <div className="w-16 h-20 bg-stone-950 border-2 border-[#5c3a1e] flex items-center justify-center overflow-hidden shadow shrink-0">
               {activeChar.pixelConfig ? (
-                <PixelCharacterRenderer config={activeChar.pixelConfig} size={54} animate={true} />
+                <PixelCharacterRenderer config={dressed(activeChar)} size={64} animate={true} />
               ) : (
                 <span className="text-3xl">{activeChar.portrait || '⚔️'}</span>
               )}
@@ -177,7 +181,7 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
             <div className="bg-[#180e07] p-2.5 border-2 border-[#452814] text-center">
               <span className="text-[10px] text-stone-400 block">{t.atk}</span>
               <span className="text-sm font-bold text-amber-400 font-mono">
-                {activeChar.atk + (activeChar.equippedWeapon?.atkBonus || 0)}
+                {activeChar.atk}
               </span>
             </div>
             <div className="bg-[#180e07] p-2.5 border-2 border-[#452814] text-center">
@@ -345,8 +349,8 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
                 <div className="text-[11px] text-amber-400/90 font-pixel">
                   ★ {isTh ? raceDef?.traitNameTh : raceDef?.traitNameEn}
                 </div>
-                <div className="text-[10px] text-stone-300 leading-relaxed font-['Noto_Sans_Thai',sans-serif]">
-                  {isTh ? raceDef?.traitDescTh : raceDef?.traitDescEn}
+                <div className="text-sm text-stone-200 leading-relaxed font-['Noto_Sans_Thai',sans-serif]">
+                  {describePower(FOLK_POWERS[activeChar.raceId], language).join(' • ')}
                 </div>
               </div>
 
@@ -361,8 +365,8 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
                 <div className="text-[11px] text-amber-400/90 font-pixel">
                   ★ {isTh ? bgDef?.traitNameTh : bgDef?.traitNameEn}
                 </div>
-                <div className="text-[10px] text-stone-300 leading-relaxed font-['Noto_Sans_Thai',sans-serif]">
-                  {isTh ? bgDef?.traitDescTh : bgDef?.traitDescEn}
+                <div className="text-sm text-stone-200 leading-relaxed font-['Noto_Sans_Thai',sans-serif]">
+                  {activeChar.backgroundId ? describePower(BACKGROUND_POWERS[activeChar.backgroundId]?.power, language).join(' • ') : ''}
                 </div>
                 {bgDef?.uniqueKnowledgeEn && (
                   <div className="mt-1 pt-1 border-t border-[#3b200e] text-[9px] text-emerald-300 font-mono">
@@ -372,6 +376,18 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Everything that is switched on right now, and where it comes from */}
+          <section className="flex flex-col gap-2 pt-3 border-t-2 border-[#452814]">
+            <h3 className="text-sm font-bold text-amber-300">{isTh ? 'ผลที่ทำงานอยู่ทั้งหมด' : 'Everything working for you'}</h3>
+            <p className="text-sm text-stone-300">
+              {[TEMPERS.find(x => x.id === activeChar.temperId), SPECIALISATIONS.find(x => x.id === activeChar.specialisationId)].filter(Boolean).map(x => `${x!.icon} ${x!.name[isTh ? 1 : 0]}`).join('  •  ')}
+            </p>
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-sm text-emerald-200">
+              {describePower(powerOf(activeChar), language).map(l => <li key={l}>• {l}</li>)}
+            </ul>
+            {(activeChar.boons || []).map(b => <p key={b.id} className="text-sm text-amber-100">{b.icon} {isTh ? b.nameTh : b.nameEn}</p>)}
+          </section>
 
           {/* Section: Factions & Diplomatic Standing */}
           <div className="flex flex-col gap-2 pt-2 border-t-2 border-[#452814]">

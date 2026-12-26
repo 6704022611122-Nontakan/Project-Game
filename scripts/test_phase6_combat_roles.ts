@@ -422,7 +422,13 @@ const controlCompanion = createMockCompanion('kael', 'Kael', { combatRole: 'cont
 const freshEnemy = createMockEnemy('stone_golem', { hp: 50, maxHp: 50, statusEffects: [] });
 const controlRoster = [createMockHero(), controlCompanion];
 
-const controlResult = CompanionAIEngine.executeCompanionTurn(controlCompanion, freshEnemy, controlRoster);
+// The enemy now rolls a saving throw, so keep casting until one fails.
+let controlResult = CompanionAIEngine.executeCompanionTurn(controlCompanion, freshEnemy, controlRoster);
+for (let i = 0; i < 60 && freshEnemy.statusEffects.length === 0; i++) {
+  controlCompanion.mp = 5;
+  freshEnemy.hp = 50;
+  controlResult = CompanionAIEngine.executeCompanionTurn(controlCompanion, freshEnemy, controlRoster);
+}
 recordTest(
   '4. Control AI',
   'Control companion casts Glacial Nova to inflict status control (Frozen / Slowed)',

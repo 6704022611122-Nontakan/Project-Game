@@ -5,6 +5,7 @@
  * Story Voting, Disconnect/Reconnect Watchdog, and Single-Player Fallback.
  */
 
+import { IN_APP } from '../../appMode';
 import {
   OnlinePartySession,
   OnlinePlayer,
@@ -52,7 +53,7 @@ export class PartySessionManager {
   private constructor() {
     this.localPlayerId = 'p_' + Math.random().toString(36).substring(2, 9);
     this.currentSession = this.createDefaultSession();
-    this.probeServerHealth();
+    if (!IN_APP) this.probeServerHealth();
   }
 
   public static getInstance(): PartySessionManager {

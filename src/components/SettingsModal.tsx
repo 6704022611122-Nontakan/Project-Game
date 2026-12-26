@@ -1,3 +1,4 @@
+import { IN_APP } from '../appMode';
 import React, { useState } from 'react';
 import { Language } from '../types/game';
 import { translations } from '../localization/translations';
@@ -465,13 +466,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </button>
               )}
 
-              <button
+              {!IN_APP && <button
                 onClick={handleExitGame}
                 className="pixel-btn py-3 px-5 bg-red-900 hover:bg-red-800 border-2 border-red-500 text-red-100 font-bold flex items-center justify-center gap-2 uppercase tracking-wider"
               >
                 <LogOut className="w-4 h-4" />
                 <span>{isTh ? 'ปิดเกม (EXIT)' : 'CLOSE (EXIT)'}</span>
-              </button>
+              </button>}
             </div>
           </div>
         )}

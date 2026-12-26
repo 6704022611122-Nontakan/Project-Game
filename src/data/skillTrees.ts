@@ -4,9 +4,12 @@
  * skill point costs, upgrade ranks, and AOE / multi-target abilities.
  */
 
+import { BONUS_SKILLS, EXTRA_NODES, EXTRA_STARTERS } from './skillTreesExtra';
 import { ExpandedClassId, Skill, ElementalType, StatusEffectType } from '../types/game';
 
 export interface SkillTreeNode extends Skill {
+  /** Always on: never appears among battle skills. */
+  passive?: boolean;
   branch: string;
   tier: number; // 1, 2, 3
   prerequisiteSkillId?: string;
@@ -17,7 +20,7 @@ export interface SkillTreeNode extends Skill {
   healPerRank?: number;
 }
 
-export const CLASS_SKILL_TREES: Record<ExpandedClassId, SkillTreeNode[]> = {
+const BASE_TREES: Record<ExpandedClassId, SkillTreeNode[]> = {
   fighter: [
     // Branch 1: Weapon Mastery
     {
@@ -721,23 +724,38 @@ export const CLASS_SKILL_TREES: Record<ExpandedClassId, SkillTreeNode[]> = {
   ]
 };
 
+/** Class techniques plus the talents and moves in skillTreesExtra.ts. */
+export const CLASS_SKILL_TREES = Object.fromEntries(
+  Object.entries(BASE_TREES).map(([id, nodes]) => [id, [...nodes, ...EXTRA_NODES[id as ExpandedClassId]]])
+) as Record<ExpandedClassId, SkillTreeNode[]>;
+
+const startersOf = (classId: ExpandedClassId): string[] => [
+  ...(BASE_TREES[classId] || []).filter(n => n.tier === 1 && n.requiredLevel === 1).map(n => n.id), ...(EXTRA_STARTERS[classId] || [])
+];
+
 /**
  * Returns all skills known by the player (combines base class skills, unlocked skill tree nodes, and NPC training)
  */
+/** Skills a hero can use: whatever they learned, or their class's level 1 skills. */
+export function knownSkillIds(hero: { classId: ExpandedClassId; learnedSkillIds?: string[] }): string[] {
+  const tree = CLASS_SKILL_TREES[hero.classId] || [];
+  const known = (hero.learnedSkillIds || []).filter(id => tree.some(n => n.id === id));
+  return known.length > 0 ? hero.learnedSkillIds! : startersOf(hero.classId);
+}
+
 export function getPlayerActiveSkills(
   classId: ExpandedClassId,
   learnedSkillIds?: string[],
   skillRanks?: Record<string, number>
 ): Skill[] {
-  const treeNodes = CLASS_SKILL_TREES[classId] || [];
+  // Trainers can teach techniques from other classes, so look through every tree.
+  const own = CLASS_SKILL_TREES[classId] || [];
+  const treeNodes = [...own, ...Object.values(CLASS_SKILL_TREES).flat().filter(n => !own.includes(n)), ...BONUS_SKILLS];
   
-  // If learnedSkillIds is empty, initialize with tier 1 skills
-  const effectiveLearned = (learnedSkillIds && learnedSkillIds.length > 0)
-    ? learnedSkillIds
-    : treeNodes.filter(n => n.tier === 1 && n.requiredLevel === 1).map(n => n.id);
+  const effectiveLearned = knownSkillIds({ classId, learnedSkillIds });
 
   return treeNodes
-    .filter(node => effectiveLearned.includes(node.id))
+    .filter(node => effectiveLearned.includes(node.id) && !node.passive)
     .map(node => {
       const rank = (skillRanks && skillRanks[node.id]) || 1;
       const dmgBonus = (node.damageMultiplierPerRank || 0) * (rank - 1);

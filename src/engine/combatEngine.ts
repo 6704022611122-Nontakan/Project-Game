@@ -14,15 +14,48 @@ import {
   CombatLogEntry,
   Item,
   SynergySkill,
+  Power,
   Skill,
-  StatusEffectType
+  StatusEffectType,
+  ElementalType,
+  CombatOpening
 } from '../types/game';
-import { GAME_ITEMS } from '../data/items';
+import { GAME_ITEMS, findItem } from '../data/items';
+import { LOOT_BASES, enchantRandomly } from '../data/itemsExtra';
 import { ENEMY_TEMPLATES } from '../data/enemies';
-import { CompanionAIEngine } from './companionAI';
+import { COMPANY, ELITES, kindOf, MOVES } from '../data/monsterMoves';
+import { DROPS } from '../data/monsterLoot';
+import { beforeTurn, chooseMove, playMove, prepareFoe } from './monsterTurn';
 import { StatusEffectEngine } from './statusEffectEngine';
+import {
+  AbilityKey, CLASS_RULES, addToBag, attackBonus, attackStatusBonus, attacksWithDisadvantage, castingMod,
+  countDownStatuses, damageStatusBonus, effectiveAC, elementMultiplier, wound, enemyAttackBonus,
+  enemySaveBonus, enemySaveDC, gainXp, grantsAdvantage, hasStatus, logEntry, mod, spellAttackBonus,
+  spellSaveDC, tickDamageOverTime, weaponDie, saveBonus, skillCost, takeFromBag
+} from './rules';
+import { nameOf } from '../data/companyPowers';
+import { powerOf } from './powers';
 
 export { StatusEffectEngine };
+
+const DEBUFF_STATUS_TYPES: StatusEffectType[] = [
+  'poison',
+  'burning',
+  'bleeding',
+  'corrosion',
+  'slowed',
+  'frozen',
+  'stunned',
+  'cursed',
+  'feared',
+  'shocked',
+  'malnourished',
+  'exhausted',
+  'injury_sprained_ankle',
+  'injury_deep_gash',
+  'injury_concussion',
+  'injury_fractured_arm'
+];
 
 export interface CombatActionResolution {
   playerDamageDealt?: number;
@@ -44,9 +77,40 @@ export interface CombatActionResolution {
   failMessageTh?: string;
 }
 
+export const STATUS_NAMES: Partial<Record<StatusEffectType, { en: string; th: string }>> = {
+  burning: { en: 'burning', th: 'ไฟเผาไหม้' },
+  poison: { en: 'poisoned', th: 'พิษ' },
+  bleeding: { en: 'bleeding', th: 'เลือดไหล' },
+  corrosion: { en: 'corroded', th: 'กรดกัดกร่อน' },
+  frozen: { en: 'frozen', th: 'แช่แข็ง' },
+  stunned: { en: 'stunned', th: 'มึนงง' },
+  slowed: { en: 'slowed', th: 'เชื่องช้า' },
+  cursed: { en: 'cursed', th: 'คำสาป' },
+  feared: { en: 'frightened', th: 'หวาดกลัว' },
+  shocked: { en: 'shocked', th: 'ไฟฟ้าช็อต' },
+  marked: { en: 'marked', th: 'ตราเป้า' }
+};
+
+/** What each family of monsters can do to you on a hit, and the save that stops it. */
+const ENEMY_AFFLICTIONS: {
+  match: RegExp; type: StatusEffectType; save: AbilityKey; chance: number; duration: number; power: number;
+}[] = [
+  { match: /malakor/, type: 'frozen', save: 'con', chance: 0.5, duration: 1, power: 0 },
+  { match: /frost_drake|basilisk/, type: 'slowed', save: 'con', chance: 0.7, duration: 3, power: 0 },
+  { match: /cavern_slime/, type: 'corrosion', save: 'con', chance: 0.6, duration: 3, power: 2 },
+  { match: /goblin|spider|assassin/, type: 'poison', save: 'con', chance: 0.6, duration: 3, power: 2 },
+  { match: /wolf|bloodfang|bone_archer|bandit/, type: 'bleeding', save: 'con', chance: 0.5, duration: 3, power: 2 },
+  { match: /troll|harpy|hollow_warden|golem|colossus/, type: 'stunned', save: 'con', chance: 0.4, duration: 1, power: 0 },
+  { match: /magma/, type: 'burning', save: 'dex', chance: 0.6, duration: 3, power: 3 },
+  { match: /root_elder/, type: 'slowed', save: 'str', chance: 0.6, duration: 2, power: 0 },
+  { match: /starving_star|hollow_villager/, type: 'cursed', save: 'cha', chance: 0.5, duration: 2, power: 0 },
+  { match: /lich|cultist|necromancer/, type: 'cursed', save: 'wis', chance: 0.5, duration: 3, power: 0 }
+];
+
 export interface InitiativeEntry {
   id: string;
   name: string;
+  nameTh?: string;
   isPlayer: boolean;
   isCompanion: boolean;
   isEnemy: boolean;
@@ -104,11 +168,14 @@ export class CombatEngine {
    */
   public static calculateEnemyIntent(
     enemy: Enemy,
-    targets: (PlayerStats | Companion)[]
+    targets: (PlayerStats | Companion)[],
+    allies: Enemy[] = [enemy]
   ): EnemyIntent {
+    if (!enemy.isBroken) { const chosen = chooseMove(enemy, targets, allies); if (chosen) return chosen; }
     const livingTargets = targets.filter(t => !t.isDowned && t.hp > 0);
     const frontline = livingTargets.filter(t => t.formation === 'front');
-    const primaryTarget = frontline.length > 0 ? frontline[Math.floor(Math.random() * frontline.length)] : livingTargets[0];
+    const pool = frontline.length > 0 && Math.random() < 0.75 ? frontline : livingTargets;
+    const primaryTarget = pool[Math.floor(Math.random() * pool.length)];
     const targetName = primaryTarget ? primaryTarget.name : 'Party';
 
     if (enemy.isBroken) {
@@ -123,7 +190,7 @@ export class CombatEngine {
     }
 
     if (enemy.isBoss) {
-      if (enemy.hp <= enemy.maxHp * 0.4) {
+      if (enemy.hp <= enemy.maxHp * 0.4 && enemy.currentIntent?.actionType !== 'special') {
         return {
           actionType: 'special',
           targetName: 'Entire Party',
@@ -236,159 +303,173 @@ export class CombatEngine {
   }
 
   /**
-   * Evaluates player turn start: processes burning/poison DoT ticks,
-   * decrements status conditions, and checks whether player skips turn
-   * (downed, frozen, stunned) to prevent permanent combat stalling.
+   * Start of the hero's turn: guard drops, damage-over-time ticks, and
+   * frozen / stunned / downed heroes are reported so the turn can be skipped.
    */
   public static executePlayerTurnStart(
     player: PlayerStats,
-    party: Companion[]
+    _party: Companion[]
   ): {
     logEntries: CombatLogEntry[];
     isTurnSkipped: boolean;
     reason?: 'downed' | 'frozen' | 'stunned';
   } {
     const logs: CombatLogEntry[] = [];
+    player.guarding = false;
 
-    // 1. Tick Player DoTs
-    if (player.statusEffects && player.statusEffects.length > 0) {
-      player.statusEffects.forEach(st => {
-        if (st.type === 'burning') {
-          const dmg = st.power || 3;
-          player.hp = Math.max(0, player.hp - dmg);
-          logs.push({
-            id: Math.random().toString(),
-            type: 'damage',
-            textEn: `🔥 You suffer ${dmg} aether burn damage! (${player.hp}/${player.maxHp} HP)`,
-            textTh: `🔥 คุณถูกไฟเผาไหม้ เสียหาย ${dmg} หน่วย! (เหลือ ${player.hp}/${player.maxHp} HP)`,
-            timestamp: Date.now()
-          });
-        }
-        if (st.type === 'poison') {
-          const dmg = st.power || 3;
-          player.hp = Math.max(0, player.hp - dmg);
-          logs.push({
-            id: Math.random().toString(),
-            type: 'damage',
-            textEn: `🧪 Toxic poison drains ${dmg} HP from you! (${player.hp}/${player.maxHp} HP)`,
-            textTh: `🧪 พิษร้ายกัดกร่อนพลังชีวิตของคุณ ${dmg} หน่วย! (เหลือ ${player.hp}/${player.maxHp} HP)`,
-            timestamp: Date.now()
-          });
-        }
-      });
+    if (!player.isDowned && player.hp > 0) {
+      logs.push(...tickDamageOverTime(player, player.name, player.name));
+      logs.push(...CombatEngine.renew(player));
     }
 
-    // 2. Tick party status effects
-    party.forEach(comp => {
-      if (comp.statusEffects && comp.statusEffects.length > 0) {
-        comp.statusEffects = comp.statusEffects
-          .map(s => ({ ...s, duration: s.duration - 1 }))
-          .filter(s => s.duration > 0);
-      }
-    });
-
-    if (player.hp <= 0) {
-      player.isDowned = true;
-    }
-
-    if (player.isDowned) {
-      logs.push({
-        id: Math.random().toString(),
-        type: 'damage',
-        textEn: `💀 You are unconscious and bleeding out! Roll Death Save or await an ally's aid!`,
-        textTh: `💀 คุณหมดสติและกำลังเลือดไหล! ต้องทอย Death Save หรือรอสหายมาช่วยชุบชีวิต!`,
-        timestamp: Date.now()
-      });
+    if (player.hp <= 0 || player.isDowned) {
+      if (!player.isDowned) CombatEngine.knockOut(player);
+      logs.push(logEntry(
+        'damage',
+        `💀 ${player.name} is unconscious! Roll a death save.`,
+        `💀 ${player.name} หมดสติ! ต้องทอย Death Save`
+      ));
       return { logEntries: logs, isTurnSkipped: true, reason: 'downed' };
     }
 
-    // 3. Check Incapacitated conditions BEFORE decrementing, so 1-turn status takes full effect!
-    const isFrozen = player.statusEffects && player.statusEffects.some(s => s.type === 'frozen');
-    if (isFrozen) {
-      logs.push({
-        id: Math.random().toString(),
-        type: 'status',
-        textEn: `❄️ [FROZEN] Glacial ice encases your limbs! You are unable to act this turn!`,
-        textTh: `❄️ [แช่แข็ง] น้ำแข็งเกาะกุมร่างจนขยับไม่ได้ คุณเสียเทิร์นนี้!`,
-        timestamp: Date.now()
-      });
-      // Decrement duration as turn was consumed
-      player.statusEffects = player.statusEffects!
-        .map(s => ({ ...s, duration: s.duration - 1 }))
-        .filter(s => s.duration > 0);
-      return { logEntries: logs, isTurnSkipped: true, reason: 'frozen' };
-    }
+    // Checked before the countdown so a 1-turn effect costs a full turn.
+    const reason = hasStatus(player, 'frozen') ? 'frozen' : hasStatus(player, 'stunned') ? 'stunned' : undefined;
+    countDownStatuses(player);
 
-    const isStunned = player.statusEffects && player.statusEffects.some(s => s.type === 'stunned');
-    if (isStunned) {
-      logs.push({
-        id: Math.random().toString(),
-        type: 'status',
-        textEn: `💫 [STUNNED] Severe concussion leaves your vision swimming! Turn skipped!`,
-        textTh: `💫 [มึนงง] ศีรษะกระแทกอย่างแรงจนสายตาพร่ามัว ข้ามเทิร์นนี้!`,
-        timestamp: Date.now()
-      });
-      // Decrement duration as turn was consumed
-      player.statusEffects = player.statusEffects!
-        .map(s => ({ ...s, duration: s.duration - 1 }))
-        .filter(s => s.duration > 0);
-      return { logEntries: logs, isTurnSkipped: true, reason: 'stunned' };
+    if (reason) {
+      logs.push(reason === 'frozen'
+        ? logEntry('status', `❄️ ${player.name} is frozen and loses the turn!`, `❄️ ${player.name} ถูกแช่แข็ง เสียเทิร์นนี้!`)
+        : logEntry('status', `💫 ${player.name} is stunned and loses the turn!`, `💫 ${player.name} มึนงง เสียเทิร์นนี้!`));
+      return { logEntries: logs, isTurnSkipped: true, reason };
     }
-
-    // 4. Decrement duration for active player statuses on normal turn
-    if (player.statusEffects && player.statusEffects.length > 0) {
-      player.statusEffects = player.statusEffects
-        .map(s => ({ ...s, duration: s.duration - 1 }))
-        .filter(s => s.duration > 0);
-    }
-
     return { logEntries: logs, isTurnSkipped: false };
   }
 
+  /** HP and MP that come back at the start of a turn. */
+  public static renew(hero: PlayerStats | Companion): CombatLogEntry[] {
+    if (hero.hp <= 0 || hero.isDowned) return [];
+    const { regen = 0, mpRegen = 0 } = powerOf(hero);
+    const hp = Math.min(regen, hero.maxHp - hero.hp), mp = Math.min(mpRegen, hero.maxMp - hero.mp);
+    hero.hp += hp; hero.mp += mp;
+    const parts = [hp > 0 && `+${hp} HP`, mp > 0 && `+${mp} MP`].filter(Boolean).join(', ');
+    return parts ? [logEntry('heal', `🌿 ${hero.name} recovers ${parts}`, `🌿 ${hero.name} ฟื้นฟู ${parts}`)] : [];
+  }
+
+  /** What a hero's gear and talents do after a weapon hit lands. */
+  public static weaponHit(hero: PlayerStats | Companion, enemy: Enemy, dealt: number, logs: CombatLogEntry[]): number {
+    const p = powerOf(hero);
+    let extra = 0;
+    if (enemy.stance === 'counter' && enemy.hp > 0) {
+      const back = Math.max(1, Math.floor(dealt / 2));
+      hero.hp = Math.max(1, hero.hp - back);
+      logs.push(logEntry('damage', `🪞 ${enemy.nameEn} throws ${back} damage back at ${hero.name}!`, `🪞 ${enemy.nameTh} สวนกลับ ${hero.name} ${back} หน่วย!`));
+    }
+    p.burst?.forEach(b => { if (enemy.hp > 0) extra += CombatEngine.hurtEnemy(enemy, DiceEngine.rollDie(b.die), b.element, 0, logs); });
+    if (enemy.hp > 0) p.inflict?.forEach(i => {
+      if (Math.random() > i.chance * (enemy.isBoss ? 0.5 : 1)) return;
+      const isDot = ['burning', 'poison', 'bleeding', 'corrosion'].includes(i.type);
+      StatusEffectEngine.addStatusEffect(enemy, { type: i.type, duration: i.turns, power: isDot ? 2 + Math.floor(hero.level / 2) : 0 });
+      const name = STATUS_NAMES[i.type] || { en: i.type, th: i.type };
+      logs.push(logEntry('status', `✨ ${enemy.nameEn}: ${name.en}!`, `✨ ${enemy.nameTh} ติดสถานะ${name.th}!`));
+    });
+    CombatEngine.chargeUp(hero, enemy, logs);
+    const drained = Math.min(hero.maxHp - hero.hp, Math.floor((dealt + extra) * (p.lifesteal || 0) / 100));
+    if (drained > 0) {
+      hero.hp += drained;
+      logs.push(logEntry('heal', `🩸 ${hero.name} drains ${drained} HP`, `🩸 ${hero.name} ดูดเลือด ${drained} HP`));
+    }
+    return extra;
+  }
+
+  /** Who is in this fight, so a weapon can reach everyone. Set by Battle. */
+  public static field: { heroes: (PlayerStats | Companion)[]; enemies: Enemy[] } = { heroes: [], enemies: [] };
+
+  /** Personal weapons build up with every hit and then let go. */
+  public static chargeUp(hero: PlayerStats | Companion, enemy: Enemy, logs: CombatLogEntry[]): void {
+    const c = powerOf(hero).charge;
+    if (!c) return;
+    const n = (hero.spent?.charge || 0) + 1;
+    hero.spent = { ...hero.spent, charge: n >= c.every ? 0 : n };
+    if (n < c.every) return;
+    const foes = c.all ? CombatEngine.field.enemies.filter(e => e.hp > 0) : [enemy].filter(e => e.hp > 0);
+    logs.push(logEntry('synergy', `🌟 ${hero.name}: ${c.nameEn}!`, `🌟 ${hero.name}: ${c.nameTh}!`));
+    foes.forEach(e => {
+      let dmg = Math.floor(hero.level / 2); for (let i = 0; i < c.dice; i++) dmg += DiceEngine.rollDie(c.die);
+      CombatEngine.hurtEnemy(e, dmg, c.element, 4, logs);
+      if (c.inflict && e.hp > 0) StatusEffectEngine.addStatusEffect(e, { type: c.inflict, duration: 2, power: ['poison', 'burning'].includes(c.inflict) ? 2 + Math.floor(hero.level / 2) : 0 });
+    });
+    if (c.heal || c.guard) (CombatEngine.field.heroes.length ? CombatEngine.field.heroes : [hero]).filter(h => !h.isDowned && h.hp > 0).forEach(h => {
+      if (c.heal) h.hp = Math.min(h.maxHp, h.hp + c.heal);
+      if (c.guard) StatusEffectEngine.addStatusEffect(h, { type: 'guard', duration: 2, power: c.guard });
+    });
+  }
+
+  /** Percent bonuses that depend on who is being hit. */
+  public static againstTarget(hero: PlayerStats | Companion, enemy: Enemy): number {
+    const p = powerOf(hero);
+    return (enemy.hp < enemy.maxHp / 3 ? p.execute || 0 : 0) + (enemy.isBoss ? p.bossPct || 0 : 0);
+  }
+
+  /** Drops a creature to 0 HP and starts its death saves. */
+  public static knockOut(hero: PlayerStats | Companion): void {
+    hero.hp = 0;
+    hero.isDowned = true;
+    hero.guarding = false;
+    hero.deathSaves = { successes: 0, failures: 0 };
+    hero.statusEffects = [];
+  }
+
+  public static standUp(hero: PlayerStats | Companion, hp: number): void {
+    hero.isDowned = false;
+    hero.hp = Math.min(hero.maxHp, Math.max(1, hp));
+    hero.deathSaves = undefined;
+  }
+
   /**
-   * D&D 5e-inspired Death Saving Throw when the hero is at 0 HP.
-   * Rolling a 20 instantly revives the hero to 10% HP!
+   * Death save: 10+ is a success, 9 or less a failure, natural 1 counts as two
+   * failures, natural 20 puts the hero back up. Three successes: the hero comes
+   * round with 1 HP. Three failures: the hero dies.
    */
   public static executeDeathSavingThrow(player: PlayerStats): {
     logEntries: CombatLogEntry[];
     revived: boolean;
     stabilized: boolean;
+    died: boolean;
   } {
     const logs: CombatLogEntry[] = [];
+    const saves = player.deathSaves || { successes: 0, failures: 0 };
     const roll = DiceEngine.rollDie(20);
     soundManager.playDiceRoll();
 
     if (roll === 20) {
-      player.isDowned = false;
-      player.hp = Math.max(2, Math.floor(player.maxHp * 0.1));
+      CombatEngine.standUp(player, Math.max(2, Math.floor(player.maxHp * 0.1)));
       soundManager.playCriticalHit();
-      logs.push({
-        id: Math.random().toString(),
-        type: 'crit',
-        textEn: `🌟 NATURAL 20! A miracle surge of will revives you with ${player.hp} HP! You stand once more!`,
-        textTh: `🌟 ทอยได้ 20 ปาฏิหาริย์! พลังใจอันแรงกล้าปลุกคุณฟื้นคืนชีพด้วย ${player.hp} HP! คุณลุกขึ้นสู้ต่อ!`,
-        timestamp: Date.now()
-      });
-      return { logEntries: logs, revived: true, stabilized: true };
-    } else if (roll >= 10) {
-      logs.push({
-        id: Math.random().toString(),
-        type: 'dice',
-        textEn: `🛡️ Death Save Success! (Roll: ${roll} vs DC 10). Your vital pulse remains steady.`,
-        textTh: `🛡️ Death Save สำเร็จ! (ทอยได้ ${roll} เทียบ DC 10) ชีพจรของคุณยังคงเต้นมั่นคง`,
-        timestamp: Date.now()
-      });
-      return { logEntries: logs, revived: false, stabilized: true };
-    } else {
-      logs.push({
-        id: Math.random().toString(),
-        type: 'damage',
-        textEn: `💀 Death Save Failed! (Roll: ${roll} vs DC 10). Life slips closer to the abyss!`,
-        textTh: `💀 Death Save ล้มเหลว! (ทอยได้ ${roll} เทียบ DC 10) ลมหายใจรวยรินลงไปทุกที!`,
-        timestamp: Date.now()
-      });
-      return { logEntries: logs, revived: false, stabilized: false };
+      logs.push(logEntry(
+        'crit',
+        `🌟 Death save: natural 20! ${player.name} stands back up with ${player.hp} HP!`,
+        `🌟 Death Save ทอยได้ 20! ${player.name} ลุกขึ้นสู้ต่อด้วย ${player.hp} HP!`
+      ));
+      return { logEntries: logs, revived: true, stabilized: true, died: false };
     }
+
+    const passed = roll >= 10;
+    const next = {
+      successes: saves.successes + (passed ? 1 : 0),
+      failures: saves.failures + (passed ? 0 : roll === 1 ? 2 : 1)
+    };
+    player.deathSaves = next;
+    logs.push(logEntry(
+      passed ? 'dice' : 'damage',
+      `${passed ? '🛡️' : '💀'} Death save d20 = ${roll}: ${passed ? 'success' : 'failure'} (✔ ${next.successes}/3 · ✘ ${Math.min(3, next.failures)}/3)`,
+      `${passed ? '🛡️' : '💀'} Death Save ทอยได้ ${roll}: ${passed ? 'สำเร็จ' : 'ล้มเหลว'} (✔ ${next.successes}/3 · ✘ ${Math.min(3, next.failures)}/3)`
+    ));
+
+    if (next.successes >= 3) {
+      CombatEngine.standUp(player, 1);
+      logs.push(logEntry('heal', `💚 ${player.name} stabilises and comes round with 1 HP!`, `💚 ${player.name} อาการคงที่และฟื้นคืนสติด้วย 1 HP!`));
+      return { logEntries: logs, revived: true, stabilized: true, died: false };
+    }
+    return { logEntries: logs, revived: false, stabilized: passed, died: next.failures >= 3 };
   }
 
   /**
@@ -412,8 +493,8 @@ export class CombatEngine {
     const totalPower = playerPower + companionsPower;
 
     // Scaling multipliers
-    const hpMultiplier = Math.max(1, 1 + (partySize - 1) * 0.15 + Math.max(0, (totalPower - 25) * 0.012));
-    const atkMultiplier = Math.max(1, 1 + Math.max(0, (totalPower - 30) * 0.008));
+    const hpMultiplier = Math.min(1.9, 1 + (partySize - 1) * 0.12 + Math.max(0, (totalPower - 25) * 0.005));
+    const atkMultiplier = Math.min(1.35, 1 + Math.max(0, (totalPower - 30) * 0.0035));
 
     const enemyList: Enemy[] = [];
 
@@ -437,7 +518,11 @@ export class CombatEngine {
         isBroken: false,
         breakRecoveryTurns: 0
       };
-      newEnemy.currentIntent = CombatEngine.calculateEnemyIntent(newEnemy, [player, ...party]);
+      // One in eight is something special, once the hero can handle it
+      const isElite = !tpl.isBoss && player.level >= 2 && !!MOVES[tpl.id] && tpl.id !== 'treasure_imp' && !enemyList.some(e => e.elite) && Math.random() < 0.12;
+      prepareFoe(newEnemy, isElite ? Object.keys(ELITES)[Math.floor(Math.random() * Object.keys(ELITES).length)] : undefined);
+      newEnemy.scale = hpMultiplier;
+      newEnemy.currentIntent = CombatEngine.calculateEnemyIntent(newEnemy, [player, ...party], enemyList);
       return newEnemy;
     };
 
@@ -450,18 +535,16 @@ export class CombatEngine {
     }
 
     // Dynamic Mob Generation:
+    const friends = COMPANY[primaryEnemyTemplate.id] || ['cavern_slime', 'bone_archer'];
+    const friendOf = (i: number) => friends[i % Math.max(1, friends.length)] || primaryEnemyTemplate.id;
+    if (friends.length === 0) return [createScaledEnemy(primaryEnemyTemplate)];
     if (partySize === 1) {
       // 1 Hero -> 1 Enemy
       enemyList.push(createScaledEnemy(primaryEnemyTemplate));
     } else if (partySize === 2) {
       // 2 Heroes -> 2 Enemies
       enemyList.push(createScaledEnemy(primaryEnemyTemplate, 'A'));
-      let minionId = 'cavern_slime';
-      if (primaryEnemyTemplate.behaviorType === 'wolf') minionId = 'shadow_wolf';
-      else if (primaryEnemyTemplate.behaviorType === 'goblin') minionId = 'goblin_skirmisher';
-      else if (primaryEnemyTemplate.behaviorType === 'knight') minionId = 'bone_archer';
-      else if (primaryEnemyTemplate.behaviorType === 'cultist') minionId = 'cavern_slime';
-      else if (primaryEnemyTemplate.behaviorType === 'boss') minionId = 'cultist_infiltrator';
+      const minionId = friendOf(0);
 
       const minionTpl = ENEMY_TEMPLATES[minionId] || primaryEnemyTemplate;
       enemyList.push(createScaledEnemy(minionTpl, 'B'));
@@ -469,34 +552,14 @@ export class CombatEngine {
       // 3 or more Heroes -> 2 to 3 Enemies in Pack/Mob!
       enemyList.push(createScaledEnemy(primaryEnemyTemplate, 'A'));
 
-      let minion1Id = 'cavern_slime';
-      let minion2Id = 'bone_archer';
-
-      if (primaryEnemyTemplate.behaviorType === 'wolf') {
-        minion1Id = 'shadow_wolf';
-        minion2Id = 'shadow_wolf';
-      } else if (primaryEnemyTemplate.behaviorType === 'goblin') {
-        minion1Id = 'goblin_skirmisher';
-        minion2Id = 'cavern_slime';
-      } else if (primaryEnemyTemplate.behaviorType === 'troll') {
-        minion1Id = 'goblin_hunter';
-        minion2Id = 'bone_archer';
-      } else if (primaryEnemyTemplate.behaviorType === 'harpy') {
-        minion1Id = 'screech_harpy';
-        minion2Id = 'cavern_slime';
-      } else if (primaryEnemyTemplate.behaviorType === 'lich') {
-        minion1Id = 'bone_archer';
-        minion2Id = 'cultist_infiltrator';
-      } else if (primaryEnemyTemplate.behaviorType === 'boss') {
-        minion1Id = 'cultist_infiltrator';
-        minion2Id = 'bone_archer';
-      }
+      const minion1Id = friendOf(0), minion2Id = friendOf(1);
 
       const minion1 = ENEMY_TEMPLATES[minion1Id] || primaryEnemyTemplate;
       const minion2 = ENEMY_TEMPLATES[minion2Id] || primaryEnemyTemplate;
 
       enemyList.push(createScaledEnemy(minion1, 'B'));
-      if (partySize >= 3) {
+      // A boss is a threat on its own, so it only brings a second escort against a full party.
+      if (!primaryEnemyTemplate.isBoss || partySize >= 5) {
         enemyList.push(createScaledEnemy(minion2, 'C'));
       }
     }
@@ -504,443 +567,226 @@ export class CombatEngine {
     return enemyList;
   }
 
+  /**
+   * Rolls d20 + DEX for everyone. The side that was caught off guard rolls with
+   * disadvantage.
+   */
   public static calculatePartyInitiative(
     player: PlayerStats,
     party: Companion[],
-    enemyOrEnemies: Enemy | Enemy[]
+    enemyOrEnemies: Enemy | Enemy[],
+    opening: CombatOpening = 'normal'
   ): InitiativeEntry[] {
-    const list: InitiativeEntry[] = [];
     const enemies = Array.isArray(enemyOrEnemies) ? enemyOrEnemies : [enemyOrEnemies];
+    const rollFor = (surprised: boolean) =>
+      surprised ? Math.min(DiceEngine.rollDie(20), DiceEngine.rollDie(20)) : DiceEngine.rollDie(20);
 
-    // Player
-    const pDexMod = DiceEngine.getAbilityModifier(player.abilities.dex);
-    const pRoll = DiceEngine.rollDie(20);
-    list.push({
-      id: 'player',
-      name: player.name,
-      isPlayer: true,
-      isCompanion: false,
-      isEnemy: false,
-      dexMod: pDexMod,
-      roll: pRoll,
-      total: pRoll + pDexMod,
-      portrait: player.portrait || '⚔️'
-    });
+    const heroEntry = (h: PlayerStats | Companion, isPlayer: boolean): InitiativeEntry => {
+      const dexMod = mod(h.abilities?.dex) + (powerOf(h).initiative || 0);
+      const roll = rollFor(opening === 'ambushed');
+      return {
+        id: isPlayer ? 'player' : h.id, name: h.name, nameTh: isPlayer ? h.name : nameOf(h.id)[1],
+        isPlayer, isCompanion: !isPlayer, isEnemy: false,
+        dexMod, roll, total: roll + dexMod, portrait: h.portrait || '⚔️'
+      };
+    };
 
-    // Companions
-    party.forEach(comp => {
-      const cDexMod = DiceEngine.getAbilityModifier(comp.abilities.dex);
-      const cRoll = DiceEngine.rollDie(20);
-      list.push({
-        id: comp.id,
-        name: comp.name,
-        isPlayer: false,
-        isCompanion: true,
-        isEnemy: false,
-        dexMod: cDexMod,
-        roll: cRoll,
-        total: cRoll + cDexMod,
-        portrait: comp.portrait || '🛡️'
-      });
-    });
-
-    // Enemies
-    enemies.forEach((enemy) => {
-      const eRoll = DiceEngine.rollDie(20);
-      list.push({
-        id: enemy.id,
-        name: enemy.nameEn,
-        isPlayer: false,
-        isCompanion: false,
-        isEnemy: true,
-        dexMod: Math.floor(enemy.atk / 2),
-        roll: eRoll,
-        total: eRoll + Math.floor(enemy.atk / 2),
-        portrait: enemy.icon || '🐺'
-      });
-    });
-
-    // Sort descending by total initiative
-    return list.sort((a, b) => b.total - a.total);
+    const list: InitiativeEntry[] = [
+      heroEntry(player, true),
+      ...party.map(c => heroEntry(c, false)),
+      ...enemies.map(e => {
+        const dexMod = Math.max(0, e.ac - 12);
+        const roll = rollFor(opening === 'advantage');
+        return {
+          id: e.id, name: e.nameEn, nameTh: e.nameTh,
+          isPlayer: false, isCompanion: false, isEnemy: true,
+          dexMod, roll, total: roll + dexMod, portrait: e.icon || '🐺'
+        };
+      })
+    ];
+    // Ties go to the higher bonus, then to the party.
+    return list.sort((a, b) => b.total - a.total || b.dexMod - a.dexMod || Number(a.isEnemy) - Number(b.isEnemy));
   }
 
+  /** d20 attack roll with advantage / disadvantage. Natural 20 crits, natural 1 misses. */
+  public static rollAttack(bonus: number, ac: number, advantage: boolean, disadvantage: boolean, power: Power = {}) {
+    const d20 = () => { const n = DiceEngine.rollDie(20); return n === 1 && power.lucky ? DiceEngine.rollDie(20) : n; };
+    const a = d20();
+    const b = d20();
+    const net = advantage === disadvantage ? 0 : advantage ? 1 : -1;
+    const die = net === 0 ? a : net > 0 ? Math.max(a, b) : Math.min(a, b);
+    const total = die + bonus;
+    const isCrit = die >= 20 - (power.crit || 0);
+    const isFumble = die === 1;
+    const sign = bonus >= 0 ? `+ ${bonus}` : `- ${-bonus}`;
+    const dice = net === 0 ? `${die}` : `${a}, ${b} → ${die}`;
+    return {
+      hit: isCrit || (!isFumble && total >= ac), isCrit, isFumble,
+      textEn: `d20 [${dice}] ${sign} = ${total} vs AC ${ac}${net > 0 ? ' (advantage)' : net < 0 ? ' (disadvantage)' : ''}`,
+      textTh: `d20 [${dice}] ${sign} = ${total} เทียบ AC ${ac}${net > 0 ? ' (ได้เปรียบ)' : net < 0 ? ' (เสียเปรียบ)' : ''}`
+    };
+  }
+
+  /** Applies resistances, Broken and break damage, then takes the HP off. */
+  public static hurtEnemy(
+    enemy: Enemy,
+    amount: number,
+    element: ElementalType | undefined,
+    breakAmount: number,
+    logs: CombatLogEntry[]
+  ): number {
+    const { dealt: dmg, soaked, result } = wound(enemy, amount, element);
+    if (soaked) logs.push(logEntry('info', `🔷 The barrier soaks ${soaked} (${enemy.barrier} left)`, `🔷 เกราะพลังรับไว้ ${soaked} (เหลือ ${enemy.barrier})`));
+    if (result !== 'normal') {
+      const text = {
+        weak: ['🎯 Weakness! +50% damage', '🎯 โจมตีถูกจุดอ่อน! ดาเมจ +50%'],
+        resist: ['🧱 Resisted: half damage', '🧱 ศัตรูต้านทานธาตุนี้ ดาเมจเหลือครึ่ง'],
+        immune: ['🚫 Immune: no damage', '🚫 ศัตรูไม่ได้รับผลจากธาตุนี้เลย']
+      }[result];
+      logs.push(logEntry('info', text[0], text[1]));
+    }
+    logs.push(logEntry(
+      'damage',
+      `💥 ${enemy.nameEn} takes ${dmg} damage (${enemy.hp}/${enemy.maxHp} HP)`,
+      `💥 ${enemy.nameTh} เสียหาย ${dmg} หน่วย (เหลือ ${enemy.hp}/${enemy.maxHp} HP)`
+    ));
+    if (enemy.hp > 0) CombatEngine.applyBreakDamage(enemy, breakAmount + (result === 'weak' ? 6 : 0), logs);
+    else logs.push(logEntry('crit', `☠️ ${enemy.nameEn} is defeated!`, `☠️ ${enemy.nameTh} ถูกกำจัดแล้ว!`));
+    return dmg;
+  }
+
+  /** The target rolls a save against the caster's DC; on a failure the condition lands. */
+  private static tryInflictOnEnemy(player: PlayerStats, enemy: Enemy, skill: Skill, logs: CombatLogEntry[]): void {
+    if (!skill.inflictsStatus || enemy.hp <= 0) return;
+    const dc = spellSaveDC(player);
+    const roll = DiceEngine.rollDie(20);
+    const total = roll + enemySaveBonus(enemy);
+    const status = skill.inflictsStatus;
+    const name = STATUS_NAMES[status] || { en: status, th: status };
+    if (total >= dc) {
+      logs.push(logEntry('dice',
+        `🛡️ ${enemy.nameEn} saves against ${name.en} (${total} vs DC ${dc})`,
+        `🛡️ ${enemy.nameTh} ต้านทาน${name.th}ได้ (${total} เทียบ DC ${dc})`));
+      return;
+    }
+    const isDot = status === 'burning' || status === 'poison' || status === 'bleeding' || status === 'corrosion';
+    StatusEffectEngine.addStatusEffect(enemy, {
+      type: status,
+      duration: status === 'frozen' || status === 'stunned' ? 1 : skill.statusDuration || 2,
+      power: isDot ? 3 + Math.floor(player.level / 2) : 0
+    });
+    logs.push(logEntry('status',
+      `✨ ${enemy.nameEn} fails its save (${total} vs DC ${dc}): ${name.en}!`,
+      `✨ ${enemy.nameTh} ต้านทานไม่สำเร็จ (${total} เทียบ DC ${dc}) ติดสถานะ${name.th}!`));
+  }
+
+  /** Weapon attack: d20 + ability + proficiency vs AC. */
   public static executePlayerAttack(
     player: PlayerStats,
-    enemy: Enemy
+    enemy: Enemy,
+    options: { advantage?: boolean } = {}
   ): CombatActionResolution {
     const logs: CombatLogEntry[] = [];
-    const dexMod = DiceEngine.getAbilityModifier(player.abilities.dex);
-    const strMod = DiceEngine.getAbilityModifier(player.abilities.str);
-    const atkMod = Math.max(dexMod, strMod) + (player.equippedWeapon?.atkBonus || 0);
-
-    // D&D status penalties for player
-    let hitPenalty = 0;
-    if (player.statusEffects.some(s => s.type === 'poison')) hitPenalty -= 3;
-    if (player.statusEffects.some(s => s.type === 'slowed')) hitPenalty -= 2;
-    if (player.statusEffects.some(s => s.type === 'malnourished')) hitPenalty -= 2;
-    if (player.statusEffects.some(s => s.type === 'exhausted')) hitPenalty -= 2;
-    if (player.statusEffects.some(s => s.type === 'injury_fractured_arm')) hitPenalty -= 2;
-    if (player.statusEffects.some(s => s.type === 'injury_concussion')) hitPenalty -= 2;
-    if (player.statusEffects.some(s => s.type === 'well_fed')) hitPenalty += 1;
-
-    // If enemy is slowed, their effective AC is reduced by 2
-    const isEnemySlowed = enemy.statusEffects.some(s => s.type === 'slowed');
-    const effectiveEnemyAC = isEnemySlowed ? Math.max(10, enemy.ac - 2) : enemy.ac;
-
-    const rollResult = DiceEngine.rollD20(player.abilities.str, effectiveEnemyAC, { proficiencyBonus: 2 });
     soundManager.playDiceRoll();
+    const power = powerOf(player);
+    const surprise = !!power.firstStrike && !player.spent?.firstStrike;
+    player.spent = { ...player.spent, firstStrike: true };
+    const roll = CombatEngine.rollAttack(
+      attackBonus(player) + attackStatusBonus(player) + (power.hit || 0),
+      effectiveAC(enemy),
+      !!options.advantage || surprise || grantsAdvantage(enemy),
+      attacksWithDisadvantage(player),
+      power
+    );
+    logs.push(logEntry('dice',
+      `🎲 ${player.name} attacks ${enemy.nameEn}: ${roll.textEn}`,
+      `🎲 ${player.name} โจมตี ${enemy.nameTh}: ${roll.textTh}`));
 
-    const finalRollTotal = rollResult.total + hitPenalty;
-
-    logs.push({
-      id: Math.random().toString(),
-      type: 'dice',
-      textEn: `🎲 Attack Roll: d20 [${rollResult.chosenRoll}] + ${atkMod}${hitPenalty !== 0 ? ` (${hitPenalty} status)` : ''} = ${finalRollTotal} vs Enemy AC ${effectiveEnemyAC}${isEnemySlowed ? ' (Slow penalty)' : ''}`,
-      textTh: `🎲 ทอยโจมตี: d20 [${rollResult.chosenRoll}] + ${atkMod}${hitPenalty !== 0 ? ` (${hitPenalty} สถานะผิดปกติ)` : ''} = ${finalRollTotal} เทียบกับเกราะ AC ${effectiveEnemyAC}${isEnemySlowed ? ' (ผลของสถานะหนืด)' : ''}`,
-      timestamp: Date.now()
-    });
-
-    if (rollResult.isCritFailure) {
-      soundManager.playCriticalFailure();
-      logs.push({
-        id: Math.random().toString(),
-        type: 'crit',
-        textEn: `⚠️ CRITICAL FAILURE! Natural 1! Your weapon slips awkwardly!`,
-        textTh: `⚠️ พลาดอย่างรุนแรง! ทอยได้ 1 อาวุธของคุณแฉลบพลาดเป้า!`,
-        timestamp: Date.now()
-      });
-      return {
-        actionNameEn: 'Attack (Critical Miss)',
-        actionNameTh: 'โจมตี (พลาดเป้า)',
-        isCritFail: true,
-        logEntries: logs
-      };
+    if (!roll.hit) {
+      if (roll.isFumble) soundManager.playCriticalFailure(); else soundManager.playAttack();
+      logs.push(roll.isFumble
+        ? logEntry('info', '⚠️ Natural 1! A clumsy miss.', '⚠️ ทอยได้ 1! พลาดเป้าอย่างจัง')
+        : logEntry('info', `💨 Miss! ${enemy.nameEn} turns the blow aside.`, `💨 พลาดเป้า! ${enemy.nameTh} ปัดป้องไว้ได้`));
+      return { actionNameEn: 'Attack (Miss)', actionNameTh: 'โจมตี (พลาด)', isCritFail: roll.isFumble, logEntries: logs };
     }
 
-    if (finalRollTotal >= effectiveEnemyAC || rollResult.isCritSuccess) {
-      const isCrit = rollResult.isCritSuccess;
-      if (isCrit) {
-        soundManager.playCriticalHit();
-        logs.push({
-          id: Math.random().toString(),
-          type: 'crit',
-          textEn: `💥 CRITICAL HIT! Natural 20! A devastating strike!`,
-          textTh: `💥 ปาฏิหาริย์แห่งโชค! CRITICAL HIT ทอยได้ 20 ดาบผ่าจุดตายอย่างจัง!`,
-          timestamp: Date.now()
-        });
-      } else {
-        soundManager.playAttack();
-        logs.push({
-          id: Math.random().toString(),
-          type: 'player',
-          textEn: `⚔️ Direct Hit! Your blade cuts through the beast's guard!`,
-          textTh: `⚔️ โจมตีเข้าเป้าอย่างจัง! คมอาวุธแหวกผ่านการป้องกันของศัตรู!`,
-          timestamp: Date.now()
-        });
-      }
-
-      const damageRoll = DiceEngine.rollDamage(8, player.atk + atkMod, isCrit);
-      const effectiveDef = enemy.guarding ? enemy.def * 2 : enemy.def;
-      let finalDmg = Math.max(1, damageRoll.total - effectiveDef);
-
-      if (player.statusEffects.some(s => s.type === 'well_fed')) {
-        finalDmg += 2;
-      }
-      if (player.statusEffects.some(s => s.type === 'malnourished')) {
-        finalDmg = Math.max(1, Math.floor(finalDmg * 0.85));
-      }
-
-      if (enemy.isBroken) {
-        finalDmg = Math.floor(finalDmg * 1.5);
-        logs.push({
-          id: Math.random().toString(),
-          type: 'crit',
-          textEn: `⚡ VULNERABILITY! Staggered defense amplifies attack by +50%! (${finalDmg} DMG)`,
-          textTh: `⚡ โจมตีจุดอ่อน! ศัตรูติดสถานะ Broken ได้รับความเสียหายเพิ่มขึ้น +50%! (${finalDmg} หน่วย)`,
-          timestamp: Date.now()
-        });
-      }
-
-      enemy.hp = Math.max(0, enemy.hp - finalDmg);
-      enemy.guarding = false;
-
-      // Apply Break damage on hit: Crit deals 8, normal deals 4
-      CombatEngine.applyBreakDamage(enemy, isCrit ? 8 : 4, logs);
-
-      logs.push({
-        id: Math.random().toString(),
-        type: 'damage',
-        textEn: `💥 You dealt ${finalDmg} damage to ${enemy.nameEn}! (${enemy.hp}/${enemy.maxHp} HP remaining)`,
-        textTh: `💥 สร้างความเสียหาย ${finalDmg} หน่วยให้แก่ ${enemy.nameTh}! (เหลือ ${enemy.hp}/${enemy.maxHp} HP)`,
-        timestamp: Date.now()
-      });
-
-      return {
-        playerDamageDealt: finalDmg,
-        isCrit,
-        actionNameEn: 'Attack',
-        actionNameTh: 'โจมตี',
-        logEntries: logs
-      };
+    if (roll.isCrit) {
+      soundManager.playCriticalHit();
+      logs.push(logEntry('crit', '💥 CRITICAL HIT! Double dice!', '💥 คริติคอล! ทอยลูกเต๋าดาเมจสองเท่า!'));
     } else {
       soundManager.playAttack();
-      logs.push({
-        id: Math.random().toString(),
-        type: 'info',
-        textEn: `💨 Miss! The attack was deflected by ${enemy.nameEn}'s armor.`,
-        textTh: `💨 พลาดเป้า! การโจมตีถูกเบี่ยงเบนโดยการป้องกันของ ${enemy.nameTh}`,
-        timestamp: Date.now()
-      });
-      return {
-        actionNameEn: 'Attack (Miss)',
-        actionNameTh: 'โจมตี (เฉียดไป)',
-        logEntries: logs
-      };
     }
+    const damage = DiceEngine.rollDamage(
+      weaponDie(player), player.atk + mod(player.abilities[CLASS_RULES[player.classId]?.attack || 'str']) + damageStatusBonus(player) + (power.damage || 0), roll.isCrit
+    ).total * (1 + ((power.weaponPct || 0) + CombatEngine.againstTarget(player, enemy)) / 100);
+    const armor = enemy.guarding ? enemy.def * 2 : enemy.def;
+    enemy.guarding = false;
+    const dealt = CombatEngine.hurtEnemy(enemy, Math.max(1, damage - armor), player.equippedWeapon?.element, (roll.isCrit ? 8 : 4) + (power.breaker || 0), logs);
+    const extra = CombatEngine.weaponHit(player, enemy, dealt, logs);
+    return { playerDamageDealt: dealt + extra, isCrit: roll.isCrit, actionNameEn: 'Attack', actionNameTh: 'โจมตี', logEntries: logs };
   }
 
   /**
-   * Execute Player Class Skills with D&D status effects (Freezing/Slow, Stun, Burning, Poison)
+   * Uses a class skill. Healing and protection skills help the party, area
+   * skills let each enemy save for half, and single-target skills roll to hit.
    */
   public static executePlayerSkill(
     player: PlayerStats,
     enemy: Enemy,
     skill: Skill,
-    party: Companion[]
+    party: Companion[],
+    options: { advantage?: boolean } = {}
   ): CombatActionResolution {
     const logs: CombatLogEntry[] = [];
+    const base = { actionNameEn: skill.nameFallbackEn, actionNameTh: skill.nameFallbackTh, logEntries: logs };
+    if (!CombatEngine.payForSkill(player, skill, logs)) return { ...base, success: false };
 
-    if (player.mp < skill.mpCost) {
-      logs.push({
-        id: Math.random().toString(),
-        type: 'info',
-        textEn: `❌ Not enough MP! (Requires ${skill.mpCost} MP)`,
-        textTh: `❌ มานาไม่เพียงพอ! (ต้องการ ${skill.mpCost} MP)`,
-        timestamp: Date.now()
-      });
-      return {
-        actionNameEn: skill.nameFallbackEn,
-        actionNameTh: skill.nameFallbackTh,
-        logEntries: logs
-      };
+    if (skill.targetType === 'self' || skill.targetType === 'single_ally' || skill.targetType === 'all_allies') {
+      return { ...base, ...CombatEngine.supportSkill(player, party, skill, logs), success: true };
     }
 
-    player.mp -= skill.mpCost;
-
-    // Self Heals (e.g. Second Wind)
-    if (skill.healAmount && skill.targetType === 'self') {
-      soundManager.playHeal();
-      const prevHp = player.hp;
-      player.hp = Math.min(player.maxHp, player.hp + skill.healAmount);
-      const healed = player.hp - prevHp;
-
-      logs.push({
-        id: Math.random().toString(),
-        type: 'heal',
-        textEn: `💚 You activated ${skill.nameFallbackEn}, restoring ${healed} HP!`,
-        textTh: `💚 คุณเปิดใช้งาน ${skill.nameFallbackTh} ฟื้นฟู ${healed} HP!`,
-        timestamp: Date.now()
-      });
-
-      return {
-        playerHealed: healed,
-        actionNameEn: skill.nameFallbackEn,
-        actionNameTh: skill.nameFallbackTh,
-        logEntries: logs
-      };
-    }
-
-    // Offensive Skills
-    soundManager.playFireBurst();
-
-    logs.push({
-      id: Math.random().toString(),
-      type: 'player',
-      textEn: `✨ SKILL CAST: You unleash ${skill.nameFallbackEn}!`,
-      textTh: `✨ ปลดปล่อยสกิล: คุณใช้ ${skill.nameFallbackTh}!`,
-      timestamp: Date.now()
-    });
-
-    const isMagic = skill.element && ['ice', 'fire', 'holy', 'lightning'].includes(skill.element);
-    const mod = isMagic
-      ? DiceEngine.getAbilityModifier(player.abilities.int)
-      : DiceEngine.getAbilityModifier(player.abilities.str);
-
-    let mult = skill.baseDamageMultiplier || 1.4;
-
-    // ================= ELEMENTAL / STATUS SYNERGY COMBOS =================
-    // 1. Fire on Poison -> VOLATILE DETONATION
-    const hasPoison = enemy.statusEffects.some(s => s.type === 'poison');
-    if (skill.element === 'fire' && hasPoison) {
-      mult += 0.8;
-      enemy.statusEffects = enemy.statusEffects.filter(s => s.type !== 'poison');
-      logs.push({
-        id: Math.random().toString(),
-        type: 'crit',
-        textEn: `💥 ELEMENTAL COMBO! Flame ignites the venomous toxins, triggering a VOLATILE CHEMICAL DETONATION! (+80% Bonus DMG!)`,
-        textTh: `💥 คอมโบธาตุระเบิด! เปลวเพลิงจุดชนวนพิษร้าย เกิดการระเบิดรุนแรง! (เพิ่มพลังโจมตี +80%!)`,
-        timestamp: Date.now()
-      });
-    }
-
-    // 2. Ice on Slowed / Bleeding -> CRYO-SHATTER
-    const hasSlowOrBleed = enemy.statusEffects.some(s => s.type === 'slowed' || s.type === 'bleeding');
-    if (skill.element === 'ice' && hasSlowOrBleed) {
-      mult += 0.6;
-      logs.push({
-        id: Math.random().toString(),
-        type: 'crit',
-        textEn: `❄️ CRYO-SHATTER COMBO! Glacial frost crystalizes exposed wounds, shattering brittle armor! (+60% Bonus DMG!)`,
-        textTh: `❄️ คอมโบน้ำแข็งแตกสลาย! ไอเย็นเยือกแข็งกระแทกใส่แผลเปิด บดขยี้เกราะศัตรูแหลกละเอียด! (+60% โบนัส!)`,
-        timestamp: Date.now()
-      });
-    }
-
-    // 3. Holy on Undead / Boss -> RADIANT RETRIBUTION
-    if (skill.element === 'holy' && (enemy.isBoss || enemy.behaviorType === 'knight')) {
-      mult += 0.75;
-      logs.push({
-        id: Math.random().toString(),
-        type: 'crit',
-        textEn: `✨ RADIANT RETRIBUTION! Holy celestial light sears through demonic corruption! (+75% Sacred DMG!)`,
-        textTh: `✨ ทัณฑ์เทวะศักดิ์สิทธิ์! แสงสวรรค์เผาผลาญความมืดมิดของศัตรูอย่างรุนแรง! (+75% โบนัสศักดิ์สิทธิ์!)`,
-        timestamp: Date.now()
-      });
-    }
-
-    // 4. Lightning on Slowed / Chilled -> SUPERCONDUCT
-    const hasSlowOrChilled = enemy.statusEffects.some(s => s.type === 'slowed');
-    if (skill.element === 'lightning' && hasSlowOrChilled) {
-      mult += 0.65;
-      logs.push({
-        id: Math.random().toString(),
-        type: 'crit',
-        textEn: `⚡ SUPERCONDUCT COMBO! Lightning arcs through conductive frost, discharging massive shock! (+65% Shock DMG!)`,
-        textTh: `⚡ ซูเปอร์คอนดักต์คอมโบ! สายฟ้าผ่าลงบนไอเย็น เกิดกระแสไฟฟ้าช็อตรุนแรง! (+65% ดาเมจสายฟ้า!)`,
-        timestamp: Date.now()
-      });
-    }
-
-    const baseDamage = Math.floor((player.atk + mod) * mult);
-    const roll = DiceEngine.rollDie(6) + DiceEngine.rollDie(6);
-    const rawDmg = baseDamage + roll;
-    let finalDmg = Math.max(3, rawDmg - Math.floor(enemy.def / 2));
-
-    if (enemy.isBroken) {
-      finalDmg = Math.floor(finalDmg * 1.5);
-      logs.push({
-        id: Math.random().toString(),
-        type: 'crit',
-        textEn: `⚡ VULNERABILITY! Staggered defense amplifies skill damage by +50%! (${finalDmg} DMG)`,
-        textTh: `⚡ โจมตีจุดอ่อน! ศัตรูติดสถานะ Broken ได้รับความเสียหายจากสกิลเพิ่มขึ้น +50%! (${finalDmg} หน่วย)`,
-        timestamp: Date.now()
-      });
-    }
-
-    enemy.hp = Math.max(0, enemy.hp - finalDmg);
-
-    // Apply Break damage from skill
-    let breakAmount = 6;
-    if (skill.id.includes('bash') || skill.id.includes('slam') || skill.id.includes('breaker') || skill.id.includes('earthshaker')) {
-      breakAmount = 14;
-    } else if (skill.id.includes('cleave') || skill.id.includes('whirlwind') || skill.id.includes('meteor')) {
-      breakAmount = 10;
-    }
-    if (skill.element && enemy.weaknesses && enemy.weaknesses.includes(skill.element)) {
-      breakAmount += 6;
-      logs.push({
-        id: Math.random().toString(),
-        type: 'crit',
-        textEn: `🎯 WEAKNESS EXPLOITED! ${skill.element.toUpperCase()} strike crushes enemy break shield! (+6 Break)`,
-        textTh: `🎯 โจมตีธาตุที่แพ้ทาง! ธาตุ ${skill.element.toUpperCase()} ทำลายเกราะ Break ของศัตรูอย่างหนัก! (+6 Break)`,
-        timestamp: Date.now()
-      });
-    }
-    CombatEngine.applyBreakDamage(enemy, breakAmount, logs);
-
-    // Status Condition Infliction logic
-    if (skill.inflictsStatus) {
-      const chance = skill.statusChance || 0.80;
-      if (Math.random() <= chance) {
-        const duration = skill.statusDuration || 2;
-        const statusType = skill.inflictsStatus;
-
-        // Special handling for Freezing / Slow
-        if (statusType === 'frozen') {
-          // 50% chance for full Freeze (turn loss), 50% for Slow (sluggish)
-          if (Math.random() < 0.5) {
-            StatusEffectEngine.addStatusEffect(enemy, { type: 'frozen', duration: 1, power: 3 });
-            logs.push({
-              id: Math.random().toString(),
-              type: 'status',
-              textEn: `❄️ DEEP FREEZE! ${enemy.nameEn} is encased in crystal ice! (Skips next turn!)`,
-              textTh: `❄️ แช่แข็งสมบูรณ์! ร่างของ ${enemy.nameTh} ถูกห่อหุ้มด้วยผลึกน้ำแข็ง (ศัตรูจะเสียเทิร์นถัดไป!)`,
-              timestamp: Date.now()
-            });
-          } else {
-            StatusEffectEngine.addStatusEffect(enemy, { type: 'slowed', duration: 2, power: 0 });
-            logs.push({
-              id: Math.random().toString(),
-              type: 'status',
-              textEn: `🐌 SLOW AFFLICTION! Sub-zero frost freezes ${enemy.nameEn}'s limbs! (Slowed status for 2 turns!)`,
-              textTh: `🐌 ติดสถานะหนืด! ไอเย็นเยือกแข็งทำให้กล้ามเนื้อของ ${enemy.nameTh} เคลื่อนไหวฝืดเคือง (ติดสถานะหนืด 2 เทิร์น!)`,
-              timestamp: Date.now()
-            });
-          }
-        } else if (statusType === 'stunned') {
-          StatusEffectEngine.addStatusEffect(enemy, { type: 'stunned', duration: 1, power: 0 });
-          logs.push({
-            id: Math.random().toString(),
-            type: 'status',
-            textEn: `💫 CONCUSSIVE STUN! ${enemy.nameEn} is dazed and CANNOT ACT next turn!`,
-            textTh: `💫 สตั๊นมึนงง! แรงกระแทกทำให้ ${enemy.nameTh} มึนงงชะงัก (ข้ามเทิร์นถัดไป!)`,
-            timestamp: Date.now()
-          });
-        } else if (statusType === 'burning') {
-          StatusEffectEngine.addStatusEffect(enemy, { type: 'burning', duration: 2, power: 5 });
-          logs.push({
-            id: Math.random().toString(),
-            type: 'status',
-            textEn: `🔥 IGNITED! ${enemy.nameEn} bursts into persistent aether flames!`,
-            textTh: `🔥 เปลวเพลิงลุกไหม้! ${enemy.nameTh} ติดสถานะเผาไหม้ เสียเลือดต่อเนื่อง!`,
-            timestamp: Date.now()
-          });
-        } else if (statusType === 'poison') {
-          StatusEffectEngine.addStatusEffect(enemy, { type: 'poison', duration: 3, power: 4 });
-          logs.push({
-            id: Math.random().toString(),
-            type: 'status',
-            textEn: `🧪 ENVENOMED! Deadly viper toxins course through ${enemy.nameEn}'s body! (Poisoned)`,
-            textTh: `🧪 พิษแทรกซึม! พิษร้ายเข้าสู่กระแสเลือดของ ${enemy.nameTh}! (ติดพิษต่อเนื่อง)`,
-            timestamp: Date.now()
-          });
-        } else {
-          StatusEffectEngine.addStatusEffect(enemy, { type: statusType, duration, power: 3 });
-        }
+    const isSpell = !!skill.element && skill.element !== 'physical';
+    if (isSpell) soundManager.playFireBurst(); else soundManager.playAttack();
+    const power = powerOf(player);
+    let dealt = 0, landed = 0, isCrit = false, isCritFail = false;
+    for (let i = 0; i < (skill.hits || 1) && enemy.hp > 0; i++) {
+      const roll = CombatEngine.rollAttack(
+        spellAttackBonus(player) + attackStatusBonus(player) + (power.hit || 0),
+        effectiveAC(enemy),
+        !!options.advantage || grantsAdvantage(enemy),
+        attacksWithDisadvantage(player),
+        power
+      );
+      logs.push(logEntry('dice',
+        `🎲 ${skill.nameFallbackEn} on ${enemy.nameEn}: ${roll.textEn}`,
+        `🎲 ${skill.nameFallbackTh} ใส่ ${enemy.nameTh}: ${roll.textTh}`));
+      if (!roll.hit) {
+        isCritFail = isCritFail || roll.isFumble;
+        logs.push(logEntry('info', `💨 Miss! ${skill.nameFallbackEn} fails to connect.`, `💨 พลาดเป้า! ${skill.nameFallbackTh} ไม่โดน`));
+        continue;
       }
+      landed += 1;
+      if (roll.isCrit) {
+        isCrit = true;
+        soundManager.playCriticalHit();
+        logs.push(logEntry('crit', '💥 CRITICAL HIT! Double dice!', '💥 คริติคอล! ทอยลูกเต๋าดาเมจสองเท่า!'));
+      }
+      dealt += CombatEngine.hurtEnemy(
+        enemy, CombatEngine.skillDamage(player, enemy, skill, logs, roll.isCrit), skill.element, CombatEngine.skillBreak(skill) + (power.breaker || 0), logs
+      );
+      if (enemy.hp > 0 || powerOf(player).charge?.all) CombatEngine.chargeUp(player, enemy, logs);
     }
-
-    logs.push({
-      id: Math.random().toString(),
-      type: 'damage',
-      textEn: `💥 ${skill.nameFallbackEn} struck ${enemy.nameEn} for ${finalDmg} damage! (${enemy.hp}/${enemy.maxHp} HP remaining)`,
-      textTh: `💥 ${skill.nameFallbackTh} สร้างความเสียหาย ${finalDmg} หน่วยแก่ ${enemy.nameTh}! (เหลือ ${enemy.hp}/${enemy.maxHp} HP)`,
-      timestamp: Date.now()
-    });
-
-    return {
-      playerDamageDealt: finalDmg,
-      actionNameEn: skill.nameFallbackEn,
-      actionNameTh: skill.nameFallbackTh,
-      logEntries: logs
-    };
+    if (landed === 0) return { ...base, isCritFail, success: true };
+    CombatEngine.tryInflictOnEnemy(player, enemy, skill, logs);
+    const drained = Math.min(player.maxHp - player.hp, Math.floor(dealt * (skill.drain || 0) / 100));
+    if (drained > 0) {
+      player.hp += drained;
+      logs.push(logEntry('heal', `🦇 ${player.name} drinks ${drained} HP`, `🦇 ${player.name} สูบ HP ${drained} หน่วย`));
+    }
+    return { ...base, playerDamageDealt: dealt, playerHealed: Math.max(0, drained), isCrit, success: true };
   }
 
-  /**
-   * Executes multi-target AOE skills (Whirlwind, Ground Breaker, Blizzard, Meteor,
-   * Rain of Arrows, Holy Nova, Dark Nova) across all living battlefield enemies.
-   * Deducts MP only once and processes individual Break & Status interactions.
-   */
+  /** Area skill: MP is paid once and every living enemy saves for half damage. */
   public static executePlayerAoeSkill(
     player: PlayerStats,
     enemies: Enemy[],
@@ -948,132 +794,135 @@ export class CombatEngine {
     party: Companion[]
   ): CombatActionResolution {
     const logs: CombatLogEntry[] = [];
-    const aliveEnemies = enemies.filter(e => e.hp > 0);
-
-    if (player.mp < skill.mpCost) {
-      logs.push({
-        id: Math.random().toString(),
-        type: 'info',
-        textEn: `❌ Not enough MP for ${skill.nameFallbackEn}! (Requires ${skill.mpCost} MP)`,
-        textTh: `❌ มานาไม่เพียงพอสำหรับ ${skill.nameFallbackTh}! (ต้องการ ${skill.mpCost} MP)`,
-        timestamp: Date.now()
-      });
-      return {
-        actionNameEn: skill.nameFallbackEn,
-        actionNameTh: skill.nameFallbackTh,
-        logEntries: logs
-      };
-    }
-
-    player.mp -= skill.mpCost;
+    const base = { actionNameEn: skill.nameFallbackEn, actionNameTh: skill.nameFallbackTh, logEntries: logs };
+    if (!CombatEngine.payForSkill(player, skill, logs)) return { ...base, success: false };
     soundManager.playFireBurst();
+    logs.push(logEntry('player',
+      `🌀 ${player.name} unleashes ${skill.nameFallbackEn} on every enemy!`,
+      `🌀 ${player.name} ใช้ ${skill.nameFallbackTh} ใส่ศัตรูทุกตัว!`));
 
-    logs.push({
-      id: Math.random().toString(),
-      type: 'crit',
-      textEn: `💥 AOE ULTIMATE: ${player.name} unleashes ${skill.nameFallbackEn} across the entire battlefield!`,
-      textTh: `💥 ท่าไม้ตายครอบคลุมพื้นที่: ${player.name} ปปลดปล่อย ${skill.nameFallbackTh} กวาดล้างทั้งสมรภูมิ!`,
-      timestamp: Date.now()
+    const dc = spellSaveDC(player);
+    let total = 0;
+    enemies.filter(e => e.hp > 0).forEach(e => {
+      const save = DiceEngine.rollDie(20) + enemySaveBonus(e);
+      const saved = save >= dc;
+      logs.push(logEntry('dice',
+        `🎲 ${e.nameEn} saves: ${save} vs DC ${dc} – ${saved ? 'half damage' : 'full damage'}`,
+        `🎲 ${e.nameTh} ทอยหลบ: ${save} เทียบ DC ${dc} – ${saved ? 'ดาเมจครึ่งเดียว' : 'รับดาเมจเต็ม'}`));
+      const raw = CombatEngine.skillDamage(player, e, skill, logs, false);
+      total += CombatEngine.hurtEnemy(e, saved ? raw / 2 : raw, skill.element, CombatEngine.skillBreak(skill), logs);
+      if (!saved) CombatEngine.tryInflictOnEnemy(player, e, skill, logs);
     });
 
-    const isMagic = skill.element && ['ice', 'fire', 'holy', 'lightning'].includes(skill.element);
-    const mod = isMagic
-      ? DiceEngine.getAbilityModifier(player.abilities.int)
-      : DiceEngine.getAbilityModifier(player.abilities.str);
-
-    let totalDamageDealt = 0;
-
-    aliveEnemies.forEach(curEnemy => {
-      let mult = skill.baseDamageMultiplier || 1.35;
-
-      // Synergy combos per enemy:
-      if (skill.element === 'fire' && curEnemy.statusEffects.some(s => s.type === 'poison')) {
-        mult += 0.7;
-        curEnemy.statusEffects = curEnemy.statusEffects.filter(s => s.type !== 'poison');
-        logs.push({
-          id: Math.random().toString(),
-          type: 'crit',
-          textEn: `💥 VOLATILE DETONATION on ${curEnemy.nameEn}! (+70% Combo DMG)`,
-          textTh: `💥 พิษระเบิดเพลิงใส่ ${curEnemy.nameTh}! (+70% โบนัสคอมโบ)`,
-          timestamp: Date.now()
-        });
-      }
-
-      if (skill.element === 'ice' && curEnemy.statusEffects.some(s => s.type === 'slowed' || s.type === 'bleeding')) {
-        mult += 0.6;
-        logs.push({
-          id: Math.random().toString(),
-          type: 'crit',
-          textEn: `❄️ CRYO-SHATTER on ${curEnemy.nameEn}! (+60% Shatter DMG)`,
-          textTh: `❄️ คอมโบน้ำแข็งแตกสลายใส่ ${curEnemy.nameTh}! (+60% โบนัส)`,
-          timestamp: Date.now()
-        });
-      }
-
-      const baseDamage = Math.floor((player.atk + mod) * mult);
-      const roll = DiceEngine.rollDie(6) + DiceEngine.rollDie(4);
-      let rawDmg = Math.max(3, baseDamage + roll - Math.floor(curEnemy.def / 2));
-
-      if (curEnemy.isBroken) {
-        rawDmg = Math.floor(rawDmg * 1.5);
-      }
-
-      curEnemy.hp = Math.max(0, curEnemy.hp - rawDmg);
-      totalDamageDealt += rawDmg;
-
-      // Apply Break damage
-      const breakAmt = (skill.id.includes('breaker') || skill.id.includes('earthshaker')) ? 14 : 9;
-      CombatEngine.applyBreakDamage(curEnemy, breakAmt, logs);
-
-      logs.push({
-        id: Math.random().toString(),
-        type: 'damage',
-        textEn: `⚔️ ${curEnemy.nameEn} takes ${rawDmg} AOE damage! (${curEnemy.hp}/${curEnemy.maxHp} HP)`,
-        textTh: `⚔️ ${curEnemy.nameTh} โดนดาเมจพื้นที่ ${rawDmg} หน่วย! (เหลือ ${curEnemy.hp}/${curEnemy.maxHp} HP)`,
-        timestamp: Date.now()
-      });
-
-      // Status Infliction
-      if (skill.inflictsStatus && Math.random() <= (skill.statusChance || 0.75)) {
-        StatusEffectEngine.addStatusEffect(curEnemy, {
-          type: skill.inflictsStatus,
-          duration: skill.statusDuration || 2,
-          power: 4
-        });
-      }
-    });
-
-    return {
-      playerDamageDealt: totalDamageDealt,
-      actionNameEn: skill.nameFallbackEn,
-      actionNameTh: skill.nameFallbackTh,
-      logEntries: logs
-    };
+    let healed = 0;
+    if (skill.healAmount) {
+      const before = player.hp;
+      player.hp = Math.min(player.maxHp, player.hp + skill.healAmount);
+      healed = player.hp - before;
+      if (healed > 0) logs.push(logEntry('heal', `💚 ${player.name} recovers ${healed} HP`, `💚 ${player.name} ฟื้นฟู ${healed} HP`));
+    }
+    void party;
+    return { ...base, playerDamageDealt: total, playerHealed: healed, success: true };
   }
 
-  public static executeFireBurst(
-    player: PlayerStats,
-    enemy: Enemy
-  ): CombatActionResolution {
-    const fireSkill: Skill = {
-      id: 'skill_fire_burst',
-      nameKey: 'skill_fire_burst',
-      nameFallbackEn: 'Fire Burst',
-      nameFallbackTh: 'ระเบิดเพลิง (Fire Burst)',
-      descKey: 'desc_fire_burst',
-      descFallbackEn: 'Hurls an explosive sphere of aether flames.',
-      descFallbackTh: 'ขว้างลูกบอลเพลิงระเบิดใส่ศัตรู',
-      mpCost: 3,
-      icon: '🔥',
-      targetType: 'single_enemy',
-      baseDamageMultiplier: 1.5,
-      element: 'fire',
-      inflictsStatus: 'burning',
-      statusDuration: 2,
-      statusChance: 0.85,
-      requiredLevel: 1
+  private static payForSkill(player: PlayerStats, skill: Skill, logs: CombatLogEntry[]): boolean {
+    const cost = skillCost(player, skill);
+    if (player.mp < cost) {
+      logs.push(logEntry('info',
+        `❌ Not enough MP for ${skill.nameFallbackEn} (needs ${cost})`,
+        `❌ มานาไม่พอสำหรับ ${skill.nameFallbackTh} (ต้องใช้ ${cost} MP)`));
+      return false;
+    }
+    player.mp -= cost;
+    return true;
+  }
+
+  private static skillBreak(skill: Skill): number {
+    if (/bash|slam|breaker|earthshaker|crushing/.test(skill.id)) return 14;
+    if (/cleave|whirlwind|meteor|bladestorm/.test(skill.id)) return 10;
+    return 6;
+  }
+
+  private static skillDamage(player: PlayerStats, enemy: Enemy, skill: Skill, logs: CombatLogEntry[], isCrit: boolean): number {
+    let mult = skill.baseDamageMultiplier || 1.2;
+    const combo = (cond: boolean, bonus: number, en: string, th: string) => {
+      if (!cond) return;
+      mult += bonus;
+      logs.push(logEntry('crit', en, th));
     };
-    return this.executePlayerSkill(player, enemy, fireSkill, []);
+    if (skill.element === 'fire' && hasStatus(enemy, 'poison')) {
+      StatusEffectEngine.removeStatusEffect(enemy, 'poison');
+      combo(true, 0.7, '💥 COMBO! Fire ignites the poison! (+70%)', '💥 คอมโบ! ไฟจุดระเบิดพิษ! (+70%)');
+    }
+    combo(skill.element === 'ice' && (hasStatus(enemy, 'slowed') || hasStatus(enemy, 'bleeding')), 0.5,
+      '❄️ COMBO! Frost shatters open wounds! (+50%)', '❄️ คอมโบ! น้ำแข็งแตกสลายใส่แผลเปิด! (+50%)');
+    combo(skill.element === 'lightning' && hasStatus(enemy, 'slowed'), 0.5,
+      '⚡ COMBO! Lightning arcs through the frost! (+50%)', '⚡ คอมโบ! สายฟ้าวิ่งผ่านไอเย็น! (+50%)');
+    const found = skill.comboOn?.status.find(type => hasStatus(enemy, type));
+    if (found) combo(true, mult * skill.comboOn!.pct / 100,
+      `💥 ${skill.nameFallbackEn} feeds on ${STATUS_NAMES[found]?.en || found}! (+${skill.comboOn!.pct}%)`,
+      `💥 ${skill.nameFallbackTh} ซ้ำเติม${STATUS_NAMES[found]?.th || found}! (+${skill.comboOn!.pct}%)`);
+    combo(!!skill.finisher && enemy.hp < enemy.maxHp / 3, mult * (skill.finisher || 0) / 100, '⚰️ Finishing blow!', '⚰️ ท่าปลิดชีพ!');
+    const power = powerOf(player);
+    mult *= 1 + ((power.skillPct || 0) + CombatEngine.againstTarget(player, enemy)) / 100;
+    const dice = DiceEngine.rollDie(6) + DiceEngine.rollDie(6) + (isCrit ? DiceEngine.rollDie(6) + DiceEngine.rollDie(6) : 0);
+    const raw = Math.floor((player.atk + castingMod(player) + damageStatusBonus(player) + (power.damage || 0)) * mult) + dice;
+    return Math.max(3, raw - Math.floor(enemy.def / 2));
+  }
+
+  /** Healing, shielding and other skills that never touch an enemy. */
+  private static supportSkill(
+    player: PlayerStats,
+    party: Companion[],
+    skill: Skill,
+    logs: CombatLogEntry[]
+  ): { playerHealed?: number } {
+    const everyone: (PlayerStats | Companion)[] = [player, ...party];
+    const standing = everyone.filter(m => !m.isDowned && m.hp > 0);
+    const name = [skill.nameFallbackEn, skill.nameFallbackTh];
+    let healedTotal = 0;
+
+    if (skill.inspire) {
+      standing.forEach(m => StatusEffectEngine.addStatusEffect(m, { type: 'inspired', duration: 4, power: skill.inspire! }));
+      logs.push(logEntry('status', `🎺 ${name[0]}: the party deals +${skill.inspire} damage for 3 turns!`, `🎺 ${name[1]}: ทั้งปาร์ตี้ทำดาเมจ +${skill.inspire} นาน 3 เทิร์น!`));
+    }
+    if (skill.restoreMp) {
+      const back = Math.min(skill.restoreMp, player.maxMp - player.mp);
+      player.mp += back;
+      logs.push(logEntry('heal', `🔷 ${player.name} recovers ${back} MP`, `🔷 ${player.name} ฟื้น ${back} MP`));
+    }
+    if (skill.healAmount) {
+      soundManager.playHeal();
+      const amount = Math.round((skill.healAmount + Math.max(0, castingMod(player))) * (1 + (powerOf(player).healPct || 0) / 100));
+      // "Self" heals go to whoever needs them most, as the skill text says.
+      const worst = [...standing].sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0] || player;
+      const targets = skill.targetType === 'all_allies' ? standing : [worst];
+      targets.forEach(m => {
+        const before = m.hp;
+        m.hp = Math.min(m.maxHp, m.hp + amount);
+        healedTotal += m.hp - before;
+        StatusEffectEngine.removeStatusEffect(m, 'bleeding');
+        logs.push(logEntry('heal',
+          `💚 ${skill.nameFallbackEn}: ${m.name} recovers ${m.hp - before} HP (${m.hp}/${m.maxHp})`,
+          `💚 ${skill.nameFallbackTh}: ${m.name} ฟื้นฟู ${m.hp - before} HP (${m.hp}/${m.maxHp})`));
+      });
+    }
+    if (skill.cleanse) {
+      const targets = skill.targetType === 'all_allies' ? standing : [...standing].sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp).slice(0, 1);
+      targets.forEach(m => { m.statusEffects = (m.statusEffects || []).filter(s => !DEBUFF_STATUS_TYPES.includes(s.type)); });
+      logs.push(logEntry('status', `💧 ${name[0]} washes away bad conditions`, `💧 ${name[1]} ชำระล้างสถานะผิดปกติ`));
+    }
+    if ((skill.healAmount || skill.inspire || skill.cleanse) && !skill.shield) return { playerHealed: healedTotal };
+
+    soundManager.playDefend();
+    standing.forEach(m => {
+      StatusEffectEngine.addStatusEffect(m, { type: 'guard', duration: 2, power: m.id === player.id ? 5 : 2 });
+      m.guarding = true;
+    });
+    logs.push(logEntry('status',
+      `🏰 ${skill.nameFallbackEn}: ${player.name} gains +5 AC, allies +2 AC, and everyone is on guard!`,
+      `🏰 ${skill.nameFallbackTh}: ${player.name} ได้ AC +5 เพื่อนได้ AC +2 และทุกคนตั้งการ์ด!`));
+    return { playerHealed: healedTotal };
   }
 
   public static executeSynergy(
@@ -1136,7 +985,7 @@ export class CombatEngine {
       }
     } else if (synergy.type === 'buff') {
       player.hp = Math.min(player.maxHp, player.hp + synergy.power);
-      party.forEach(c => {
+      party.filter(c => !c.isDowned).forEach(c => {
         c.hp = Math.min(c.maxHp, c.hp + synergy.power);
         c.guarding = true;
       });
@@ -1156,21 +1005,16 @@ export class CombatEngine {
     };
   }
 
+  /** Dodge: attacks against the hero have disadvantage and hit for half until their next turn. */
   public static executeDefend(player: PlayerStats): CombatActionResolution {
     player.guarding = true;
     soundManager.playDefend();
-    const logs: CombatLogEntry[] = [{
-      id: Math.random().toString(),
-      type: 'status',
-      textEn: `🛡️ You raise your shield into Guard stance! Next incoming damage reduced by 50%.`,
-      textTh: `🛡️ คุณยกโล่และตั้งการ์ดป้องกัน! ความเสียหายครั้งถัดไปจะลดลง 50%`,
-      timestamp: Date.now()
-    }];
-
     return {
       actionNameEn: 'Defend',
       actionNameTh: 'ตั้งรับ',
-      logEntries: logs
+      logEntries: [logEntry('status',
+        `🛡️ ${player.name} takes a guard stance: attacks have disadvantage and deal half damage until the next turn.`,
+        `🛡️ ${player.name} ตั้งการ์ด! ศัตรูโจมตีแบบเสียเปรียบและทำดาเมจได้ครึ่งเดียวจนถึงเทิร์นหน้า`)]
     };
   }
 
@@ -1187,8 +1031,7 @@ export class CombatEngine {
       };
     }
 
-    targetAlly.isDowned = false;
-    targetAlly.hp = 12;
+    CombatEngine.standUp(targetAlly, 12);
     soundManager.playHeal();
 
     logs.push({
@@ -1204,6 +1047,43 @@ export class CombatEngine {
       actionNameTh: 'ช่วยเหลือสหาย',
       logEntries: logs
     };
+  }
+
+  /** Thrown flasks and scrolls: the enemy saves for half, and the condition only lands on a failed save. */
+  public static executeBattleItem(player: PlayerStats, party: Companion[], enemies: Enemy[], target: Enemy, itemId: string, inventory: Item[]): CombatActionResolution {
+    const logs: CombatLogEntry[] = [];
+    const item = inventory.find(i => i.id === itemId);
+    const use = item?.battleUse;
+    if (!item || !use) return { actionNameEn: 'Item', actionNameTh: 'ไอเทม', logEntries: logs, success: false, failReason: 'not_found' };
+    inventory.splice(0, inventory.length, ...takeFromBag(inventory, itemId));
+    const base = { actionNameEn: item.nameFallbackEn, actionNameTh: item.nameFallbackTh, logEntries: logs, success: true };
+    logs.push(logEntry('player', `${item.icon} ${player.name} uses ${item.nameFallbackEn}!`, `${item.icon} ${player.name} ใช้${item.nameFallbackTh}!`));
+    if (use.target === 'party') {
+      soundManager.playDefend();
+      [player, ...party].filter(m => !m.isDowned && m.hp > 0).forEach(m => {
+        m.hp = Math.min(m.maxHp, m.hp + (use.heal || 0));
+        if (use.guard) StatusEffectEngine.addStatusEffect(m, { type: 'guard', duration: 3, power: use.guard });
+      });
+      logs.push(logEntry('heal', `🛡️ The party gains +${use.guard || 0} AC and ${use.heal || 0} HP`, `🛡️ ทั้งปาร์ตี้ได้ AC +${use.guard || 0} และฟื้น ${use.heal || 0} HP`));
+      return base;
+    }
+    soundManager.playFireBurst();
+    const dc = 12 + Math.floor(player.level / 2);
+    let total = 0;
+    (use.target === 'enemies' ? enemies.filter(e => e.hp > 0) : [target]).forEach(e => {
+      const save = DiceEngine.rollDie(20) + enemySaveBonus(e), saved = save >= dc;
+      logs.push(logEntry('dice', `🎲 ${e.nameEn} saves: ${save} vs DC ${dc} – ${saved ? 'half damage' : 'full damage'}`, `🎲 ${e.nameTh} ทอยหลบ: ${save} เทียบ DC ${dc} – ${saved ? 'ดาเมจครึ่งเดียว' : 'รับดาเมจเต็ม'}`));
+      let dmg = player.level;
+      for (let i = 0; i < use.dice; i++) dmg += DiceEngine.rollDie(6);
+      total += CombatEngine.hurtEnemy(e, saved ? dmg / 2 : dmg, use.element, 8, logs);
+      if (!saved && use.inflicts && e.hp > 0) {
+        const isDot = ['burning', 'poison', 'bleeding', 'corrosion'].includes(use.inflicts);
+        StatusEffectEngine.addStatusEffect(e, { type: use.inflicts, duration: use.turns || 2, power: isDot ? 3 + Math.floor(player.level / 2) : 0 });
+        const name = STATUS_NAMES[use.inflicts]!;
+        logs.push(logEntry('status', `✨ ${e.nameEn}: ${name.en}!`, `✨ ${e.nameTh} ติดสถานะ${name.th}!`));
+      }
+    });
+    return { ...base, playerDamageDealt: total };
   }
 
   public static executeUseItem(
@@ -1230,24 +1110,6 @@ export class CombatEngine {
     const target = targetPartyMember || player;
     const isTargetDowned = Boolean(target.isDowned || target.hp <= 0);
 
-    const DEBUFF_STATUS_TYPES: StatusEffectType[] = [
-      'poison',
-      'burning',
-      'bleeding',
-      'corrosion',
-      'slowed',
-      'frozen',
-      'stunned',
-      'cursed',
-      'feared',
-      'shocked',
-      'malnourished',
-      'exhausted',
-      'injury_sprained_ankle',
-      'injury_deep_gash',
-      'injury_concussion',
-      'injury_fractured_arm'
-    ];
 
     // Rule 1: Revival items can only be used on downed targets
     if (item.revivesDowned && !isTargetDowned) {
@@ -1306,6 +1168,7 @@ export class CombatEngine {
     if (item.revivesDowned && isTargetDowned) {
       soundManager.playLevelUp();
       target.isDowned = false;
+      target.deathSaves = undefined;
       const reviveAmount = item.hpRestore || Math.max(15, Math.floor(target.maxHp * 0.5));
       target.hp = Math.min(target.maxHp, Math.max(1, reviveAmount));
       healed = target.hp;
@@ -1330,6 +1193,17 @@ export class CombatEngine {
         textTh: `🧪 ใช้งาน ${item.nameFallbackTh} ให้ ${target.name} ฟื้นฟู ${healed} HP!`,
         timestamp: Date.now()
       });
+    }
+
+    // Battle draughts give a timed bonus instead of vanishing with no effect
+    if (canBuff && item.type === 'consumable') {
+      soundManager.playLevelUp();
+      if (item.atkBonus) StatusEffectEngine.addStatusEffect(target, { type: 'inspired', duration: 4, power: item.atkBonus });
+      const armor = item.acBonus || item.defBonus;
+      if (armor) StatusEffectEngine.addStatusEffect(target, { type: 'guard', duration: 4, power: armor });
+      logs.push(logEntry('status',
+        `⚗️ ${target.name} drinks ${item.nameFallbackEn}: ${item.atkBonus ? `+${item.atkBonus} damage` : `+${armor} AC`} for 3 turns!`,
+        `⚗️ ${target.name} ดื่ม ${item.nameFallbackTh}: ${item.atkBonus ? `ดาเมจ +${item.atkBonus}` : `AC +${armor}`} นาน 3 เทิร์น!`));
     }
 
     // Apply MP restoration
@@ -1403,413 +1277,225 @@ export class CombatEngine {
   }
 
   /**
-   * Execute Enemy Turn with Full D&D Status Conditions Check
+   * One monster's turn. It does what its telegraph said it would do, to the
+   * target it named, unless that target is already down.
    */
   public static executeEnemyTurn(
     enemy: Enemy,
     player: PlayerStats,
-    party: Companion[]
-  ): CombatActionResolution {
+    party: Companion[],
+    allies: Enemy[] = [enemy]
+  ): CombatActionResolution & { summoned?: Enemy; summonedAll?: Enemy[] } {
     const logs: CombatLogEntry[] = [];
+    const heroes: (PlayerStats | Companion)[] = [player, ...party];
+    const done = (en: string, th: string, extra: Partial<CombatActionResolution> & { summoned?: Enemy; summonedAll?: Enemy[] } = {}) => {
+      if (enemy.hp > 0 && !enemy.charging) enemy.currentIntent = CombatEngine.calculateEnemyIntent(enemy, heroes, allies);
+      return { actionNameEn: en, actionNameTh: th, logEntries: logs, ...extra };
+    };
+    enemy.guarding = false;
 
-    // 1. Tick DoT: Burning & Poison
-    if (enemy.statusEffects.length > 0) {
-      enemy.statusEffects.forEach(st => {
-        if (st.type === 'burning') {
-          const dmg = st.power || 4;
-          enemy.hp = Math.max(0, enemy.hp - dmg);
-          logs.push({
-            id: Math.random().toString(),
-            type: 'status',
-            textEn: `🔥 ${enemy.nameEn} suffers ${dmg} burning aether fire damage! (${enemy.hp}/${enemy.maxHp} HP)`,
-            textTh: `🔥 ${enemy.nameTh} ถูกเพลิงเผาไหม้ เสียหาย ${dmg} หน่วย! (เหลือ ${enemy.hp}/${enemy.maxHp} HP)`,
-            timestamp: Date.now()
-          });
-        }
-        if (st.type === 'poison') {
-          const dmg = st.power || 3;
-          enemy.hp = Math.max(0, enemy.hp - dmg);
-          logs.push({
-            id: Math.random().toString(),
-            type: 'status',
-            textEn: `🧪 ${enemy.nameEn} writhes in agony from ${dmg} poison damage!`,
-            textTh: `🧪 ${enemy.nameTh} ทรมานจากพิษ เสียหาย ${dmg} หน่วย!`,
-            timestamp: Date.now()
-          });
-        }
-      });
-
-      if (enemy.hp <= 0) {
-        return {
-          actionNameEn: 'Enemy Affliction Defeat',
-          actionNameTh: 'ศัตรูสิ้นชีพจากสถานะผิดปกติ',
-          logEntries: logs
-        };
-      }
+    const wasBurning = hasStatus(enemy, 'burning');
+    logs.push(...tickDamageOverTime(enemy, enemy.nameEn, enemy.nameTh));
+    if (wasBurning && enemy.hp <= 0) enemy.lastHit = 'fire';
+    beforeTurn(enemy, logs);
+    if (enemy.hp <= 0) {
+      logs.push(logEntry('crit', `☠️ ${enemy.nameEn} succumbs!`, `☠️ ${enemy.nameTh} ทนไม่ไหวและล้มลง!`));
+      return done('Succumbed', 'สิ้นชีพจากสถานะผิดปกติ');
     }
 
-    // Decrement enemy status durations
-    enemy.statusEffects = enemy.statusEffects
-      .map(s => ({ ...s, duration: s.duration - 1 }))
-      .filter(s => s.duration > 0);
-
-    // 1b. TURN SKIP CHECK: BROKEN / STAGGERED (เกราะแตกสลาย/เสียศูนย์)
-    if (enemy.isBroken) {
-      enemy.breakRecoveryTurns = (enemy.breakRecoveryTurns || 1) - 1;
-      const recovered = enemy.breakRecoveryTurns <= 0;
-      if (recovered) {
-        enemy.isBroken = false;
-        enemy.breakMeter = enemy.maxBreak || 15;
+    const skip = enemy.isBroken ? 'broken'
+      : hasStatus(enemy, 'frozen') ? 'frozen'
+      : hasStatus(enemy, 'stunned') ? 'stunned' : null;
+    countDownStatuses(enemy);
+    if (skip) {
+      if (skip === 'broken') {
+        enemy.breakRecoveryTurns = (enemy.breakRecoveryTurns || 1) - 1;
+        if (enemy.breakRecoveryTurns <= 0) {
+          enemy.isBroken = false;
+          enemy.breakMeter = enemy.maxBreak || 15;
+        }
       }
-      logs.push({
-        id: Math.random().toString(),
-        type: 'status',
-        textEn: `💫 [BROKEN / STAGGERED] ${enemy.nameEn} is stunned and unable to act! ${recovered ? `🛡️ Regained posture and restored break shield!` : ''}`,
-        textTh: `💫 [เกราะแตก/เสียหลัก] ${enemy.nameTh} ติดสถานะ Broken เสียเทิร์นนี้! ${recovered ? `🛡️ รวบรวมสติและฟื้นฟูเกราะป้องกันกลับมาได้!` : ''}`,
-        timestamp: Date.now()
-      });
-      enemy.currentIntent = CombatEngine.calculateEnemyIntent(enemy, [player, ...party]);
-      return {
-        actionNameEn: 'Broken (Turn Lost)',
-        actionNameTh: 'เสียศูนย์ (เสียเทิร์น)',
-        logEntries: logs
-      };
+      const why = {
+        broken: ['💫', 'is staggered', 'เสียหลัก'], frozen: ['❄️', 'is frozen', 'ถูกแช่แข็ง'], stunned: ['💫', 'is stunned', 'มึนงง']
+      }[skip];
+      logs.push(logEntry('status', `${why[0]} ${enemy.nameEn} ${why[1]} and loses its turn!`, `${why[0]} ${enemy.nameTh} ${why[2]} เสียเทิร์นนี้!`));
+      return done('Turn Lost', 'เสียเทิร์น');
     }
 
-    // 1c. INTENT CHECK: GUARD ACTION (ตั้งการ์ดป้องกัน)
-    if (enemy.currentIntent?.actionType === 'guard') {
+    const standing = heroes.filter(m => !m.isDowned && m.hp > 0);
+    if (standing.length === 0) return done('Party Defeated', 'ปาร์ตี้พ่ายแพ้');
+
+    if (!enemy.currentIntent?.moveId) { const fresh = chooseMove(enemy, heroes, allies); if (fresh && !enemy.currentIntent) enemy.currentIntent = fresh; }
+    const played = playMove(enemy, heroes, allies);
+    if (played) {
+      logs.push(...played.logs);
+      return done(played.name[0], played.name[1], { enemyDamageDealt: played.damage, summonedAll: played.summoned });
+    }
+
+    const intent = enemy.currentIntent;
+    const action = intent?.actionType || 'attack';
+
+    if (action === 'guard') {
       enemy.guarding = true;
       soundManager.playDefend();
-      logs.push({
-        id: Math.random().toString(),
-        type: 'status',
-        textEn: `🛡️ ${enemy.nameEn} locks behind its fortified shield in a defensive posture! (Defense doubled for upcoming strikes)`,
-        textTh: `🛡️ ${enemy.nameTh} ยกโล่ขึ้นตั้งการ์ดป้องกันหนาแน่น! (เพิ่มพลังป้องกันเป็น 2 เท่าในการโจมตีถัดไป)`,
-        timestamp: Date.now()
-      });
-      enemy.currentIntent = CombatEngine.calculateEnemyIntent(enemy, [player, ...party]);
-      return {
-        actionNameEn: 'Defensive Guard',
-        actionNameTh: 'ตั้งการ์ดป้องกัน',
-        logEntries: logs
-      };
+      logs.push(logEntry('status', `🛡️ ${enemy.nameEn} raises its guard: armor doubled against the next hit.`, `🛡️ ${enemy.nameTh} ตั้งการ์ด: เกราะเพิ่มเป็นสองเท่าต่อการโจมตีครั้งถัดไป`));
+      return done('Guard', 'ตั้งการ์ด');
     }
 
-    // 2. TURN SKIP CHECK: FROZEN (แช่แข็ง)
-    const isFrozen = enemy.statusEffects.some(s => s.type === 'frozen');
-    if (isFrozen) {
-      logs.push({
-        id: Math.random().toString(),
-        type: 'status',
-        textEn: `❄️ [FROZEN] ${enemy.nameEn} is trapped in glacial ice and SKIPS ITS TURN!`,
-        textTh: `❄️ [แช่แข็ง] ${enemy.nameTh} ถูกแช่แข็งในก้อนน้ำแข็งแน่นหนา ข้ามเทิร์นนี้!`,
-        timestamp: Date.now()
-      });
-      return {
-        actionNameEn: 'Frozen (Turn Lost)',
-        actionNameTh: 'ถูกแช่แข็ง (เสียเทิร์น)',
-        logEntries: logs
-      };
-    }
-
-    // 3. TURN SKIP CHECK: STUNNED (มึนงง)
-    const isStunned = enemy.statusEffects.some(s => s.type === 'stunned');
-    if (isStunned) {
-      logs.push({
-        id: Math.random().toString(),
-        type: 'status',
-        textEn: `💫 [STUNNED] ${enemy.nameEn} is dizzy from the concussive blow and CANNOT MOVE!`,
-        textTh: `💫 [มึนงง] ${enemy.nameTh} มึนงงอย่างรุนแรง ไม่สามารถขยับตัวได้ในเทิร์นนี้!`,
-        timestamp: Date.now()
-      });
-      return {
-        actionNameEn: 'Stunned (Turn Lost)',
-        actionNameTh: 'มึนงง (เสียเทิร์น)',
-        logEntries: logs
-      };
-    }
-
-    // 4. SLOWED CHECK: 50% chance to lose turn entirely due to viscous lethargy
-    const isSlowed = enemy.statusEffects.some(s => s.type === 'slowed');
-    if (isSlowed && Math.random() < 0.50) {
-      logs.push({
-        id: Math.random().toString(),
-        type: 'status',
-        textEn: `🐌 [SLOWED] ${enemy.nameEn} is burdened by thick viscous frost, failing to coordinate an attack!`,
-        textTh: `🐌 [สถานะหนืด] ร่างกายของ ${enemy.nameTh} เคลื่อนไหวช้าเกินไปจนพลาดโอกาสโจมตีในเทิร์นนี้!`,
-        timestamp: Date.now()
-      });
-      return {
-        actionNameEn: 'Slowed (Action Failed)',
-        actionNameTh: 'สถานะหนืด (ออกท่าไม่ทัน)',
-        logEntries: logs
-      };
-    }
-
-    // Pick target: prioritize frontline active members
-    const allLivingMembers = [player, ...party].filter(m => !m.isDowned);
-    if (allLivingMembers.length === 0) {
-      return {
-        actionNameEn: 'Party Defeated',
-        actionNameTh: 'ปาร์ตี้พ่ายแพ้',
-        logEntries: logs
-      };
-    }
-
-    // Frontline takes higher aggro weight
-    const frontlineLiving = allLivingMembers.filter(m => m.formation === 'front');
-    const target = frontlineLiving.length > 0 && Math.random() < 0.75
-      ? frontlineLiving[Math.floor(Math.random() * frontlineLiving.length)]
-      : allLivingMembers[Math.floor(Math.random() * allLivingMembers.length)];
-
-    const targetAC = target.ac || 14;
-
-    // Poison disadvantage on enemy attack
-    const isPoisoned = enemy.statusEffects.some(s => s.type === 'poison');
-    const poisonDebuff = isPoisoned ? -3 : 0;
-
-    const attackRoll = DiceEngine.rollDie(20) + Math.floor(enemy.atk / 2) + poisonDebuff;
-
-    logs.push({
-      id: Math.random().toString(),
-      type: 'dice',
-      textEn: `🎲 ${enemy.nameEn} strikes at ${target.name}: roll [${attackRoll}] vs AC ${targetAC}`,
-      textTh: `🎲 ${enemy.nameTh} โจมตีใส่ ${target.name}: ทอย [${attackRoll}] เทียบกับเกราะ AC ${targetAC}`,
-      timestamp: Date.now()
-    });
-
-    if (attackRoll >= targetAC) {
-      soundManager.playEnemyHit();
-      let rawDamage = DiceEngine.rollDie(6) + enemy.atk;
-
-      // Slowed enemy deals 30% less impact damage
-      if (isSlowed) {
-        rawDamage = Math.max(2, Math.floor(rawDamage * 0.7));
+    if (action === 'reinforce') {
+      if (allies.filter(e => e.hp > 0).length < 4) {
+        const tpl = ENEMY_TEMPLATES.goblin_skirmisher;
+        const summoned: Enemy = {
+          ...tpl, id: `${tpl.id}_${Math.random().toString(36).slice(2, 7)}`, hp: Math.ceil(tpl.maxHp / 2),
+          statusEffects: [], maxBreak: 12, breakMeter: 12, isBroken: false
+        };
+        summoned.currentIntent = CombatEngine.calculateEnemyIntent(summoned, heroes);
+        logs.push(logEntry('enemy', `📯 ${enemy.nameEn} blows a horn: a ${tpl.nameEn} joins the fight!`, `📯 ${enemy.nameTh} เป่าเขาสัตว์: ${tpl.nameTh} เข้ามาเสริมทัพ!`));
+        return done('Reinforcements', 'เรียกกำลังเสริม', { summoned });
       }
-
-      if (enemy.isBoss && enemy.hp <= 35) {
-        rawDamage += 4;
-        logs.push({
-          id: Math.random().toString(),
-          type: 'crit',
-          textEn: `⚡ AETHER OVERLOAD! Boss radiates dark lightning!`,
-          textTh: `⚡ คลื่นพลังบอสระเบิด! แสงสายฟ้าสีดำแผ่พุ่งเพิ่มพลังโจมตี!`,
-          timestamp: Date.now()
-        });
-      }
-
-      let finalDmg = Math.max(1, rawDamage - target.def);
-      if (target.guarding) {
-        finalDmg = Math.max(1, Math.floor(finalDmg * 0.5));
-        target.guarding = false;
-        logs.push({
-          id: Math.random().toString(),
-          type: 'status',
-          textEn: `🛡️ ${target.name}'s Guard absorbed half the impact!`,
-          textTh: `🛡️ การตั้งการ์ดของ ${target.name} ลดแรงกระแทกลงได้ครึ่งหนึ่ง!`,
-          timestamp: Date.now()
-        });
-      }
-
-      target.hp = Math.max(0, target.hp - finalDmg);
-
-      // Enemy Status Infliction on Target (Normalized through StatusEffectEngine)
-      if (enemy.id.includes('frost_drake') || enemy.id.includes('malakor')) {
-        if (Math.random() < 0.60) {
-          StatusEffectEngine.addStatusEffect(target, { type: 'slowed', duration: 2, power: 0 });
-          logs.push({
-            id: Math.random().toString(),
-            type: 'status',
-            textEn: `❄️ FROSTBREATH! ${target.name} is chilled to the bone! (Slowed status applied)`,
-            textTh: `❄️ ลมหายใจเยือกแข็ง! ${target.name} โดนไอเย็นจัดจนติดสถานะหนืด (Slowed)!`,
-            timestamp: Date.now()
-          });
-        }
-        if (enemy.id.includes('malakor') && Math.random() < 0.35) {
-          StatusEffectEngine.addStatusEffect(target, { type: 'frozen', duration: 1, power: 0 });
-          logs.push({
-            id: Math.random().toString(),
-            type: 'status',
-            textEn: `❄️ VOID FREEZE! ${target.name} is encased in glacial aether ice!`,
-            textTh: `❄️ มนต์แช่แข็งความว่างเปล่า! ${target.name} ถูกผนึกในก้อนน้ำแข็ง ข้ามเทิร์น!`,
-            timestamp: Date.now()
-          });
-        }
-      } else if (enemy.id.includes('goblin') || enemy.id.includes('cavern_slime')) {
-        if (Math.random() < 0.60) {
-          StatusEffectEngine.addStatusEffect(target, { type: 'poison', duration: 3, power: 3 });
-          logs.push({
-            id: Math.random().toString(),
-            type: 'status',
-            textEn: `🧪 VENOM SNARE! ${target.name} was afflicted by caustic poison!`,
-            textTh: `🧪 พิษกัดกร่อน! ${target.name} ถูกพิษร้ายแล่นเข้าสู่กระแสเลือด!`,
-            timestamp: Date.now()
-          });
-        }
-        if (enemy.id.includes('cavern_slime') && Math.random() < 0.50) {
-          StatusEffectEngine.addStatusEffect(target, { type: 'slowed', duration: 2, power: 0 });
-          logs.push({
-            id: Math.random().toString(),
-            type: 'status',
-            textEn: `🐌 ACID OOZE! ${target.name} is coated in viscous slime! (Slowed applied)`,
-            textTh: `🐌 เมือกกรดเหนียวหนืด! ${target.name} เคลื่อนไหวช้าลงอย่างเห็นได้ชัด!`,
-            timestamp: Date.now()
-          });
-        }
-      } else if (enemy.id.includes('wolf') || enemy.id.includes('bone_archer')) {
-        if (Math.random() < 0.55) {
-          StatusEffectEngine.addStatusEffect(target, { type: 'bleeding', duration: 2, power: 3 });
-          logs.push({
-            id: Math.random().toString(),
-            type: 'status',
-            textEn: `🩸 CRIPPLING STRIKE! ${target.name} suffers open wounds and begins bleeding!`,
-            textTh: `🩸 บาดแผลฉกรรจ์! ${target.name} เลือดไหลริน เสีย HP ทุกครั้งที่ขยับ!`,
-            timestamp: Date.now()
-          });
-        }
-      } else if (enemy.id.includes('troll') || enemy.id.includes('harpy') || enemy.id.includes('hollow_warden')) {
-        if (Math.random() < 0.50) {
-          StatusEffectEngine.addStatusEffect(target, { type: 'stunned', duration: 1, power: 0 });
-          logs.push({
-            id: Math.random().toString(),
-            type: 'status',
-            textEn: `💫 CONCUSSIVE SLAM! ${target.name} is STUNNED by the massive tremor!`,
-            textTh: `💫 แรงกระแทกสนั่น! ${target.name} เกิดอาการมึนงง (Stunned) เสียสมาธิในเทิร์นถัดไป!`,
-            timestamp: Date.now()
-          });
-        }
-      } else if (enemy.id.includes('lich') || enemy.id.includes('cultist')) {
-        if (Math.random() < 0.45) {
-          StatusEffectEngine.addStatusEffect(target, { type: 'cursed', duration: 2, power: 0 });
-          logs.push({
-            id: Math.random().toString(),
-            type: 'status',
-            textEn: `🔮 NETHER CURSE! ${target.name} is cursed by dark void magic!`,
-            textTh: `🔮 คำสาปเนเธอร์! ${target.name} ถูกมนตร์ดำครอบงำ ค่าความแม่นยำลดลง!`,
-            timestamp: Date.now()
-          });
-        }
-      } else if (enemy.id.includes('basilisk')) {
-        if (Math.random() < 0.65) {
-          StatusEffectEngine.addStatusEffect(target, { type: 'slowed', duration: 3, power: 0 });
-          logs.push({
-            id: Math.random().toString(),
-            type: 'status',
-            textEn: `👁️ PETRIFYING GAZE! ${target.name}'s muscles turn to sluggish stone!`,
-            textTh: `👁️ แววตากลายเป็นหิน! ร่างกายของ ${target.name} หนักอึ้งดั่งศิลา ติดสถานะหนืด!`,
-            timestamp: Date.now()
-          });
-        }
-      }
-
-      // Check if target becomes downed
-      if (target.hp <= 0) {
-        target.isDowned = true;
-        logs.push({
-          id: Math.random().toString(),
-          type: 'crit',
-          textEn: `⚠️ ${target.name} collapses to the ground in a DOWNED state!`,
-          textTh: `⚠️ ${target.name} ทรุดลงกับพื้นและเข้าสู่สถานะหมดสติ (Downed)!`,
-          timestamp: Date.now()
-        });
-      } else {
-        logs.push({
-          id: Math.random().toString(),
-          type: 'damage',
-          textEn: `💔 ${enemy.nameEn} struck ${target.name} for ${finalDmg} damage! (${target.hp}/${target.maxHp} HP)`,
-          textTh: `💔 ${enemy.nameTh} โจมตีโดน ${target.name} เสียหาย ${finalDmg} หน่วย! (เหลือ ${target.hp}/${target.maxHp} HP)`,
-          timestamp: Date.now()
-        });
-      }
-
-      enemy.currentIntent = CombatEngine.calculateEnemyIntent(enemy, [player, ...party]);
-
-      return {
-        enemyDamageDealt: finalDmg,
-        actionNameEn: `${enemy.nameEn} Attack`,
-        actionNameTh: `${enemy.nameTh} โจมตี`,
-        logEntries: logs
-      };
-    } else {
-      logs.push({
-        id: Math.random().toString(),
-        type: 'info',
-        textEn: `🛡️ ${target.name} deflected ${enemy.nameEn}'s strike!`,
-        textTh: `🛡️ ${target.name} ปัดป้องการโจมตีของ ${enemy.nameTh} ได้อย่างฉิวเฉียด!`,
-        timestamp: Date.now()
-      });
-
-      enemy.currentIntent = CombatEngine.calculateEnemyIntent(enemy, [player, ...party]);
-
-      return {
-        actionNameEn: `${enemy.nameEn} Missed`,
-        actionNameTh: `${enemy.nameTh} โจมตีพลาด`,
-        logEntries: logs
-      };
     }
+
+    const defaultTarget = () => {
+      const front = standing.filter(m => m.formation === 'front');
+      const pool = front.length > 0 && Math.random() < 0.75 ? front : standing;
+      return pool[Math.floor(Math.random() * pool.length)];
+    };
+    const target = standing.find(m => m.name === intent?.targetName) || defaultTarget();
+    let total = 0;
+
+    if (action === 'special') {
+      soundManager.playFireBurst();
+      logs.push(logEntry('enemy', `☠️ ${enemy.nameEn} unleashes an aether shockwave on the whole party!`, `☠️ ${enemy.nameTh} ปลดปล่อยคลื่นเอเธอร์ใส่ทั้งปาร์ตี้!`));
+      standing.forEach(m => { total += CombatEngine.enemySpell(enemy, m, 'dex', DiceEngine.rollDie(6) + Math.floor(enemy.atk * 0.7), logs); });
+      return done('Aether Shockwave', 'คลื่นเอเธอร์', { enemyDamageDealt: total });
+    }
+    if (action === 'cast') {
+      soundManager.playFireBurst();
+      logs.push(logEntry('enemy', `🔮 ${enemy.nameEn} casts a spell on ${target.name}!`, `🔮 ${enemy.nameTh} ร่ายเวทใส่ ${target.name}!`));
+      total = CombatEngine.enemySpell(enemy, target, 'wis', DiceEngine.rollDie(8) + Math.floor(enemy.atk * 0.8), logs);
+      if (!target.isDowned) CombatEngine.tryInflictOnHero(enemy, target, logs);
+      return done('Spell', 'ร่ายเวท', { enemyDamageDealt: total });
+    }
+
+    const heavy = action === 'heavy_attack';
+    const roll = CombatEngine.rollAttack(
+      enemyAttackBonus(enemy) - (heavy ? 1 : 0),
+      effectiveAC(target) + (target.guarding ? powerOf(target).guard || 0 : 0),
+      action === 'flank' || grantsAdvantage(target),
+      target.guarding || attacksWithDisadvantage(enemy)
+    );
+    logs.push(logEntry('dice',
+      `🎲 ${enemy.nameEn} ${heavy ? 'swings heavily at' : 'attacks'} ${target.name}: ${roll.textEn}`,
+      `🎲 ${enemy.nameTh} ${heavy ? 'ฟาดหนักใส่' : 'โจมตี'} ${target.name}: ${roll.textTh}`));
+    if (!roll.hit) {
+      logs.push(logEntry('info', `🛡️ ${target.name} avoids the attack!`, `🛡️ ${target.name} หลบการโจมตีได้!`));
+      return done(`${enemy.nameEn} Missed`, `${enemy.nameTh} โจมตีพลาด`);
+    }
+    soundManager.playEnemyHit();
+    if (roll.isCrit) logs.push(logEntry('crit', '💢 Critical hit on the party!', '💢 ศัตรูตีติดคริติคอล!'));
+    const dice = DiceEngine.rollDie(6) + (roll.isCrit ? DiceEngine.rollDie(6) : 0) + (heavy ? DiceEngine.rollDie(6) : 0);
+    total = CombatEngine.hurtHero(enemy, target, dice + enemy.atk - target.def, logs);
+    if (!target.isDowned) CombatEngine.tryInflictOnHero(enemy, target, logs);
+    const thorns = powerOf(target).thorns || 0;
+    if (thorns > 0 && enemy.behaviorType !== 'archer') {
+      enemy.hp = Math.max(0, enemy.hp - thorns);
+      logs.push(logEntry('damage', `🌵 ${enemy.nameEn} takes ${thorns} from the thorns (${enemy.hp}/${enemy.maxHp} HP)`, `🌵 ${enemy.nameTh} โดนหนามสะท้อน ${thorns} (เหลือ ${enemy.hp}/${enemy.maxHp} HP)`));
+    }
+    return done(`${enemy.nameEn} Attack`, `${enemy.nameTh} โจมตี`, { enemyDamageDealt: total, isCrit: roll.isCrit });
   }
 
+  public static hurtHero(enemy: Enemy, target: PlayerStats | Companion, amount: number, logs: CombatLogEntry[]): number {
+    const power = powerOf(target);
+    const dmg = Math.max(1, Math.floor(target.guarding ? amount / 2 : amount) - (power.toughness || 0));
+    target.hp = Math.max(0, target.hp - dmg);
+    logs.push(logEntry('damage',
+      `💔 ${target.name} takes ${dmg} damage from ${enemy.nameEn}${target.guarding ? ' (guarded)' : ''} (${target.hp}/${target.maxHp} HP)`,
+      `💔 ${target.name} เสียหาย ${dmg} หน่วยจาก ${enemy.nameTh}${target.guarding ? ' (ตั้งการ์ดอยู่)' : ''} (เหลือ ${target.hp}/${target.maxHp} HP)`));
+    if (target.hp <= 0 && power.lastStand && !target.spent?.lastStand) {
+      target.hp = 1;
+      target.spent = { ...target.spent, lastStand: true };
+      logs.push(logEntry('crit', `🔥 ${target.name} refuses to fall! (1 HP)`, `🔥 ${target.name} ไม่ยอมล้ม! (เหลือ 1 HP)`));
+    }
+    if (target.hp <= 0) {
+      CombatEngine.knockOut(target);
+      logs.push(logEntry('crit', `⚠️ ${target.name} is downed!`, `⚠️ ${target.name} ล้มลงหมดสติ!`));
+    }
+    return dmg;
+  }
+
+  public static enemySpell(enemy: Enemy, target: PlayerStats | Companion, ability: AbilityKey, amount: number, logs: CombatLogEntry[]): number {
+    const dc = enemySaveDC(enemy);
+    const save = DiceEngine.rollDie(20) + saveBonus(target, ability);
+    const saved = save >= dc;
+    logs.push(logEntry('dice',
+      `🎲 ${target.name} ${ability.toUpperCase()} save: ${save} vs DC ${dc} – ${saved ? 'half damage' : 'failed'}`,
+      `🎲 ${target.name} ทอยต้านทาน ${ability.toUpperCase()}: ${save} เทียบ DC ${dc} – ${saved ? 'รับดาเมจครึ่งเดียว' : 'ไม่สำเร็จ'}`));
+    return CombatEngine.hurtHero(enemy, target, (saved ? amount / 2 : amount) - Math.floor(target.def / 2), logs);
+  }
+
+  private static tryInflictOnHero(enemy: Enemy, target: PlayerStats | Companion, logs: CombatLogEntry[]): void {
+    const effect = ENEMY_AFFLICTIONS.find(a => a.match.test(enemy.id));
+    if (!effect || Math.random() > effect.chance || powerOf(target).resist?.includes(effect.type)) return;
+    const dc = enemySaveDC(enemy);
+    const save = DiceEngine.rollDie(20) + saveBonus(target, effect.save);
+    const name = STATUS_NAMES[effect.type]!;
+    if (save >= dc) {
+      logs.push(logEntry('dice',
+        `🛡️ ${target.name} resists ${name.en} (${effect.save.toUpperCase()} ${save} vs DC ${dc})`,
+        `🛡️ ${target.name} ต้านทาน${name.th}ได้ (${effect.save.toUpperCase()} ${save} เทียบ DC ${dc})`));
+      return;
+    }
+    // Applied after the target's countdown for this round, so N means N turns felt.
+    StatusEffectEngine.addStatusEffect(target, { type: effect.type, duration: effect.duration, power: effect.power });
+    logs.push(logEntry('status',
+      `⚠️ ${target.name} fails the ${effect.save.toUpperCase()} save (${save} vs DC ${dc}): ${name.en}!`,
+      `⚠️ ${target.name} ต้านทาน ${effect.save.toUpperCase()} ไม่สำเร็จ (${save} เทียบ DC ${dc}) ติดสถานะ${name.th}!`));
+  }
+
+  /** Pays out one defeated enemy. Characters are updated in place. */
   public static handleCombatVictory(
     player: PlayerStats,
     party: Companion[],
     enemy: Enemy,
     inventory: Item[]
   ): { xpGained: number; goldGained: number; loot: Item[]; levelUp: boolean } {
-    soundManager.playBgmMood('victory');
-    const xpGained = enemy.xp;
-    const goldGained = enemy.gold;
     const loot: Item[] = [];
-
     enemy.lootTable.forEach(drop => {
-      if (Math.random() <= drop.chance) {
-        const itemTemplate = GAME_ITEMS[drop.itemId];
-        if (itemTemplate) {
-          const existing = inventory.find(i => i.id === drop.itemId);
-          if (existing && itemTemplate.type === 'consumable') {
-            existing.quantity = (existing.quantity || 1) + 1;
-            loot.push({ ...existing, quantity: 1 });
-          } else {
-            const newItem = { ...itemTemplate, quantity: 1 };
-            inventory.push(newItem);
-            loot.push(newItem);
-          }
-        }
-      }
+      const item = GAME_ITEMS[drop.itemId];
+      if (!item || Math.random() > drop.chance) return;
+      loot.push({ ...item, quantity: 1 });
+      const bag = addToBag(inventory, item);
+      inventory.splice(0, inventory.length, ...bag);
     });
 
-    player.gold += goldGained;
-    player.xp += xpGained;
-
-    // Award XP to all active companions as well
-    party.forEach(comp => {
-      comp.xp += xpGained;
-      if (comp.xp >= comp.nextXp) {
-        comp.level += 1;
-        comp.xp -= comp.nextXp;
-        comp.nextXp = Math.floor(comp.nextXp * 1.5);
-        comp.maxHp += 6;
-        comp.hp = comp.maxHp;
-        comp.atk += 1;
-        comp.def += 1;
+    const found = (id: string | undefined, chance: number) => {
+      const item = id ? findItem(id) : undefined;
+      if (!item || Math.random() > chance) return;
+      loot.push({ ...item, quantity: 1 });
+      inventory.splice(0, inventory.length, ...addToBag(inventory, item));
+    };
+    if (!enemy.isMinion) {
+      // Better odds the better you know it, for elites, and for a clean finish on a staggered body
+      const luck = 1 + 0.15 * (enemy.known || 0) + (enemy.elite ? 0.8 : 0), drop = DROPS[kindOf(enemy.id)];
+      if (drop) {
+        found(drop.part, enemy.isBroken ? 1 : drop.chance * luck);
+        if (enemy.elite || enemy.isBoss) found(drop.part, 1);
+        if (drop.prize) found(drop.prize[Math.floor(Math.random() * drop.prize.length)], (drop.prizeChance || 0) * luck);
       }
-    });
-
-    let levelUp = false;
-    if (player.xp >= player.nextXp) {
-      levelUp = true;
-      player.level += 1;
-      player.skillPoints = (player.skillPoints || 0) + 1;
-      player.xp -= player.nextXp;
-      player.nextXp = Math.floor(player.nextXp * 1.5);
-      player.maxHp += 8;
-      player.hp = player.maxHp;
-      player.maxMp += 4;
-      player.mp = player.maxMp;
-      player.atk += 2;
-      player.def += 1;
-      soundManager.playLevelUp();
+      found('moonherb', 0.25);
+      const tier = [...LOOT_BASES].reverse().find(([min]) => player.level >= min)![1];
+      const gear = GAME_ITEMS[tier[Math.floor(Math.random() * tier.length)]];
+      if (gear && Math.random() < (enemy.isBoss || enemy.elite ? 1 : 0.1)) found(enchantRandomly(gear, player.level + (enemy.isBoss ? 6 : enemy.elite ? 4 : 0)).id, 1);
     }
 
-    return { xpGained, goldGained, loot, levelUp };
+    const power = powerOf(player);
+    const gold = Math.round(enemy.gold * (1 + (power.goldPct || 0) / 100)), xp = Math.round(enemy.xp * (1 + (power.xpPct || 0) / 100));
+    player.gold += gold;
+    const gained = gainXp(player, xp);
+    Object.assign(player, gained.hero);
+    party.forEach(c => Object.assign(c, gainXp(c, enemy.xp).hero));
+    if (gained.levels > 0) soundManager.playLevelUp();
+    return { xpGained: xp, goldGained: gold, loot, levelUp: gained.levels > 0 };
   }
+
 }

@@ -3,9 +3,13 @@
  * Equipped with full rarities, stats, lore, and visual representations.
  */
 
+import { ARMORY_ITEMS } from './itemsArmory';
+import { LOOT_ITEMS, SET_OF } from './monsterLoot';
+import { HEIRLOOM_ITEMS } from './heirlooms';
+import { EXTRA_ITEMS, GEAR_UPGRADES, enchanted, splitId } from './itemsExtra';
 import { Item } from '../types/game';
 
-export const GAME_ITEMS: Record<string, Item> = {
+const BASE_ITEMS: Record<string, Item> = {
   health_potion: {
     id: 'health_potion',
     nameKey: 'item_health_potion',
@@ -862,3 +866,17 @@ export const GAME_ITEMS: Record<string, Item> = {
     price: 120
   }
 };
+
+export const GAME_ITEMS: Record<string, Item> = {
+  ...Object.fromEntries(Object.entries(BASE_ITEMS).map(([id, item]) => [id, { ...item, ...GEAR_UPGRADES[id] }])),
+  ...EXTRA_ITEMS,
+  ...Object.fromEntries([...LOOT_ITEMS, ...HEIRLOOM_ITEMS, ...ARMORY_ITEMS].map(i => [i.id, i]))
+};
+Object.entries(SET_OF).forEach(([id, setId]) => { if (GAME_ITEMS[id]) GAME_ITEMS[id] = { ...GAME_ITEMS[id], setId }; });
+
+/** Any item by id, including enchanted ones ("iron_sword+fiery+bear"). */
+export function findItem(id: string): Item | undefined {
+  if (GAME_ITEMS[id]) return GAME_ITEMS[id];
+  const [base, prefix, suffix] = splitId(id);
+  return GAME_ITEMS[base] ? enchanted(GAME_ITEMS[base], prefix, suffix) : undefined;
+}

@@ -4,6 +4,7 @@
  * and D20 checks into authentic tabletop gameplay.
  */
 
+import { powerOf } from './powers';
 import { GameSaveData, PlayerStats, Companion, Item, RaceId } from '../types/game';
 import { StageDefinition, StageDiceCheck } from '../types/stage';
 
@@ -25,10 +26,7 @@ export class RacialAbilityEngine {
    * Standard D&D 5e: Elf, Dwarf, and Tiefling have native Darkvision.
    */
   public static hasDarkvision(player: PlayerStats, party: Companion[] = []): boolean {
-    const darkvisionRaces: RaceId[] = ['elf', 'dwarf', 'tiefling'];
-    if (darkvisionRaces.includes(player.raceId as RaceId)) {
-      return true;
-    }
+    if ([player, ...party].some(c => powerOf(c).darkvision)) return true;
 
     // Check companions in active party who can provide scouts/vision (e.g. Lyra the Elf)
     const hasElfOrDwarfCompanion = party.some(

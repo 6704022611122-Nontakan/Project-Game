@@ -9,25 +9,28 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
-app.use(express.json());
+app.use(express.json({ limit: '256kb' }));
 
-// Restricted CORS origin validation for preview, dev, and trusted frames
-const allowedOriginPattern = /^(https?:\/\/(localhost|127\.0\.0\.1|.*\.run\.app|.*\.google\.com|.*\.web\.app|.*\.firebaseapp\.com)(:\d+)?)$/;
+// Only these sites may call the API from a browser. Requests from the game's own
+// page are same-origin and need no CORS headers. Add more with ALLOWED_ORIGINS
+// (comma separated) in the environment.
+const allowedOriginPattern = /^https?:\/\/(localhost|127\.0\.0\.1|[a-z0-9-]+(\.[a-z0-9-]+)*\.run\.app)(:\d+)?$/i;
+const extraOrigins = (process.env.ALLOWED_ORIGINS || '').split(',').map(o => o.trim()).filter(Boolean);
+const isAllowedOrigin = (origin: string) => allowedOriginPattern.test(origin) || extraOrigins.includes(origin);
 
 app.use((req, res, next) => {
   const origin = req.headers.origin;
-  if (origin && allowedOriginPattern.test(origin)) {
-    res.header('Access-Control-Allow-Origin', origin);
-  } else if (!origin) {
-    // Direct same-origin or local curl/fetch
-    res.header('Access-Control-Allow-Origin', '*');
-  } else {
-    // Safe fallback reflecting origin if trusted or minimal
+  res.header('Vary', 'Origin');
+  const isSameOrigin = !!origin && origin.replace(/^https?:\/\//, '') === req.headers.host;
+  if (origin && !isSameOrigin) {
+    if (!isAllowedOrigin(origin)) {
+      res.status(403).json({ error: 'Origin not allowed' });
+      return;
+    }
     res.header('Access-Control-Allow-Origin', origin);
   }
   res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
   res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization');
-  res.header('Access-Control-Allow-Credentials', 'true');
   if (req.method === 'OPTIONS') {
     res.sendStatus(200);
     return;

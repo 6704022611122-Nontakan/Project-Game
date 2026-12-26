@@ -143,10 +143,12 @@ export const RACES: Record<RaceId, RaceDefinition> = {
       presetId: 'ranger',
       hairStyle: 'ponytail',
       hairColor: '#fef08a',
-      skinTone: '#fed7aa',
+      skinTone: '#f6dcc0',
       headwear: 'ranger_hood',
       outfit: 'tunic_green',
-      heldItem: 'bow'
+      heldItem: 'bow',
+      feature: 'elf',
+      eyes: '#3a9a6a'
     },
     icon: '🧝',
     dialogueTag: '[Elf]'
@@ -341,12 +343,14 @@ export const RACES: Record<RaceId, RaceDefinition> = {
     defaultPixelPreset: 'goblin',
     defaultPixelConfig: {
       presetId: 'goblin',
-      hairStyle: 'bald',
-      hairColor: '#15803d',
-      skinTone: '#86efac',
+      hairStyle: 'wild',
+      hairColor: '#1c1a18',
+      skinTone: '#86a862',
       headwear: 'none',
       outfit: 'barbarian_fur',
-      heldItem: 'battleaxe'
+      heldItem: 'battleaxe',
+      feature: 'tusks',
+      eyes: '#c8902a'
     },
     icon: '👹',
     dialogueTag: '[Orc]'
@@ -402,11 +406,13 @@ export const RACES: Record<RaceId, RaceDefinition> = {
     defaultPixelConfig: {
       presetId: 'witch',
       hairStyle: 'wild',
-      hairColor: '#450a0a',
-      skinTone: '#fed7aa',
+      hairColor: '#2a1420',
+      skinTone: '#c8606a',
       headwear: 'witch_hat',
       outfit: 'mage_robe',
-      heldItem: 'staff_aether'
+      heldItem: 'staff_aether',
+      feature: 'horns',
+      eyes: '#f0c03a'
     },
     icon: '😈',
     dialogueTag: '[Tiefling]'
@@ -461,12 +467,14 @@ export const RACES: Record<RaceId, RaceDefinition> = {
     defaultPixelPreset: 'torchbearer',
     defaultPixelConfig: {
       presetId: 'torchbearer',
-      hairStyle: 'short',
+      hairStyle: 'bald',
       hairColor: '#f59e0b',
-      skinTone: '#fed7aa',
+      skinTone: '#b8603a',
       headwear: 'none',
       outfit: 'plate_armor',
-      heldItem: 'sword_shield'
+      heldItem: 'sword_shield',
+      feature: 'scales',
+      eyes: '#f0b02a'
     },
     icon: '🐉',
     dialogueTag: '[Dragonborn]'

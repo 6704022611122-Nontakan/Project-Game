@@ -5,6 +5,8 @@
  */
 
 import React from 'react';
+import { StoryStage } from './StoryStage';
+import { Portrait } from './Portrait';
 import { GameSaveData, Language } from '../types/game';
 import { StageDefinition, StageChoice, StageType } from '../types/stage';
 import { DETAILED_WORLD_REGIONS } from '../data/worldLocations';
@@ -37,6 +39,7 @@ interface StageViewProps {
   language: Language;
   onSelectChoice: (stage: StageDefinition, choice: StageChoice) => void;
   onOpenMap: () => void;
+  onReturnToVillage: () => void;
   isProcessing: boolean;
   onTriggerDynamicDMEvent?: () => void;
   onDiscoverClue?: (clueId: string) => void;
@@ -48,6 +51,7 @@ export const StageView: React.FC<StageViewProps> = ({
   language,
   onSelectChoice,
   onOpenMap,
+  onReturnToVillage,
   isProcessing,
   onTriggerDynamicDMEvent,
   onDiscoverClue
@@ -151,8 +155,19 @@ export const StageView: React.FC<StageViewProps> = ({
   return (
     <div 
       onWheel={handleModalWheel}
-      className="relative z-10 w-full max-w-4xl mx-auto flex flex-col gap-4 py-4 px-3 sm:px-6 select-none"
+      className="relative z-10 w-full max-w-4xl mx-auto shrink-0 flex flex-col gap-3 py-2 px-1 sm:px-6 select-none"
     >
+      <StoryStage
+        key={stage.id}
+        background={stage.background}
+        speaker={stage.speakerEn}
+        player={gameState.player}
+        party={gameState.party}
+        realm={gameState.realm}
+        title={isTh ? stage.titleTh : stage.titleEn}
+        subtitle={regionName}
+      />
+
       {/* 1. Header Plaque: Region, Location, Stage Type, and World Map shortcut */}
       <div className="pixel-box-wood flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 relative border-2 border-[#120803] shadow-xl">
         <div className="pixel-rivet absolute -top-1 -left-1" />
@@ -227,7 +242,7 @@ export const StageView: React.FC<StageViewProps> = ({
         {/* Stage Title */}
         <div className="border-b-2 border-[#452814]/30 pb-2.5 flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center gap-2">
-            <span className="text-2xl">{stage.speakerPortrait || '📜'}</span>
+            <Portrait speaker={stage.speakerEn} fallback={stage.speakerPortrait || '📜'} size={72} />
             <div>
               <span className="text-[10px] font-pixel text-[#5c3a1e] font-bold uppercase tracking-widest block">
                 ✦ {stage.speakerEn ? (isTh ? stage.speakerTh : stage.speakerEn) : (isTh ? 'ผู้ดำเนินเรื่องราว' : 'DUNGEON MASTER')} ✦
@@ -262,7 +277,7 @@ export const StageView: React.FC<StageViewProps> = ({
         {/* Companion Perception Advice Banner (if companion present in party) */}
         {activeCompanionComment && companionData && (
           <div className="bg-[#1a0e07] border-2 border-amber-600/80 p-3 text-xs text-stone-200 flex items-start gap-3 shadow-md animate-fade-in">
-            <span className="text-2xl shrink-0 mt-0.5">{companionData.portrait || '👤'}</span>
+            <Portrait config={companionData.pixelConfig} fallback={companionData.portrait} size={56} />
             <div className="flex-1">
               <span className="font-pixel text-[11px] text-amber-400 font-bold block mb-0.5">
                 ✦ {companionData.name} ({isTh ? 'คำแนะนำจากเพื่อนร่วมทีม' : 'Companion Insight'}):
@@ -388,7 +403,7 @@ export const StageView: React.FC<StageViewProps> = ({
         <div className="grid grid-cols-1 gap-2.5">
           {stage.availableChoices.map((choice) => {
             // Check if choice was already consumed
-            if (choice.hideIfConsumed && gameState.consumedChoiceIds?.includes(choice.id)) {
+            if (!stage.repeatable && gameState.consumedChoiceIds?.includes(choice.id)) {
               return null;
             }
 
@@ -493,6 +508,15 @@ export const StageView: React.FC<StageViewProps> = ({
               </button>
             );
           })}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+          <button type="button" disabled={isProcessing} onClick={() => { soundManager.playClick(); onOpenMap(); }} className="pixel-btn-wood p-3 text-sm font-bold text-amber-100 cursor-pointer">
+            🗺️ {isTh ? 'เปิดแผนที่ เดินทางไปที่อื่น' : 'Open the map and travel on'}
+          </button>
+          <button type="button" disabled={isProcessing} onClick={() => { soundManager.playClick(); onReturnToVillage(); }} className="pixel-btn-wood p-3 text-sm font-bold text-amber-100 cursor-pointer">
+            🏘️ {isTh ? 'กลับหมู่บ้านเอลเดอร์มัวร์' : 'Return to Eldermoor'}
+          </button>
         </div>
       </div>
     </div>

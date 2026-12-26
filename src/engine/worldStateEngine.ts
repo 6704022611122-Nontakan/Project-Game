@@ -121,8 +121,8 @@ export class WorldStateEngine {
         },
         mira_herbalist: {
           id: 'mira_herbalist',
-          nameEn: 'Mira the Herbalist',
-          nameTh: 'มิรา นักสมุนไพร',
+          nameEn: 'Myrtle the Herbalist',
+          nameTh: 'เมอร์เทิล นักสมุนไพร',
           status: 'alive',
           locationEn: 'Eldermoor Apothecary',
           locationTh: 'ร้านปรุงยาสมุนไพรเอลเดอร์มัวร์',

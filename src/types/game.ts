@@ -13,7 +13,8 @@ export type GameMode =
   | 'combat'
   | 'dice_roll'
   | 'game_over'
-  | 'chapter_complete';
+  | 'chapter_complete'
+  | 'epilogue';
 
 export type RaceId = 
   | 'human' 
@@ -79,6 +80,8 @@ export interface AbilityScores {
 
 export type FormationRow = 'front' | 'middle' | 'back';
 
+/** What the hero has told the whole party to do in this battle. */
+export type TeamOrder = 'free' | 'focus' | 'protect' | 'allout' | 'save';
 export type AIMode = 'balanced' | 'aggressive' | 'defensive' | 'support';
 
 export type ElementalType = 
@@ -104,6 +107,7 @@ export type StatusEffectType =
   | 'feared'
   | 'shocked'
   | 'corrosion'
+  | 'marked'
   | 'well_fed'
   | 'inspired'
   | 'dragon_fury'
@@ -113,6 +117,34 @@ export type StatusEffectType =
   | 'injury_deep_gash'
   | 'injury_concussion'
   | 'injury_fractured_arm';
+
+/** A bonus from gear, a passive skill, a folk, a background… Read by engine/powers.ts. */
+export interface Power {
+  maxHp?: number; maxMp?: number; ac?: number;
+  hit?: number; damage?: number;
+  /** Widens the critical range: 1 means 19-20. */
+  crit?: number;
+  /** Percent of weapon damage returned as HP. */
+  lifesteal?: number;
+  regen?: number; mpRegen?: number; thorns?: number;
+  skillPct?: number; weaponPct?: number; healPct?: number; bossPct?: number;
+  mpSave?: number; initiative?: number; saves?: number;
+  /** Extra percent damage to enemies below a third of their HP. */
+  execute?: number;
+  breaker?: number; goldPct?: number; xpPct?: number; guard?: number;
+  /** Flat damage taken off every hit. */
+  toughness?: number;
+  checks?: Partial<AbilityScores>;
+  burst?: { element: ElementalType; die: number }[];
+  inflict?: { type: StatusEffectType; chance: number; turns: number }[];
+  /** Every few hits the weapon lets something go. */
+  charge?: { every: number; dice: number; die: number; element: ElementalType; all?: boolean; heal?: number; guard?: number; inflict?: StatusEffectType; nameEn: string; nameTh: string };
+  /** Conditions that never stick. */
+  resist?: StatusEffectType[];
+  lastStand?: boolean; firstStrike?: boolean; lucky?: boolean; secondWind?: boolean; darkvision?: boolean; steady?: boolean;
+}
+
+export interface Boon { id: string; nameEn: string; nameTh: string; icon: string; untilDay: number; power: Power }
 
 export interface StatusEffect {
   id?: string;
@@ -142,6 +174,16 @@ export interface PixelCharacterConfig {
   headwear: 'none' | 'knight_helm' | 'mage_hat' | 'witch_hat' | 'ranger_hood' | 'crown';
   outfit: 'plate_armor' | 'tunic_green' | 'mage_robe' | 'leather_doublet' | 'barbarian_fur';
   heldItem: 'sword_shield' | 'torch' | 'bow' | 'dagger' | 'staff_aether' | 'battleaxe';
+  /** Marks of the character's folk. */
+  feature?: 'elf' | 'horns' | 'tusks' | 'scales';
+  /** Softer face in portraits. */
+  soft?: boolean;
+  eyes?: string;
+  /** Colour of the clothes, when it is not the usual one. */
+  dye?: string;
+  /** What is worn right now, so it shows. Filled in by art/dress.ts, never saved. */
+  weaponId?: string; shieldId?: string; armorId?: string; helmetId?: string;
+  bootsId?: string; charmId?: string; ringIds?: string[]; weaponGlow?: string; weaponPlus?: number;
 }
 
 export interface CharacterBase {
@@ -172,6 +214,17 @@ export interface CharacterBase {
   equippedArmor?: Item;
   equippedAccessory?: Item;
   combatRole?: CombatRole;
+  specialisationId?: string;
+  temperId?: string;
+  /** Ids of data/companyPowers.ts TRAITS. */
+  traits?: string[];
+  boons?: Boon[];
+  /** What engine/powers.ts last wrote onto the sheet. */
+  appliedPower?: { maxHp: number; maxMp: number; ac: number };
+  /** Used up for this battle. */
+  spent?: { lastStand?: boolean; firstStrike?: boolean; charge?: number };
+  /** D&D death saves while at 0 HP. */
+  deathSaves?: { successes: number; failures: number };
 }
 
 export interface PlayerStats extends CharacterBase {
@@ -257,6 +310,12 @@ export interface Companion extends CharacterBase {
   signatureMomentsCompleted?: string[];
   rivalId?: string;
   synergyPartnerId?: string;
+  /** Their own weapon has been handed over (see data/heirlooms.ts). */
+  armed?: boolean;
+  /** 0-4, see data/companyPowers.ts. */
+  bond?: number;
+  talkDay?: number;
+  giftDay?: number;
 }
 
 export type ItemRarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic';
@@ -270,7 +329,8 @@ export type ItemType =
   | 'shield' 
   | 'helmet' 
   | 'boots' 
-  | 'ring';
+  | 'ring'
+  | 'material';
 
 export interface Item {
   id: string;
@@ -297,6 +357,15 @@ export interface Item {
   revivesDowned?: boolean;
   passiveDescEn?: string;
   passiveDescTh?: string;
+  power?: Power;
+  /** Needs both hands: no shield. */
+  twoHanded?: boolean;
+  /** Thrown or read in battle instead of drunk. */
+  battleUse?: { target: 'enemy' | 'enemies' | 'party'; dice: number; element?: ElementalType; inflicts?: StatusEffectType; turns?: number; guard?: number; heal?: number };
+  /** Which gear set it belongs to, and whose personal weapon it is. */
+  setId?: string; ownerId?: string;
+  /** +1 to +5 from the blacksmith. */
+  forgeLevel?: number;
 }
 
 export interface Skill {
@@ -318,6 +387,20 @@ export interface Skill {
   statusChance?: number;
   requiredLevel: number;
   classRequirement?: ExpandedClassId;
+  /** Percent of the damage that comes back as HP. */
+  drain?: number;
+  /** Extra percent damage while the target suffers one of these. */
+  comboOn?: { status: StatusEffectType[]; pct: number };
+  /** Extra percent damage below a third HP. */
+  finisher?: number;
+  /** Party support: clears bad conditions, inspires (damage), restores MP. */
+  cleanse?: boolean;
+  inspire?: number;
+  /** Everyone goes on guard, on top of the other effects. */
+  shield?: boolean;
+  restoreMp?: number;
+  /** Counts how many times it strikes. */
+  hits?: number;
 }
 
 export interface SynergySkill {
@@ -340,6 +423,8 @@ export interface EnemyIntent {
   telegraphTh: string;
   icon: string;
   dangerLevel: 'normal' | 'high' | 'critical';
+  /** Id in data/monsterMoves.ts. */
+  moveId?: string;
 }
 
 export interface Enemy {
@@ -374,7 +459,23 @@ export interface Enemy {
   breakRecoveryTurns?: number;
   currentIntent?: EnemyIntent;
   combatRole?: CombatRole;
+  /** Habits from MONSTER_TRAITS, and the elite kind if it is one. */
+  traits?: string[]; elite?: string; isMinion?: boolean;
+  /** Damage soaked before HP. */
+  barrier?: number;
+  /** A big move being wound up, and the HP it started at. */
+  charging?: { hp: number };
+  stance?: 'counter' | 'vanish';
+  /** Turns until each move is ready, and turns taken so far. */
+  cool?: Record<string, number>; turnsTaken?: number;
+  lastHit?: ElementalType; stolen?: number; escaped?: boolean; risen?: boolean; hasSplit?: boolean; settled?: boolean;
+  /** HP multiplier of the encounter, so whatever it calls in is as strong. */
+  scale?: number;
+  /** How well the party knows this kind (0-3), from the bestiary. */
+  known?: number;
 }
+
+export type CombatOpening = 'normal' | 'advantage' | 'ambushed';
 
 export interface DiceRollRequest {
   id: string;
@@ -417,11 +518,89 @@ export interface DiceRollResult {
   degreeOfSuccess?: DegreeOfSuccess;
 }
 
-export interface StoryChoice {
+/** Everything a story decision can change at once. */
+export interface Consequence {
+  gold?: number;
+  xp?: number;
+  /** Applied to the hero and every companion; never kills. */
+  hp?: number;
+  mp?: number;
+  fullRest?: boolean;
+  skillPoints?: number;
+  items?: Record<string, number>;
+  removeItems?: string[];
+  rep?: Record<string, number>;
+  corruption?: number;
+  /** Companion id, or "all" for everyone in the party. */
+  relation?: Record<string, number>;
+  flags?: Record<string, boolean | number | string>;
+  /** Closes a world event (data/worldEvents.ts). */
+  settle?: { event: string; result: 'won' | 'mixed' | 'lost' };
+  /** A blessing that lasts some days. */
+  boon?: { id: string; name: [en: string, th: string]; icon: string; days: number; power: Power };
+  /** Shop prices change by this percent for some days. */
+  price?: { id: string; pct: number; days: number };
+  /** Quarters of a day this takes. */
+  time?: number;
+  /** Someone joins the company, or comes back to it; the number is how much they like that. */
+  recruit?: { id: string; relation: number };
+  /** Someone walks away: from the company, or from the hero before ever joining. */
+  leaves?: string;
+  /** A companion's own story ends this way (traits pq_<who>_<ending>). */
+  personalQuest?: { who: string; ending: string };
+  /** Two companions make peace (data/companyPowers.ts PAIRS). */
+  pact?: string;
+}
+
+/** A group sent out from the inn. */
+export interface CompanyMission { kind: 'event' | 'job'; ref: string; who: string[]; until: number }
+
+/** The hero's company as a whole, beyond the four who are walking along right now. */
+export interface CompanyState {
+  name: string;
+  crest: string;
+  perks: string[];
+  pacts: string[];
+  /** People heard of but not travelling with the hero: where things stand, and since which day. */
+  people: Record<string, { status: 'lead' | 'missed'; day: number }>;
+  missions: CompanyMission[];
+  /** Jobs and errands the reserve has finished. */
+  deeds: number;
+  /** Those who left, exactly as they were. */
+  away: Companion[];
+}
+
+export type Weather = 'clear' | 'rain' | 'mist' | 'aether_sparks' | 'darkness';
+
+export interface RealmNews { key: string; day: number; icon: string; en: string; th: string; tone: 'good' | 'bad' | 'plain'; region?: string }
+
+/** The world's own calendar: it moves whether or not the hero does. */
+export interface RealmState {
+  day: number;
+  /** 0 morning, 1 noon, 2 evening, 3 night. */
+  part: number;
+  weather: Weather;
+  active: { id: string; step: number; since: number; due: number }[];
+  /** Last day each event ended. */
+  ended: Record<string, number>;
+  outcomes: Record<string, 'won' | 'mixed' | 'lost' | 'rivals' | 'ignored'>;
+  news: RealmNews[];
+  rivals: { fame: number };
+  prices: { id: string; pct: number; untilDay: number }[];
+}
+
+/** What the player is told happened, and what it changed. */
+export interface StoryBeat {
+  outcomeEn?: string;
+  outcomeTh?: string;
+  effects?: Consequence;
+}
+
+export interface StoryChoice extends StoryBeat {
   id: string;
   textEn: string;
   textTh: string;
-  type: 'narrative' | 'roll' | 'combat' | 'shop' | 'quest' | 'companion_recruit' | 'camp' | 'companion_swap' | 'tavern_menu' | 'potion_shop' | 'skill_trainer' | 'skill_tree' | 'equipment_shop' | 'world_map' | 'stage';
+  type: 'narrative' | 'roll' | 'combat' | 'shop' | 'quest' | 'companion_recruit' | 'camp' | 'companion_swap' | 'tavern_menu' | 'potion_shop' | 'skill_trainer' | 'skill_tree' | 'equipment_shop' | 'lodge' | 'peddler' | 'world_map' | 'stage' | 'epilogue';
   nextNodeId?: string;
   stageId?: string;
   rollRequest?: DiceRollRequest;
@@ -429,10 +608,24 @@ export interface StoryChoice {
   combatEnemyIds?: string[];
   companionRecruitId?: string;
   requiredCondition?: (state: GameSaveData) => boolean;
+  /** Shows the choice greyed out with this reason until it returns null. */
+  lockedReason?: (state: GameSaveData) => { en: string; th: string } | null;
+  /** Who has the drop on whom when this choice starts a fight. */
+  opening?: CombatOpening;
+  /** Result shown after the dice, before the next scene. */
+  after?: { success?: StoryBeat; failure?: StoryBeat };
+  /** Starting enemy HP as a fraction of normal, when earlier decisions weakened or fed them. */
+  enemyHpPct?: number | ((state: GameSaveData) => number);
+  /** Extra enemies for bands of 4 (one) and 5 (two). */
+  escort?: string;
+  /** Shows the chapter summary instead of a next scene. */
+  endsChapter?: boolean;
   hideIfConsumed?: boolean;
   once?: boolean;
   isOneTime?: boolean;
   tag?: string;
+  /** Heading this choice is listed under in the village square. */
+  group?: 'story' | 'side' | 'people' | 'places' | 'self';
   relationshipEffects?: { companionId: string; change: number; textEn?: string; textTh?: string }[];
   reputationEffects?: { factionId: string; change: number }[];
 }
@@ -442,12 +635,33 @@ export type SceneBackgroundType =
   | 'eldermoor_village'
   | 'tavern_warm'
   | 'elder_hall'
+  | 'cottage'
+  | 'toll_bridge'
+  | 'bean_field'
+  | 'mine_tunnel'
+  | 'back_alley'
+  | 'candle_house'
+  | 'egg_hall'
+  | 'burned_road'
+  | 'hidden_study'
+  | 'winch_hall'
   | 'forest_mist'
   | 'crystal_grove'
   | 'ancient_altar'
   | 'boss_arena'
   | 'night_dungeon'
-  | 'camp_night';
+  | 'camp_night'
+  | 'snow_pass'
+  | 'citadel'
+  | 'citadel_hall'
+  | 'toxic_cavern'
+  | 'lich_crypt'
+  | 'merchant_stall'
+  | 'guild_hall'
+  | 'village_star'
+  | 'starwell'
+  | 'void_throne'
+  | 'dawn_valley';
 
 export interface StoryNode {
   id: string;
@@ -458,14 +672,21 @@ export interface StoryNode {
   speakerEn?: string;
   speakerTh?: string;
   speakerPortrait?: string;
+  /** Somebody else standing there who is not doing the talking. */
+  guest?: string;
   narrationEn: string;
   narrationTh: string;
   background: SceneBackgroundType;
-  weather?: 'rain' | 'mist' | 'clear' | 'aether_sparks' | 'darkness';
+  weather?: Weather;
   bgmMood: 'peaceful' | 'mystery' | 'tension' | 'combat' | 'boss' | 'victory';
   choices: StoryChoice[];
+  /** What the scene says instead when it is visited again under other circumstances; the first match wins. */
+  retold?: { when: (state: GameSaveData) => boolean; en: string; th: string }[];
+  /** Extra paragraphs shown when an earlier decision caught up with the player. */
+  echoes?: { when: (state: GameSaveData) => boolean; en: string; th: string }[];
   onEnter?: (state: GameSaveData) => Partial<GameSaveData>;
-  isChapterEnd?: boolean;
+  /** The scene as it looks once the story has moved on. */
+  later?: { when: (state: GameSaveData) => boolean; background: SceneBackgroundType; weather?: StoryNode['weather'] };
 }
 
 export * from './worldState';
@@ -545,8 +766,21 @@ export interface CodexEntry {
   unlocked: boolean;
 }
 
+/** Today's shelves, what has been bought off them, and what you sold back. */
+export interface MarketState { day: number; sold: Record<string, string[]>; haggle: Record<string, number>; buyback: Item[] }
+/** A posted hunt: beat this many of one kind. */
+export interface HuntContract { id: string; kind: string; need: number; got: number; gold: number; item?: string }
+
 export interface GameSaveData {
+  market?: MarketState;
+  hunts?: { day: number; list: HuntContract[]; done: number };
+  /** How many of each creature the party has beaten. */
+  bestiary?: Record<string, number>;
+  company?: CompanyState;
+  realm?: RealmState;
+  difficulty?: 'story' | 'normal' | 'hard';
   version: number;
+  rulesVersion?: number;
   timestamp: number;
   language: Language;
   player: PlayerStats;

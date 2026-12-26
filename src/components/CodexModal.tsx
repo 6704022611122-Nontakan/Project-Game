@@ -241,7 +241,7 @@ export const CodexModal: React.FC<CodexModalProps> = ({
         ) : (
         <div className="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-3 overflow-y-auto md:overflow-hidden touch-scroll overscroll-contain">
           {/* Left: Entry Cards List */}
-          <div className="p-4 bg-black/40 border-r border-amber-900/30 overflow-visible md:overflow-y-auto flex flex-col gap-2 md:max-h-full min-h-0 touch-scroll">
+          <div className="p-4 bg-black/40 border-r border-amber-900/30 overflow-visible md:overflow-y-auto flex flex-col gap-2 md:max-h-full shrink-0 md:shrink md:min-h-0 touch-scroll">
             {filteredEntries.map(entry => {
               const isUnlocked = unlockedIds.includes(entry.id) || entry.unlocked;
               const isSelected = selectedEntry?.id === entry.id;
@@ -279,7 +279,7 @@ export const CodexModal: React.FC<CodexModalProps> = ({
           </div>
 
           {/* Right: Parchment Style Reading View */}
-          <div className="md:col-span-2 p-6 sm:p-8 bg-[#150f0a] flex flex-col justify-between overflow-visible md:overflow-y-auto md:max-h-full min-h-0 relative touch-scroll">
+          <div className="md:col-span-2 p-6 sm:p-8 bg-[#150f0a] flex flex-col justify-between overflow-visible md:overflow-y-auto md:max-h-full shrink-0 md:shrink md:min-h-0 relative touch-scroll">
             {selectedEntry && isSelectedUnlocked ? (
               <div className="flex flex-col gap-4 text-left">
                 {/* Entry Header */}

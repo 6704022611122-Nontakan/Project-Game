@@ -18,7 +18,79 @@
 | **Phase 12** | **Multiplayer Full Repair, Dual-Client Sync & Production Room Join** | **LOCKED / PLANNED** | Dual-device physical verification, room join robustness, reconnect sync, shared session durability. *(Blocker retained)* |
 | **Phase 13** | **Final Polish, Balance & Launch Readiness** | **LOCKED / PLANNED** | Comprehensive balance tuning, accessibility audit, multi-platform verification, gold master build. |
 
+
 ---
+
+## D&D Rules Pass (December 2026)
+
+- Combat now runs in real initiative order through `src/engine/battle.ts` and `src/hooks/useCombat.ts`; the timer chain and watchdog in `App.tsx` are gone.
+- All character maths lives in `src/engine/rules.ts`: ability scores by class, proficiency, saves, gear, levels.
+- Stage outcome text is shown to the player. Chapter gates, one-time rewards and rest limits are in place.
+- `npm test` runs every script. `scripts/test_dnd_rules.ts` checks links, item and enemy references, rules and boss balance.
+- Still open: `MP-ROOM-JOIN-01` (online play on two real devices, durable room storage).
+
+---
+
+## Story, Art and World Map (December 2026)
+
+- Every choice has its own result, shown to the player. Results are data (`effects`) applied by `src/engine/consequences.ts`.
+- Chapter 4 and six endings, with an epilogue generated from the save and an endings gallery.
+- 21 painted, animated locations, new character and monster sprites, portraits, a side-view battlefield and a painted world map. All drawn in code under `src/art/`.
+- `scripts/test_story_choices.ts` fails if two options of a scene do the same thing, if a remembered decision is never used, or if an ending cannot be reached.
+- Still open: `MP-ROOM-JOIN-01`, and hand play at normal strength from start to finish.
+
+---
+
+## Living Realm, Items, Skills and Hero Creation (December 2026)
+
+- **Realm clock:** 4 parts a day. Moves on travel, rest and idle time. 16 events escalate when ignored; the Silver Five may solve them first. Outcomes reach prices, story echoes and the epilogue.
+- **Powers:** gear, passives, paths, folk, pasts and tempers share one `Power` shape, and their text is generated from it.
+- **Items:** 7 gear slots, thrown flasks and scrolls, materials, 11 recipes, enchanted loot.
+- **Skills:** passives, combos, finishers, and 2 paths per class at level 3.
+- **Hero creation:** 7 steps with live preview, any folk with any class, 4d6 or point buy, 8 tempers, 5 motives, 4 kits, 3 difficulties.
+- **Open:** the realm clock pauses online, and online play between two real devices has not been tested. Story and Legend difficulty have only been checked by numbers, not played through by hand.
+
+## The Company (December 2026)
+
+- **Meeting:** 5 new first meetings, more ways to win Aria, Kael and Mira, and a second chance for all 9. Leads arrive and expire on the realm clock.
+- **Bonds:** 27 conversations, 9 personal quests with 2 endings each, gifts, 4 quarrels, and companions who leave at relationship 0.
+- **Company:** name, crest, renown, 8 customs, errands, and sending the reserve to world events.
+- **Battle:** 5 team orders and 9 signature moves. Pair bonuses, relationship and AI temperaments now have real effects (they were text only).
+- **Fixed:** the relationship bonus for recruiting somebody was never applied; companions never landed critical hits.
+- **Open:** online play between two real devices is untested. A full party of five wins most fights on Normal, so Hard is the better fit for large, close companies.
+
+## Monsters, Weapons, Market and Art (December 2026)
+
+- **Monsters:** every creature has its own moves, telegraphed a turn ahead; wind-ups that can be broken; 10 traits with a counter each; 6 elite kinds; phases for 7 bosses; 7 new creatures.
+- **Weapons and loot:** 18 personal weapons with 4 forms, 15 monster parts, gear only one creature drops, 5 gear sets.
+- **Market:** 4 keepers with daily stock, haggling, buyback, barter for parts, contracts, 5 hunting grounds and a bestiary. Replaces EquipmentShopModal and PotionShopModal.
+- **Art:** every figure, creature and item icon redrawn by `art/sculpt.ts`, with idle and attack frames. What a hero wears is what the sprite shows.
+- **Fixed:** the lich was not flagged as a boss; a companion's own weapon stayed counted after giving them another; guild and outlaw stock had no way to be opened.
+- **Open:** online play between two real devices is untested. A full party of five still wins most fights on Normal.
+
+## Story Rewrite (December 2026)
+
+- Read the whole story end to end and wrote its facts down in `STORY_BIBLE.md`; every main scene was rewritten to agree with it.
+- **Causes added:** why the Elder put up the notice and wants the pieces, why the Warden changed, why Malakor drains the Heart, who pulled the star down, why the village forgets people, why chapter 3 follows chapter 2.
+- **New scenes** (`src/data/storyChapters.ts`): the four empty houses, Marta and the second bowl, the Elder's story about the fever, Malakor's room, the hall under the citadel (4 scenes), the night the sleepers got up, Barnaby's crate. New choices in the finale pay these off.
+- **Removed:** the endless dungeon, ten one-line vault scenes, Barnaby's duplicate potion counter, menu-style labels, two map stages that reused story bosses (Warden, Malakor).
+- **Interface:** story journal, headings and current goal in the village square, `retold` text for return visits.
+- **Art:** backdrops `cottage`, `hidden_study`, `winch_hall`; Marta.
+- Saves standing in a removed scene reopen in the village square.
+- **Not verified:** pacing by a human player; the new fights use existing enemies and were not separately balanced.
+
+## Origins (December 2026)
+
+- `src/data/storyOrigins.ts`: 14 starting scenes (folk x temperament side), 7 road scenes, one shared campfire with a choice for each of the 8 temperaments, one later choice per folk, and lines that remember. New games start at `originNodeId(race, temper)`; a skip choice leads straight to `intro_arrival`.
+- Hero creation shows where the story will begin. Seven new backdrops in `src/art/scenes.ts`.
+
+## Worn Gear, Armoury and Backgrounds (December 2026)
+
+- `art/dress.ts` puts every worn piece on the figure and the portrait; looks for boots, hats, cloaks, charms and rings are in `art/worn.ts`. Heroes drawn with a shield start with a real one, and the weapon chosen in the creator is the one carried.
+- 36 new items in `data/itemsArmory.ts` and seven new weapon kinds. All are sold, dropped, bartered or given by a quest.
+- One free weapon or shield change per turn in battle (`useCombat.swapWeapon`). Ranged weapons send a shot across the field.
+- Background stories: `data/storyBackgrounds.ts`, texts in `storyPasts1-3.ts`.
+- Checked by `scripts/test_worn_gear.ts`.
 
 ## Phase 6 (DM + Choice Unification) — Verification & Closure Highlights
 
